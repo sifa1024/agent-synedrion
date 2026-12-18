@@ -1,0 +1,72 @@
+# ADR-0001: One model can play many roles
+
+- **Status:** Accepted
+- **Date:** 2026-12-15
+- **Related:** ADR-0002, ADR-0003, ADR-0004
+- **V1 scope:** all of it, applied to delegate mode. The blind-first-round measure (§5) applies once debate mode exists (V2).
+
+## Context
+
+agora answers a question with a *team* of agents working in a mode (debate, delegation, STORM-style research). A team needs several roles: debater, critic, researcher, moderator, writer, synthesizer.
+
+Two facts shape the design:
+
+1. **Many users start with one model.** A single API key, or one local model. The product must still work.
+2. **Same-model teams work, with a known weakness.** Grok 4.20's multi-agent mode runs specialised replicas of one underlying model that discuss a question before a leader agent synthesises the answer. The weakness is correlated errors: replicas of one model share its blind spots.
+
+## Decision
+
+### 1. Agent and Role are separate things
+
+- **Agent** = a model + its tools + call parameters, reachable over A2A. agora generates one agent per model in `config/models.yaml` (ADR-0002). A user may add variants, e.g. the same model with and without web search.
+- **Role** = a part to play in one question: a prompt, a stance, and the labels it requires or prefers (ADR-0004). Roles live in `config/roles/*.yaml`.
+
+Roles are **not** baked into agents. The leader assigns roles per question and sends the role (id + prompt) to the agent inside the A2A task.
+
+### 2. One agent may fill several role slots in the same question
+
+Each slot gets its **own A2A `contextId`**, so the agent's conversations as "debater" and as "critic" never mix. This is how one model plays many roles. Agents share nothing except what the leader passes explicitly in a message.
+
+### 3. One Agent Card per agent
+
+Every agent has its own Agent Card. The card lists the roles the agent is suitable for and its labels as skill `tags` (ADR-0004). The leader only ever sees agents and their cards, never model configuration.
+
+### 4. Many agents per host process
+
+An agent host process mounts each agent under its own path (`/agents/{agent_id}`) and serves that agent's card at an explicit URL. The leader's registry lists card URLs explicitly, so several agents can share one host and one port without fighting over the root `/.well-known/` path.
+
+### 5. Anti-collapse measures for same-model teams
+
+- **Blind first round:** in debate, round 1 answers are produced independently; no agent sees another's answer until round 2.
+- **Explicit stances:** each role prompt states its stance (e.g. the critic must attack the strongest answer, not agree with it).
+- **Different sampling per role:** roles may set different parameters (e.g. temperature).
+
+### 6. Prefer diversity when it is available
+
+When the user has models from two or more providers, role assignment favours spreading the team across providers (the `diversity` term in ADR-0004). With one provider, the team still runs and the UI shows a "single-provider team" hint.
+
+### 7. External A2A agents keep their own role
+
+An external agent added by card URL (ADR-0002, level 3) has a fixed behaviour we do not control. It can only fill slots that match the `role:` tags on its card, and it may ignore the role prompt we send.
+
+## Alternatives considered
+
+| Option | Why not (for now) |
+|---|---|
+| Bake the role into the agent (one agent per role × model) | N roles × M models agents to generate and keep running; team composition frozen at config time. |
+| One process or container per agent | Cleaner isolation, but many ports and containers for a single-user tool. Revisit if agents need different sandboxes. |
+| One LLM call that role-plays the whole team | Cheapest, but no parallelism, roles leak into each other, and it skips the A2A boundaries this project exists to explore. |
+| Require two or more providers | Better answers, but locks out users with one key. |
+
+## Consequences
+
+- ✅ Works with a single key or a single local model.
+- ✅ Adding a role is a YAML change, not code.
+- ✅ The leader handles every agent the same way, whatever model is behind it.
+- ⚠️ Same-model teams have correlated errors; the measures above reduce this but do not remove it.
+- ⚠️ Agents in one host process share its failure domain: if the host crashes, all its agents go down.
+- ⚠️ Role prompts are sent over A2A, so they are visible to whoever runs the agent. Fine for self-hosted agents; keep in mind for external ones.
+
+## Open questions
+
+- Should a mode be able to demand "a different model from slot X" (hard diversity constraint), or only score it (soft)? Start soft.

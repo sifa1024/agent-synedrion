@@ -1,0 +1,27 @@
+# agora settings (V1). Committed defaults; safe to edit.
+# The leader holds no model keys. Every service binds 127.0.0.1.
+
+leader:
+  bind: 127.0.0.1
+  port: 8700
+  default_mode: delegate
+
+agent_host:
+  bind: 127.0.0.1
+  port: 8701
+
+auth:
+  token_env: AGORA_TOKEN        # shared bearer token between CLI, leader and agent host
+
+limits:
+  budget_cap_usd: 0.25          # per question, hard stop (ADR-0003 §4)
+  max_subtasks: 5
+  subtask_timeout_s: 120
+  question_timeout_s: 600
+
+assignment:                     # ADR-0004 §6 weights, starting values
+  cost_weight: 0.5
+  diversity_weight: 0.3
+  prefers_weight: 0.2
+  tier_quality: { frontier: 1.0, standard: 0.6, local: 0.4, fast: 0.3, unclassified: 0.3 }
+  pins: {}                      # e.g. { synthesizer: gemini-main }

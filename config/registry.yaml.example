@@ -1,0 +1,10 @@
+# External A2A agents the leader may call (allowlist).
+# Written by `agora agent add <card-url>`. Agents generated from models.yaml are
+# registered automatically and do not appear here.
+
+external_agents: []
+# - id: my-remote-agent
+#   card_url: https://example.internal/.well-known/agent-card.json
+#   token_env: MY_REMOTE_AGENT_TOKEN    # optional
+#   trust: external
+#   labels_add: [role:researcher]

@@ -1,0 +1,74 @@
+# ADR-0003: Effort presets
+
+- **Status:** Deferred to V2, except the budget cap
+- **Date:** 2026-12-15
+- **Related:** ADR-0002, ADR-0004
+- **V1 scope:** only the budget cap from §4 and the "during" enforcement from §5, using one fixed cap from `config/agora.yaml` (`limits.budget_cap_usd`). No effort levels, no pre-run estimate.
+
+## Context
+
+A multi-agent answer has many cost and quality knobs: how many agents, how many rounds, which models, how much reasoning, how deep the research goes. Users should not tune these one by one for every question. They need one control that says how hard the team should try.
+
+## Decision
+
+### 1. One user-facing knob
+
+`effort ∈ {low, medium, high, max}`, chosen per question in the UI. Default: `medium`.
+
+### 2. Effort is a named preset, not code
+
+Each level maps to a preset in `config/effort.yaml`, which users may edit. Effort is independent of mode: any mode can run at any effort. Each mode reads the knobs it uses and ignores the rest.
+
+| Knob | low | medium | high | max |
+|---|---|---|---|---|
+| `team_size` (agents in the team) | 2 | 3 | 4 | mode maximum |
+| `rounds` (debate) | 1 | 2 | 3 | mode maximum |
+| `preferred_tiers` (ADR-0004) | fast, local | any | standard, frontier | frontier first |
+| `cost_weight` λ (ADR-0004) | high | medium | low | 0 |
+| `reasoning_effort` | off | low | medium | high |
+| `max_output_tokens` per turn | small | medium | large | provider maximum |
+| STORM `perspectives` / `turns` | 2 / 2 | 3 / 3 | 5 / 4 | mode maximum |
+| `budget_cap_usd` per question | 0.05 | 0.25 | 1.00 | user-set (see §4) |
+| `timeout` | 1 min | 3 min | 10 min | 30 min |
+
+These numbers are starting points to tune from real usage, not commitments.
+
+`preferred_tiers` is a preference, not a filter. If the user has no model in the preferred tiers (for example, one model classified `standard` at `low` effort), assignment uses the nearest tier and the UI says so.
+
+### 3. Reasoning goes through LiteLLM
+
+LiteLLM normalises a single `reasoning_effort` parameter and maps it to each provider's native thinking budget. `off` means the parameter is not sent. Models without reasoning support never receive it.
+
+### 4. MAX means "cost does not pick the models", not "no limits"
+
+At `max`, cost plays no part in choosing models (λ = 0) and every quality knob is at its maximum. Safety limits still apply:
+
+- **Round and team caps** per mode, so debates always end.
+- **A wall-clock timeout.**
+- **A budget cap set by the user.** It can be set to `unlimited`, but only through an explicit setting, never by default.
+
+These limits exist to stop runaway loops and prompt-injection-driven spending, not to save money.
+
+### 5. Estimate before running; enforce while running
+
+- **Before:** the leader estimates cost as the sum, over planned turns, of expected tokens × the assigned model's price. Version 1 uses fixed token guesses per role; later versions use moving averages of real usage per mode and role. At `high` and `max`, or whenever the estimate passes a threshold, the UI shows the estimate and asks for confirmation.
+- **During:** the leader adds up the actual `cost_usd` that agents report (ADR-0002). When the next turn would exceed the cap, it launches no more turns, asks the synthesizer to conclude with what it has, and marks the answer *budget-limited*.
+
+### 6. Effort is recorded
+
+The chosen level, the resolved preset values and the actual cost are stored in task metadata. The UI can then show "answered at HIGH · $0.38", and presets can be tuned from history.
+
+## Alternatives considered
+
+| Option | Why not |
+|---|---|
+| Expose every knob in the UI | Too many decisions per question. Kept in `effort.yaml` for power users. |
+| Automatic effort selection | Useful later (a router could *suggest* a level), but surprising when it raises cost. Not in the MVP. |
+| MAX with no limits at all | A loop or an injected instruction could spend without bound. |
+
+## Consequences
+
+- ✅ One understandable control with a predictable cost envelope per level.
+- ✅ Presets are data, so tuning needs no code change.
+- ⚠️ One table may not suit every mode; per-mode overrides in `effort.yaml` are allowed.
+- ⚠️ Early estimates will be rough until there is usage history.

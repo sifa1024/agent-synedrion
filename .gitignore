@@ -1,0 +1,20 @@
+# secrets and per-user config
+.env
+config/models.yaml
+config/registry.yaml
+
+# python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+build/
+dist/
+
+# tools
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+.codegraph-wsl/

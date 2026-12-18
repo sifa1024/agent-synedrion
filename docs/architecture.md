@@ -1,0 +1,60 @@
+# Architecture (V1)
+
+## Pieces
+
+```mermaid
+flowchart LR
+    CLI["agora chat<br/>(A2A client)"] -->|A2A + token| L["Leader<br/>A2A server<br/>no keys"]
+    L -->|A2A + token| H["Agent host<br/>/agents/{id}<br/>reads keys"]
+    L -.->|A2A, trust: external| X["External A2A agent"]
+    H --> LL["LiteLLM SDK"] --> P["Model providers<br/>or local Ollama"]
+```
+
+- **Agent host**: one process serving one agent per model (model + tools), each with its own Agent Card. The only place keys are read.
+- **Leader**: pure orchestration. Keeps the registry (allowlist), assigns roles, enforces limits, aggregates cost. Itself an A2A server.
+- **CLI**: a client of the leader, like any other A2A client.
+
+Everything binds `127.0.0.1` and requires the shared bearer token.
+
+## One question in delegate mode
+
+```mermaid
+sequenceDiagram
+    actor U as You (agora chat)
+    participant L as Leader
+    participant P as Agent in planner slot
+    participant W as Agents in worker slots
+    participant S as Agent in synthesizer slot
+
+    U->>L: question (streaming)
+    L->>P: task: role=planner, own contextId
+    P-->>L: Plan (validated, at most max_subtasks) + cost
+    L->>L: assign subtasks (ADR-0004), check budget
+    par independent subtasks
+        L->>W: task: role=worker, subtask 1, own contextId
+        L->>W: task: role=worker, subtask 2, own contextId
+    end
+    W-->>L: results + cost
+    L-->>U: progress: subtask done, cost so far
+    L->>S: task: role=synthesizer, all results, own contextId
+    S-->>L: answer + cost
+    L-->>U: final answer + cost per agent
+```
+
+## Three identities
+
+Borrowed from how agent workspaces such as Orca keep sessions straight:
+
+| Identity | What it names | In agora |
+|---|---|---|
+| Surface | where you see the work | an `agora chat` session (later: a UI tab) |
+| Conversation | what can be continued | an A2A `contextId`, one per role slot |
+| Run | one execution | an A2A task (`taskId`) |
+
+Keeping them apart means a surface can reconnect without starting a new conversation, and a stale run cannot overwrite a newer one.
+
+## Trust boundaries
+
+- Keys exist only in the agent host process.
+- External agents are untrusted: their output is data, and they may not report cost.
+- Planner output is untrusted until it validates against `agora.common.schemas.Plan`.

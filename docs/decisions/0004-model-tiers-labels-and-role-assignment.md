@@ -1,0 +1,140 @@
+# ADR-0004: Model tiers, labels and role assignment
+
+- **Status:** Accepted
+- **Date:** 2026-12-15
+- **Related:** ADR-0001, ADR-0002, ADR-0003
+- **V1 scope:** §1–§6 without the `tier_preferred` term (effort presets are V2). Weights come from `config/agora.yaml`. Multi-role rules (judge/producer conflict, reuse and capacity penalties) are V2.
+
+## Context
+
+Modes must put the right agent in the right role. A STORM expert cannot research without a search tool; a synthesizer should be strong; a debate benefits from different providers. Users bring arbitrary sets of models (ADR-0002), from one local model to a dozen frontier APIs, so assignment must work for any set, and it must be explainable ("why did this model play the critic?").
+
+## Decision
+
+### 1. Model profile
+
+For each model, agora builds a profile from LiteLLM's model metadata (`get_model_info`), then applies any overrides from `models.yaml`:
+
+- **price:** input and output cost per token
+- **context:** maximum input tokens
+- **capability flags:** function calling, reasoning, vision, structured output (response schema)
+- **provider**
+
+### 2. Tier: a relative ranking by price
+
+```
+blended_price = (3 × input_price + 1 × output_price) / 4      # USD per 1M tokens
+```
+
+The 3:1 weighting is the common way to blend prices, and it fits multi-agent turns, which read much more than they write.
+
+- Models with a known price above 0 are sorted by `blended_price` and split into thirds: `frontier` (most expensive), `standard`, `fast`.
+  - 1 paid model → `standard`. 2 paid models → `frontier` + `fast`.
+- Price 0 → `local`.
+- Unknown price → `unclassified` until the user sets a price or a tier.
+- The user can override any tier in `models.yaml`.
+
+**Why relative:** fixed price thresholds go stale as prices fall. Ranking within the user's own set always gives a usable spread.
+
+**Known limitation:** price is only a proxy for capability. In late 2026, for example, Gemini 4 Hydrogen was cheaper than Gemini 4 Argon yet scored higher on some public indices. Manual overrides exist for exactly this; see also Open questions.
+
+### 3. Labels
+
+Labels are `namespace:value` strings.
+
+| Namespace | Source | Examples |
+|---|---|---|
+| `cap:` | derived from model metadata | `cap:tools`, `cap:reasoning`, `cap:vision`, `cap:json`, `cap:long-context` (≥ 200k input tokens) |
+| `tier:` | §2 | `tier:frontier`, `tier:standard`, `tier:fast`, `tier:local`, `tier:unclassified` |
+| `provider:` | model metadata | `provider:gemini`, `provider:openai`, `provider:ollama` |
+| `tool:` | the agent's configured tools | `tool:web-search` |
+| `role:` | user, or role-library defaults | `role:critic`, `role:researcher`, `role:writer`, `role:moderator`, `role:synthesizer` |
+
+`role:` labels mark suitability, not obligation: a model tagged `role:critic` is preferred for critic slots, but untagged models can still fill them.
+
+### 4. Labels travel in the Agent Card
+
+agora writes each agent's labels into its Agent Card as skill `tags`. The leader reads tags only; it never inspects model configuration. Built-in and external A2A agents are therefore handled by the same code. An external agent without tags counts as `tier:unclassified` and only fills slots with no requirements, until the user labels it.
+
+### 5. Modes declare slots
+
+Each mode declares the slots it needs. `requires` lists only what a role cannot work without; everything else goes in `prefers`.
+
+```yaml
+# modes/debate.yaml
+slots:
+  - { role: debater,     count: 2..4, requires: [],                prefers: [cap:reasoning] }
+  - { role: critic,      count: 1,    requires: [],                prefers: [cap:reasoning, role:critic] }
+  - { role: synthesizer, count: 1,    requires: [],                prefers: [tier:frontier] }
+
+# modes/storm.yaml
+slots:
+  - { role: moderator,   count: 1,    requires: [],                prefers: [cap:reasoning] }
+  - { role: expert,      count: 2..5, requires: [tool:web-search], prefers: [] }
+  - { role: writer,      count: 1,    requires: [],                prefers: [cap:long-context, tier:frontier] }
+```
+
+Ranged counts are resolved from the effort preset's `team_size` (ADR-0003).
+
+### 6. Assignment algorithm
+
+```mermaid
+flowchart TD
+    A[Question + mode + effort] --> B[Build candidates per slot:<br/>agents whose labels include all 'requires']
+    B --> C{Any slot with<br/>no candidates?}
+    C -- yes, required slot --> X[Stop: tell the user which label is missing]
+    C -- yes, optional slot --> D[Drop that slot]
+    C -- no --> E[Order slots by scarcity:<br/>fewest candidates first]
+    D --> E
+    E --> F[For each slot: score candidates]
+    F --> G[Pick the highest score<br/>tie-break by agent id]
+    G --> H[Record team + scores in task metadata]
+```
+
+**Step by step:**
+
+1. **Filter.** A slot's candidates are the agents whose labels include every `requires` label.
+2. **Order by scarcity.** Fill the slot with the fewest candidates first, so a constrained slot is not starved by an easy one.
+3. **Score** each candidate for the slot:
+
+   ```
+   score = Q(tier) − λ · cost + μ · diversity + ν · prefers_matched + τ · tier_preferred
+   ```
+
+   | Term | Meaning |
+   |---|---|
+   | `Q(tier)` | frontier 1.0, standard 0.6, local 0.4, fast 0.3, unclassified 0.3 (configurable) |
+   | `cost` | the candidate's blended price normalised to 0..1 across the user's models; local = 0; unknown = 1 (cautious) |
+   | `diversity` | 1 if the candidate's provider is not yet in the team, else 0 |
+   | `prefers_matched` | fraction of the slot's `prefers` labels the candidate has |
+   | `tier_preferred` | 1 if the candidate's tier is in the effort preset's `preferred_tiers`, else 0 |
+
+   λ comes from the effort preset (λ = 0 at `max`). μ, ν and τ are global defaults in config.
+4. **Pick greedily.** Take the highest score; break ties by agent id so the same inputs always give the same team. One agent may fill several slots (ADR-0001); the `diversity` term already pushes the team toward different providers when they exist.
+5. **Record.** Store the team and each pick's score breakdown in task metadata, so the UI can show who played what, and why.
+
+**Fallbacks:** a required slot with no candidate stops the run with an actionable message, for example: "STORM needs an agent with `tool:web-search`. Enable web search on one of your models." An optional slot with no candidate is dropped and noted in the UI.
+
+## Alternatives considered
+
+| Option | Why not |
+|---|---|
+| Fixed price thresholds for tiers | Go stale as prices change. |
+| Public benchmark scores as the main signal | External dependency, lags new models, and benchmarks may not reflect these roles. Possible later as an optional input. |
+| Let an LLM pick the team | Not explainable or reproducible, and it costs a call before every question. |
+| Exhaustive search for the best team | Overkill for single-digit slot counts; greedy by scarcity is predictable and easy to read. |
+
+## Consequences
+
+- ✅ Works for any set of models, from one to many.
+- ✅ Explainable: every pick has a score breakdown.
+- ✅ Deterministic: the same models, mode and effort give the same team.
+- ✅ External A2A agents join through the same tags.
+- ⚠️ Price is an imperfect proxy for quality; overrides need occasional attention.
+- ⚠️ Weights (μ, ν, τ and the `Q` values) are guesses until tuned on real questions.
+
+## Open questions
+
+- **Learning from outcomes:** adjust a model's `Q` from evidence, such as how often its points survive the critic and the synthesizer.
+- **Optional benchmark import:** let users load public index scores to refine `Q`.
+- **Hard diversity constraints:** see ADR-0001.

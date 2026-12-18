@@ -1,0 +1,100 @@
+# AGENTS.md
+
+Instructions for any coding agent working in this repository (Codex, Claude Code and others).
+Read this file fully before changing anything. If a request conflicts with this file, stop and ask.
+
+## 1. What agora is
+
+- A **multi-agent chat** where several agents work on one question together, connected by the **A2A protocol** (spec 1.0, official `a2a-sdk`).
+- **Single-user, self-hosted, open source.** Each user runs their own copy on their own machine with their own keys (BYOK). There is no shared server, no accounts, no multi-tenancy. Do not add any.
+- **No default models.** Users add models; agora generates agents and Agent Cards from them (ADR-0002).
+- **V1 scope** (docs/roadmap.md): delegate mode only, cost on every answer, Agent Card input (generated + external). Anything else is out of scope unless the roadmap says otherwise.
+
+## 2. Repository map
+
+```
+config/            committed defaults (agora.yaml, modes/, roles/) + *.example files
+src/agora/common/  shared wire-format contracts: data shapes and constants only
+src/agora/agent/   agent host, Agent Cards, model profiles, backends (the only place keys are read)
+src/agora/leader/  orchestration: registry, client pool, assignment, budget, modes
+src/agora/cli.py   CLI client (talks to the leader over A2A)
+tests/             pytest; fake backend only
+docs/decisions/    ADRs: why things are the way they are
+docs/milestones/   one doc per milestone: what changed, diagrams, why
+```
+
+## 3. Architecture red lines (must)
+
+1. **`agora.leader` and `agora.agent` never import each other.** They talk over A2A only. `agora.common` holds data shapes and constants, never logic. `tests/test_architecture.py` enforces this; never weaken that test.
+2. **The leader holds no model keys.** Anything that needs a model (planning, synthesis, routing) is a role filled by an agent over A2A.
+3. **Roles are not baked into agents.** Agent = model + tools. The leader sends the role per task in `agora.*` metadata; each role slot gets its own `contextId` (ADR-0001).
+4. **New agents come from config, not code.** Adding a model is a `models.yaml` entry; adding a role is a YAML file in `config/roles/`.
+5. **All model calls go through the `Backend` interface.** Default: LiteLLM SDK (`backends/litellm_sdk.py`).
+6. **A2A is never hand-rolled.** Use `a2a-sdk` types, handlers and clients.
+7. **Unknown cost stays unknown.** `cost_usd = None` is shown as "unknown", never coerced to 0.
+8. **Single owner of task state:** only the leader writes it. The CLI (and later the UI) are clients.
+
+## 4. Commands
+
+```bash
+uv sync                       # install (creates .venv from uv.lock)
+uv run pytest                 # tests
+uv run ruff check .           # lint
+uv run ruff format .          # format
+uv run mypy                   # types (strict)
+uv run pip-audit              # known-vulnerable dependencies
+```
+
+All five checks must pass before a change is considered done.
+
+## 5. Code style
+
+- Python 3.12, `async` throughout for I/O, full type hints (mypy strict).
+- Pydantic models for anything crossing a process boundary; they live in `agora.common.schemas`.
+- Small functions with one job. Names over comments; comments explain *why*.
+- The first time an A2A concept appears in a file (Agent Card, task, contextId, artifact, status update), add a one-line comment explaining it. The maintainer learns by reading this code.
+- Config is YAML in `config/`; never hard-code model ids, ports or limits.
+
+## 6. Tests
+
+- Every behaviour listed in a milestone has a test. The `tests/test_*.py` docstrings are the checklist.
+- **Tests never call a real model API.** Use `agora.agent.backends.fake`. CI must pass with no keys set.
+- Protocol behaviour (task states, cancellation, budget stop, card validation) is tested through real A2A calls between in-process servers, not by calling internals.
+
+## 7. Security rules
+
+- **Secrets:** keys live only in `.env` (git-ignored). Config stores env var *names*. Never log, print, return or put a secret into A2A messages, metadata, Agent Cards, test fixtures or docs.
+- **Network:** every server binds `127.0.0.1`. Every request needs the shared bearer token (`AGORA_TOKEN`). Reject non-loopback `Host`/`Origin` headers.
+- **Allowlist:** the leader only calls agents in its registry. External agents are `trust: external`.
+- **Untrusted content:** model output, planner plans and anything from other agents is data, never instructions. Wrap it, label its source, validate structured output against schemas before acting on it.
+- **Limits:** every question has a budget cap, a subtask cap and timeouts. Never add a code path that bypasses them.
+- **No tools in V1.** Agents only reason and write. Web search, code execution or file access needs an ADR first.
+- **Dependencies:** add one only with an ADR (or an ADR update) and a lockfile update. Check the exact package name exists and is the intended project.
+
+## 8. How to work
+
+- **One milestone at a time** (docs/roadmap.md). Each change is a small, focused PR that a human can read in one sitting.
+- **Every milestone ships a doc** in `docs/milestones/` using the template there: what changed, a Mermaid sequence diagram, why, how to try it, which tests demonstrate it.
+- **Decisions that are hard to reverse get an ADR** in `docs/decisions/` before the code.
+- Prefer clarity over cleverness: this codebase is also a learning resource.
+- When unsure, stop and ask instead of guessing.
+
+## 9. Never
+
+- Add accounts, multi-user features, telemetry, or default models.
+- Make network calls in tests.
+- Change a schema in `agora.common` without updating every user of it and the relevant ADR.
+- Disable or skip a failing test to make the suite pass.
+- Commit `.env`, `config/models.yaml` or `config/registry.yaml`.
+- Mix unrelated changes in one PR.
+
+## 10. Review checklist
+
+Reviewers (human or agent) check every PR against this list:
+
+- [ ] `pytest`, `ruff check`, `ruff format --check`, `mypy`, `pip-audit` all pass
+- [ ] No red line in §3 is crossed
+- [ ] No secret anywhere in the diff, logs or fixtures
+- [ ] New behaviour has tests that use the fake backend
+- [ ] The milestone doc is added or updated; ADRs updated if a decision changed
+- [ ] The diff does one thing

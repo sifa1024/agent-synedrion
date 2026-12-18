@@ -1,0 +1,12 @@
+# Copy to config/models.yaml, or let `agora init` write it (ADR-0002).
+# Never put a key here: only the NAME of the environment variable that holds it.
+
+models:
+  - id: gemini-main
+    litellm: gemini/<model-id>          # the model id shown by your provider
+    key_env: GEMINI_API_KEY
+
+  # - id: local
+  #   litellm: ollama/<model-name>
+  #   pricing: { input_per_mtok: 0, output_per_mtok: 0 }
+  #   labels_add: [role:critic]

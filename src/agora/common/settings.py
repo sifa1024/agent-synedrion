@@ -1,0 +1,38 @@
+"""Load and validate config files (config/*.yaml) and the environment.
+
+Secrets: config files hold env var NAMES only. Values are read from the environment at the
+moment a backend needs them (ADR-0002 §4). Nothing in this module may log a secret value.
+"""
+
+from pathlib import Path
+
+import yaml
+from pydantic import BaseModel, ConfigDict
+
+
+class PricingOverride(BaseModel):
+    """A user-supplied price, overriding whatever LiteLLM's metadata says (ADR-0002 §2)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    input_per_mtok: float
+    output_per_mtok: float
+
+
+class ModelEntry(BaseModel):
+    """One line of `config/models.yaml`: a model the user has added."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    litellm: str
+    key_env: str | None = None
+    pricing: PricingOverride | None = None
+    tier: str | None = None
+    labels_add: list[str] = []
+
+
+def load_model_entries(path: Path) -> list[ModelEntry]:
+    """Parses `models.yaml`. Reads structure only: never touches an env var's value."""
+    raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    return [ModelEntry.model_validate(item) for item in raw.get("models", [])]
