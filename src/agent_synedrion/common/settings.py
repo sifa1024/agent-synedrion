@@ -4,6 +4,7 @@ Secrets: config files hold env var NAMES only. Values are read from the environm
 moment a backend needs them (ADR-0002 §4). Nothing in this module may log a secret value.
 """
 
+import os
 from pathlib import Path
 
 import yaml
@@ -36,3 +37,18 @@ def load_model_entries(path: Path) -> list[ModelEntry]:
     """Parses `models.yaml`. Reads structure only: never touches an env var's value."""
     raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     return [ModelEntry.model_validate(item) for item in raw.get("models", [])]
+
+
+def load_dotenv(path: Path) -> None:
+    """Loads `KEY=VALUE` lines from `.env` into the environment, without overriding
+    a variable the shell already set. Never logs a value; silently does nothing if
+    `path` doesn't exist.
+    """
+    if not path.exists():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or "=" not in stripped:
+            continue
+        key, _, value = stripped.partition("=")
+        os.environ.setdefault(key.strip(), value.strip())

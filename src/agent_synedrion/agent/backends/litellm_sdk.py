@@ -4,3 +4,100 @@
 - Reasoning: pass `reasoning_effort` only to models whose profile has cap:reasoning.
 - The proxy backend (`litellm-proxy`) is a later, optional variant.
 """
+
+import os
+
+import litellm
+from litellm.exceptions import ModelNotMappedError
+
+from agent_synedrion.agent.backends.base import Backend, BackendMessage, BackendReply
+from agent_synedrion.agent.profile import ModelProfile
+from agent_synedrion.common.schemas import Usage
+from agent_synedrion.common.settings import ModelEntry
+
+litellm.suppress_debug_info = True  # don't print LiteLLM's "file a bug" banner on every error
+
+# Effort presets (ADR-0003) are deferred to V2; this fixed value is the V1 stand-in
+# for every model with cap:reasoning until effort becomes user-configurable.
+_DEFAULT_REASONING_EFFORT = "medium"
+
+# Without a timeout, a misconfigured or unreachable model hangs the caller indefinitely
+# (observed via `doctor`, whose whole purpose is a fast per-model check). Not yet
+# user-configurable; a leader-level timeout (ADR-0003 §4-§5) arrives with M4.
+_DEFAULT_TIMEOUT_S = 60.0
+
+# LiteLLM retries failed calls with backoff by default; one retry already multiplies the
+# worst-case wait by roughly `timeout`. Fixed at 1 for V1 (not yet user-configurable):
+# enough to ride out one transient hiccup without compounding into a multi-minute hang.
+_DEFAULT_NUM_RETRIES = 1
+
+
+class LiteLLMBackend(Backend):
+    """Calls one configured model through the LiteLLM SDK."""
+
+    def __init__(
+        self,
+        *,
+        model: str,
+        key_env: str | None,
+        supports_reasoning: bool,
+        timeout: float = _DEFAULT_TIMEOUT_S,
+        num_retries: int = _DEFAULT_NUM_RETRIES,
+    ) -> None:
+        self._model = model
+        self._key_env = key_env
+        self._supports_reasoning = supports_reasoning
+        self._timeout = timeout
+        self._num_retries = num_retries
+
+    async def complete(self, *, role: str, messages: list[BackendMessage]) -> BackendReply:
+        api_key = os.environ.get(self._key_env) if self._key_env else None
+        reasoning_kwargs = (
+            {"reasoning_effort": _DEFAULT_REASONING_EFFORT} if self._supports_reasoning else {}
+        )
+
+        response = await litellm.acompletion(
+            model=self._model,
+            messages=[{"role": message.role, "content": message.content} for message in messages],
+            api_key=api_key,
+            timeout=self._timeout,
+            num_retries=self._num_retries,
+            **reasoning_kwargs,
+        )
+
+        output_text = response.choices[0].message.content or ""
+        usage = response.usage
+        details = usage.completion_tokens_details
+        reasoning_tokens = getattr(details, "reasoning_tokens", None) or 0
+
+        try:
+            cost_usd: float | None = litellm.completion_cost(completion_response=response)
+        except ModelNotMappedError:
+            cost_usd = None  # unknown cost stays unknown, never coerced to 0 (AGENTS.md §7)
+
+        return BackendReply(
+            output_text=output_text,
+            usage=Usage(
+                prompt_tokens=usage.prompt_tokens,
+                completion_tokens=usage.completion_tokens,
+                reasoning_tokens=reasoning_tokens,
+            ),
+            cost_usd=cost_usd,
+        )
+
+
+def build_backend(
+    entry: ModelEntry,
+    profile: ModelProfile,
+    *,
+    timeout: float = _DEFAULT_TIMEOUT_S,
+    num_retries: int = _DEFAULT_NUM_RETRIES,
+) -> LiteLLMBackend:
+    """The `LiteLLMBackend` for one configured model, using its derived capabilities."""
+    return LiteLLMBackend(
+        model=entry.litellm,
+        key_env=entry.key_env,
+        supports_reasoning="cap:reasoning" in profile.capability_labels,
+        timeout=timeout,
+        num_retries=num_retries,
+    )

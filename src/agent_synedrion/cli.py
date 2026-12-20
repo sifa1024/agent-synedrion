@@ -13,16 +13,20 @@ V1 commands (docs/roadmap.md):
 `agent-synedrion chat` talks to the leader over A2A, exactly like any other A2A client would.
 """
 
+import asyncio
 from pathlib import Path
 
 import typer
 from rich.console import Console
 from rich.table import Table
 
-from agent_synedrion.agent.profile import build_profiles
-from agent_synedrion.common.settings import load_model_entries
+from agent_synedrion.agent.backends.base import BackendMessage
+from agent_synedrion.agent.backends.litellm_sdk import build_backend
+from agent_synedrion.agent.profile import ModelProfile, build_profiles
+from agent_synedrion.common.settings import ModelEntry, load_dotenv, load_model_entries
 
 MODELS_PATH = Path("config/models.yaml")
+ENV_PATH = Path(".env")
 
 app = typer.Typer()
 agent_app = typer.Typer()
@@ -45,6 +49,46 @@ def agent_list() -> None:
     for profile in build_profiles(entries):
         table.add_row(profile.id, profile.provider, ", ".join(profile.labels()))
     Console().print(table)
+
+
+@app.command("doctor")
+def doctor() -> None:
+    """One minimal call per configured model: reachable? price known? labels? (ADR-0002 §2)."""
+    if not MODELS_PATH.exists():
+        typer.echo(f"No {MODELS_PATH} yet. Copy config/models.yaml.example to get started.")
+        raise typer.Exit(code=1)
+
+    load_dotenv(ENV_PATH)
+    entries = load_model_entries(MODELS_PATH)
+    if not entries:
+        typer.echo(f"No models configured in {MODELS_PATH}.")
+        return
+
+    profiles = {profile.id: profile for profile in build_profiles(entries)}
+    table = Table("id", "reachable", "price known", "labels")
+    for entry in entries:
+        profile = profiles[entry.id]
+        reachable, detail = asyncio.run(_check_reachable(entry, profile))
+        price_known = "yes" if profile.input_price_per_mtok is not None else "no"
+        table.add_row(entry.id, reachable, price_known, ", ".join(profile.labels()))
+        if detail:
+            typer.echo(f"  {entry.id}: {detail}")
+    Console().print(table)
+
+
+_DOCTOR_TIMEOUT_S = 15.0  # doctor is a fast per-model check, not a full task execution
+
+
+async def _check_reachable(entry: ModelEntry, profile: ModelProfile) -> tuple[str, str]:
+    backend = build_backend(entry, profile, timeout=_DOCTOR_TIMEOUT_S, num_retries=0)
+    try:
+        await backend.complete(
+            role="doctor",
+            messages=[BackendMessage(role="user", content="Reply with the single word: ok.")],
+        )
+    except Exception as error:  # noqa: BLE001 -- doctor must report every failure, not crash
+        return "no", str(error)
+    return "yes", ""
 
 
 def main() -> None:

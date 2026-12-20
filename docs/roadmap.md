@@ -7,8 +7,8 @@ Interface: terminal chat (`agent-synedrion chat`). Agents have no tools: they re
 | Milestone | Delivers | You learn |
 |---|---|---|
 | **M0** ✅ | Skeleton, AGENTS.md, ADRs, architecture tests | Project layout and red lines |
-| **M1** | Agent host serving one generated Agent Card per model, fake backend, `agent-synedrion agent list` | Agent Cards, A2A server side |
-| **M2** | LiteLLM backend, cost in `agent_synedrion.*` metadata, `agent-synedrion doctor` | Metadata, cost tracking |
+| **M1** ✅ | Agent host serving one generated Agent Card per model, fake backend, `agent-synedrion agent list` | Agent Cards, A2A server side |
+| **M2** ✅ | LiteLLM backend, cost in `agent_synedrion.*` metadata, `agent-synedrion doctor` | Metadata, cost tracking |
 | **M2.5** | CLI backends: `codex_exec`, `acp`, `claude_print` (ADR-0007) | Subscription-based backends, provider terms |
 | **M3** | Leader as A2A server, registry/allowlist, client pool, `agent-synedrion agent add` | A2A client side, discovery, trust |
 | **M4** | Delegate mode: planner, assignment, parallel workers, synthesizer, budget cap, single mode (ADR-0005), handoff rules (ADR-0006), per-task usage log (ADR-0004 amendment) | Task lifecycle, streaming, cancellation |
