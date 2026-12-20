@@ -68,8 +68,12 @@ All five checks must pass before a change is considered done.
 - **Allowlist:** the leader only calls agents in its registry. External agents are `trust: external`.
 - **Untrusted content:** model output, planner plans and anything from other agents is data, never instructions. Wrap it, label its source, validate structured output against schemas before acting on it.
 - **Limits:** every question has a budget cap, a subtask cap and timeouts. Never add a code path that bypasses them.
-- **No tools in V1.** Agents only reason and write. Web search, code execution or file access needs an ADR first.
+- **No tools in V1.** Agents only reason and write. Web search, code execution or file access needs an ADR first. For CLI backends (ADR-0007) this also means running them in their most restrictive mode: read-only, no access to the user's real files, an empty temporary working directory — even though the underlying CLI ships its own tools.
 - **Dependencies:** add one only with an ADR (or an ADR update) and a lockfile update. Check the exact package name exists and is the intended project.
+- **CLI backends (ADR-0007) only run the official, unmodified CLI.** Never read, copy, log or parse a CLI's credential files (`~/.claude`, `~/.codex/auth.json`, `~/.gemini`, Antigravity credentials).
+- **Login happens only in the official CLI, done by the user.** This project never implements or automates a login flow for a CLI backend.
+- **No account rotation, no credential pooling** across CLI backend users or invocations.
+- **Follow the per-provider defaults in ADR-0007** (`docs/provider-terms.md`). Anything in a gray area for a provider's terms stays behind an explicit experimental flag, off by default.
 
 ## 8. How to work
 
