@@ -1,0 +1,110 @@
+# ADR-0007: CLI backends and provider terms
+
+- **Status:** Accepted
+- **Date:** 2026-12-21
+- **Related:** ADR-0001, ADR-0002, ADR-0004
+- **V1 scope:** all of it, as milestone **M2.5** (after M2, before M3 — see roadmap).
+
+## Context
+
+ADR-0002 assumes a user has at least one API key. In practice, the maintainer has no
+Claude API credits — what's actually available is subscription CLI agents (Claude Code,
+Codex CLI, Gemini CLI/Antigravity's `agy`). For this project to be usable day to day,
+those CLIs need to be a first-class `Backend` (ADR-0002 §4), not an afterthought. That
+raises two separate questions this ADR answers together: how a CLI process fits the
+existing `Backend` interface, and what each provider's terms actually allow a project
+like this one to do with a subscription login (see `docs/provider-terms.md`).
+
+## Decision
+
+### 1. CLI backends implement the same `Backend` interface
+
+No new interface: `codex_exec`, `acp`, and `claude_print` each implement `Backend`
+(ADR-0002 §4) exactly like `litellm_sdk` does — one process call in, one `BackendReply`
+out. The rest of the system (executor, cost reporting, assignment) doesn't know or care
+whether a reply came from an API call or a subprocess.
+
+- **`codex_exec`** — runs `codex exec --json`. **First to implement.**
+- **`acp`** — a generic Agent Client Protocol client over stdio, for any ACP-speaking
+  CLI (e.g. Google's `agy acp`).
+- **`claude_print`** — runs `claude -p` with `--output-format stream-json`.
+
+### 2. Config: declared model, optional pricing reference
+
+`model` is required for a CLI agent, same as any other (ADR-0002: no defaults), always
+passed to the CLI explicitly rather than relying on its own default. An optional
+`pricing_ref` names a LiteLLM model key to use for tiering and equivalent-cost (ADR-0004
+§1-§2) when the CLI's own model name doesn't match a LiteLLM id. If the CLI reports
+which model actually served the request, compare it to the configured model and flag a
+mismatch rather than silently trusting either one.
+
+### 3. Cost and limits without a bill
+
+CLI backends don't generate a bill agent-synedrion can see, so:
+
+- Show tokens plus an **"equivalent API cost (not billed)"** figure computed the same
+  way `litellm.completion_cost()` would for that model. Never show `$0` — that would
+  read as "this was free," which isn't knowable.
+- Remaining subscription quota is unknown to this project. `init`, `doctor`, and the
+  README must say so plainly, not imply the CLI backend reports it.
+- The budget cap (ADR-0003 §4) applies to the equivalent-cost figure.
+- Add a max CLI calls per question limit, and a per-CLI-backend concurrency cap
+  (default 1) — subscription CLIs are a shared, rate-limited resource in a way a paid
+  API key usually isn't.
+
+### 4. Tools stay off, CLI sandboxing stays maximal
+
+CLI agents ship their own tools (file edits, shell access). V1's "no tools" rule
+(AGENTS.md §7) still applies operationally: run CLI backends in their most restrictive
+mode — read-only, no access to the user's real files, an empty temporary working
+directory. Anything beyond that (letting a CLI backend actually use its tools) needs its
+own ADR; NVIDIA OpenShell is a candidate sandbox for that future work, not adopted here.
+
+### 5. Provider defaults come from `docs/provider-terms.md`
+
+Each provider's terms (checked 2026-12-21, see that document) shape what's on by
+default versus behind a flag:
+
+- `agy` (Antigravity) is **worker-only**: it receives a whole subtask's task description,
+  never a role prompt, and never fills the planner, synthesizer or verifier slots.
+  Enforced via a label assignment (ADR-0004 §3) checks, not by convention.
+- No scheduled or unattended CLI backend runs by default (Antigravity's terms don't
+  address this; Codex's automation story is the least settled of the three — see
+  `docs/provider-terms.md`).
+- Anything in the gray area for a given provider's terms stays behind an explicit
+  experimental flag, off by default, with a doc warning explaining the risk.
+- The README must never advertise "use your subscription for free." Terms change often
+  and per-user eligibility varies; the user checks their own situation.
+
+## Alternatives considered
+
+| Option | Why not |
+|---|---|
+| A separate interface for CLI backends instead of reusing `Backend` | Would fork the executor, cost reporting and assignment code paths for no behavioral reason — a CLI call and an API call both reduce to "messages in, reply + usage out." |
+| Treat subscription quota as a budget-trackable resource like API cost | Not knowable: these CLIs don't expose remaining quota. Equivalent cost is the closest honest substitute. |
+| Let CLI backends keep their own tools enabled | Contradicts the V1 "no tools" rule and needs its own sandboxing ADR first; deferred, not decided against forever. |
+| Allow `agy` into any role, not just worker | Antigravity's terms don't ban this, but nothing requires it either; worker-only is the conservative default until there's a reason to widen it. |
+
+## Consequences
+
+- ✅ The project is usable without any API credits, which is the actual situation it's
+  being built under.
+- ✅ CLI backends cost nothing extra to integrate into assignment, cost reporting or the
+  executor — they're just another `Backend`.
+- ✅ Defaults are conservative per-provider rather than uniformly maximal or minimal,
+  which matches how differently Anthropic, Google and OpenAI's terms actually read.
+- ⚠️ Equivalent cost is an estimate, not a bill; it can't be reconciled against anything
+  the provider shows the user.
+- ⚠️ `codex_exec` is the first backend implemented but has the least clear terms of the
+  three (see `docs/provider-terms.md`) — worth re-checking before this ships broadly.
+- ⚠️ Concurrency caps and the no-scheduling default trade throughput for staying
+  inside unclear or conservative terms; a user who understands their own provider's
+  terms better can loosen this via the experimental flag.
+
+## Open questions
+
+- Should the experimental flag be global or per-backend? Left for implementation.
+- If a provider's terms change (they change often, per `docs/provider-terms.md`), does
+  that require a new ADR amendment each time, or just a `docs/provider-terms.md` update?
+  Leaning toward the latter unless the change affects a *decision* in this ADR, not just
+  a fact it cites.
