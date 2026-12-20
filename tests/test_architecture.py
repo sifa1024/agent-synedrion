@@ -5,9 +5,9 @@ import importlib
 import pkgutil
 from pathlib import Path
 
-import agora
+import agent_synedrion
 
-SRC = Path(__file__).resolve().parents[1] / "src" / "agora"
+SRC = Path(__file__).resolve().parents[1] / "src" / "agent_synedrion"
 
 
 def _imported_modules(package_dir: Path) -> set[str]:
@@ -24,17 +24,21 @@ def _imported_modules(package_dir: Path) -> set[str]:
 
 
 def test_every_module_imports() -> None:
-    for module in pkgutil.walk_packages(agora.__path__, prefix="agora."):
+    for module in pkgutil.walk_packages(agent_synedrion.__path__, prefix="agent_synedrion."):
         importlib.import_module(module.name)
 
 
 def test_leader_never_imports_agent() -> None:
-    offenders = {m for m in _imported_modules(SRC / "leader") if m.startswith("agora.agent")}
+    offenders = {
+        m for m in _imported_modules(SRC / "leader") if m.startswith("agent_synedrion.agent")
+    }
     assert not offenders, f"leader must talk to agents over A2A only, found: {offenders}"
 
 
 def test_agent_never_imports_leader() -> None:
-    offenders = {m for m in _imported_modules(SRC / "agent") if m.startswith("agora.leader")}
+    offenders = {
+        m for m in _imported_modules(SRC / "agent") if m.startswith("agent_synedrion.leader")
+    }
     assert not offenders, f"agent must not depend on the leader, found: {offenders}"
 
 
@@ -42,6 +46,6 @@ def test_common_imports_neither_side() -> None:
     offenders = {
         m
         for m in _imported_modules(SRC / "common")
-        if m.startswith(("agora.agent", "agora.leader"))
+        if m.startswith(("agent_synedrion.agent", "agent_synedrion.leader"))
     }
     assert not offenders, f"common holds shared contracts only, found: {offenders}"

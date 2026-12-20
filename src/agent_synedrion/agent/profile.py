@@ -13,8 +13,8 @@ import litellm
 from litellm.exceptions import ModelNotMappedError
 from litellm.types.utils import ModelInfo
 
-from agora.common.labels import validate_label
-from agora.common.settings import ModelEntry
+from agent_synedrion.common.labels import validate_label
+from agent_synedrion.common.settings import ModelEntry
 
 _LONG_CONTEXT_TOKENS = 200_000
 
@@ -27,7 +27,7 @@ TIER_UNCLASSIFIED = "tier:unclassified"
 
 @dataclass(frozen=True)
 class ModelProfile:
-    """What agora knows about one configured model, after ADR-0004 derivation."""
+    """What agent_synedrion knows about one configured model, after ADR-0004 derivation."""
 
     id: str
     provider: str

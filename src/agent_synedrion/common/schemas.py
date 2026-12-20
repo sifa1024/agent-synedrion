@@ -1,4 +1,4 @@
-"""Pydantic models for agora data that crosses the A2A boundary.
+"""Pydantic models for agent_synedrion data that crosses the A2A boundary.
 
 V1 shapes:
 

@@ -1,4 +1,4 @@
-# agora settings (V1). Committed defaults; safe to edit.
+# agent-synedrion settings (V1). Committed defaults; safe to edit.
 # The leader holds no model keys. Every service binds 127.0.0.1.
 
 leader:
@@ -11,7 +11,7 @@ agent_host:
   port: 8701
 
 auth:
-  token_env: AGORA_TOKEN        # shared bearer token between CLI, leader and agent host
+  token_env: AGENT_SYNEDRION_TOKEN   # shared bearer token between CLI, leader and agent host
 
 limits:
   budget_cap_usd: 0.25          # per question, hard stop (ADR-0003 §4)

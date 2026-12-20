@@ -1,1 +1,1 @@
-"""Shared fixtures. Tests never call a real model API: use agora.agent.backends.fake."""
+"""Shared fixtures. Tests never call a real model API: use agent_synedrion.agent.backends.fake."""

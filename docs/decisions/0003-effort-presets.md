@@ -3,7 +3,7 @@
 - **Status:** Deferred to V2, except the budget cap
 - **Date:** 2026-12-15
 - **Related:** ADR-0002, ADR-0004
-- **V1 scope:** only the budget cap from §4 and the "during" enforcement from §5, using one fixed cap from `config/agora.yaml` (`limits.budget_cap_usd`). No effort levels, no pre-run estimate.
+- **V1 scope:** only the budget cap from §4 and the "during" enforcement from §5, using one fixed cap from `config/agent_synedrion.yaml` (`limits.budget_cap_usd`). No effort levels, no pre-run estimate.
 
 ## Context
 

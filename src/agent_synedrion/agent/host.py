@@ -21,8 +21,8 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Mount
 from starlette.types import ASGIApp
 
-from agora.agent.backends.base import Backend
-from agora.agent.executor import AgoraAgentExecutor
+from agent_synedrion.agent.backends.base import Backend
+from agent_synedrion.agent.executor import SynedrionAgentExecutor
 
 
 def _is_loopback_host(host: str) -> bool:
@@ -62,7 +62,7 @@ class LoopbackAndAuthMiddleware(BaseHTTPMiddleware):
 def build_agent_app(agent_card: AgentCard, backend: Backend) -> Starlette:
     """One agent's A2A app: its card, plus a JSON-RPC endpoint backed by `backend`."""
     handler = DefaultRequestHandler(
-        agent_executor=AgoraAgentExecutor(backend),
+        agent_executor=SynedrionAgentExecutor(backend),
         task_store=InMemoryTaskStore(),
         agent_card=agent_card,
     )

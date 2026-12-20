@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-12-15
 - **Related:** ADR-0001, ADR-0002, ADR-0003
-- **V1 scope:** §1–§6 without the `tier_preferred` term (effort presets are V2). Weights come from `config/agora.yaml`. Multi-role rules (judge/producer conflict, reuse and capacity penalties) are V2.
+- **V1 scope:** §1–§6 without the `tier_preferred` term (effort presets are V2). Weights come from `config/agent_synedrion.yaml`. Multi-role rules (judge/producer conflict, reuse and capacity penalties) are V2.
 
 ## Context
 
@@ -13,7 +13,7 @@ Modes must put the right agent in the right role. A STORM expert cannot research
 
 ### 1. Model profile
 
-For each model, agora builds a profile from LiteLLM's model metadata (`get_model_info`), then applies any overrides from `models.yaml`:
+For each model, agent-synedrion builds a profile from LiteLLM's model metadata (`get_model_info`), then applies any overrides from `models.yaml`:
 
 - **price:** input and output cost per token
 - **context:** maximum input tokens
@@ -54,7 +54,7 @@ Labels are `namespace:value` strings.
 
 ### 4. Labels travel in the Agent Card
 
-agora writes each agent's labels into its Agent Card as skill `tags`. The leader reads tags only; it never inspects model configuration. Built-in and external A2A agents are therefore handled by the same code. An external agent without tags counts as `tier:unclassified` and only fills slots with no requirements, until the user labels it.
+agent-synedrion writes each agent's labels into its Agent Card as skill `tags`. The leader reads tags only; it never inspects model configuration. Built-in and external A2A agents are therefore handled by the same code. An external agent without tags counts as `tier:unclassified` and only fills slots with no requirements, until the user labels it.
 
 ### 5. Modes declare slots
 

@@ -3,31 +3,31 @@
 Instructions for any coding agent working in this repository (Codex, Claude Code and others).
 Read this file fully before changing anything. If a request conflicts with this file, stop and ask.
 
-## 1. What agora is
+## 1. What agent-synedrion is
 
 - A **multi-agent chat** where several agents work on one question together, connected by the **A2A protocol** (spec 1.0, official `a2a-sdk`).
 - **Single-user, self-hosted, open source.** Each user runs their own copy on their own machine with their own keys (BYOK). There is no shared server, no accounts, no multi-tenancy. Do not add any.
-- **No default models.** Users add models; agora generates agents and Agent Cards from them (ADR-0002).
+- **No default models.** Users add models; agent-synedrion generates agents and Agent Cards from them (ADR-0002).
 - **V1 scope** (docs/roadmap.md): delegate mode only, cost on every answer, Agent Card input (generated + external). Anything else is out of scope unless the roadmap says otherwise.
 
 ## 2. Repository map
 
 ```
-config/            committed defaults (agora.yaml, modes/, roles/) + *.example files
-src/agora/common/  shared wire-format contracts: data shapes and constants only
-src/agora/agent/   agent host, Agent Cards, model profiles, backends (the only place keys are read)
-src/agora/leader/  orchestration: registry, client pool, assignment, budget, modes
-src/agora/cli.py   CLI client (talks to the leader over A2A)
-tests/             pytest; fake backend only
-docs/decisions/    ADRs: why things are the way they are
-docs/milestones/   one doc per milestone: what changed, diagrams, why
+config/                       committed defaults (agent_synedrion.yaml, modes/, roles/) + *.example files
+src/agent_synedrion/common/   shared wire-format contracts: data shapes and constants only
+src/agent_synedrion/agent/    agent host, Agent Cards, model profiles, backends (the only place keys are read)
+src/agent_synedrion/leader/   orchestration: registry, client pool, assignment, budget, modes
+src/agent_synedrion/cli.py    CLI client (talks to the leader over A2A)
+tests/                        pytest; fake backend only
+docs/decisions/               ADRs: why things are the way they are
+docs/milestones/              one doc per milestone: what changed, diagrams, why
 ```
 
 ## 3. Architecture red lines (must)
 
-1. **`agora.leader` and `agora.agent` never import each other.** They talk over A2A only. `agora.common` holds data shapes and constants, never logic. `tests/test_architecture.py` enforces this; never weaken that test.
+1. **`agent_synedrion.leader` and `agent_synedrion.agent` never import each other.** They talk over A2A only. `agent_synedrion.common` holds data shapes and constants, never logic. `tests/test_architecture.py` enforces this; never weaken that test.
 2. **The leader holds no model keys.** Anything that needs a model (planning, synthesis, routing) is a role filled by an agent over A2A.
-3. **Roles are not baked into agents.** Agent = model + tools. The leader sends the role per task in `agora.*` metadata; each role slot gets its own `contextId` (ADR-0001).
+3. **Roles are not baked into agents.** Agent = model + tools. The leader sends the role per task in `agent_synedrion.*` metadata; each role slot gets its own `contextId` (ADR-0001).
 4. **New agents come from config, not code.** Adding a model is a `models.yaml` entry; adding a role is a YAML file in `config/roles/`.
 5. **All model calls go through the `Backend` interface.** Default: LiteLLM SDK (`backends/litellm_sdk.py`).
 6. **A2A is never hand-rolled.** Use `a2a-sdk` types, handlers and clients.
@@ -50,7 +50,7 @@ All five checks must pass before a change is considered done.
 ## 5. Code style
 
 - Python 3.12, `async` throughout for I/O, full type hints (mypy strict).
-- Pydantic models for anything crossing a process boundary; they live in `agora.common.schemas`.
+- Pydantic models for anything crossing a process boundary; they live in `agent_synedrion.common.schemas`.
 - Small functions with one job. Names over comments; comments explain *why*.
 - The first time an A2A concept appears in a file (Agent Card, task, contextId, artifact, status update), add a one-line comment explaining it. The maintainer learns by reading this code.
 - Config is YAML in `config/`; never hard-code model ids, ports or limits.
@@ -58,13 +58,13 @@ All five checks must pass before a change is considered done.
 ## 6. Tests
 
 - Every behaviour listed in a milestone has a test. The `tests/test_*.py` docstrings are the checklist.
-- **Tests never call a real model API.** Use `agora.agent.backends.fake`. CI must pass with no keys set.
+- **Tests never call a real model API.** Use `agent_synedrion.agent.backends.fake`. CI must pass with no keys set.
 - Protocol behaviour (task states, cancellation, budget stop, card validation) is tested through real A2A calls between in-process servers, not by calling internals.
 
 ## 7. Security rules
 
 - **Secrets:** keys live only in `.env` (git-ignored). Config stores env var *names*. Never log, print, return or put a secret into A2A messages, metadata, Agent Cards, test fixtures or docs.
-- **Network:** every server binds `127.0.0.1`. Every request needs the shared bearer token (`AGORA_TOKEN`). Reject non-loopback `Host`/`Origin` headers.
+- **Network:** every server binds `127.0.0.1`. Every request needs the shared bearer token (`AGENT_SYNEDRION_TOKEN`). Reject non-loopback `Host`/`Origin` headers.
 - **Allowlist:** the leader only calls agents in its registry. External agents are `trust: external`.
 - **Untrusted content:** model output, planner plans and anything from other agents is data, never instructions. Wrap it, label its source, validate structured output against schemas before acting on it.
 - **Limits:** every question has a budget cap, a subtask cap and timeouts. Never add a code path that bypasses them.
@@ -83,7 +83,7 @@ All five checks must pass before a change is considered done.
 
 - Add accounts, multi-user features, telemetry, or default models.
 - Make network calls in tests.
-- Change a schema in `agora.common` without updating every user of it and the relevant ADR.
+- Change a schema in `agent_synedrion.common` without updating every user of it and the relevant ADR.
 - Disable or skip a failing test to make the suite pass.
 - Commit `.env`, `config/models.yaml` or `config/registry.yaml`.
 - Mix unrelated changes in one PR.

@@ -1,7 +1,7 @@
-"""A2A AgentExecutor for agora agents.
+"""A2A AgentExecutor for agent-synedrion agents.
 
 For each task:
-1. Read role + role prompt from `agora.*` metadata (ADR-0001 §1).
+1. Read role + role prompt from `agent_synedrion.*` metadata (ADR-0001 §1).
 2. Call the configured backend.
 3. Attach usage and cost_usd to the task metadata (ADR-0002 §5).
 4. Return the output as an artifact and complete the task.
@@ -18,12 +18,12 @@ from a2a.server.events import EventQueue
 from a2a.server.tasks import TaskUpdater
 from a2a.types import Part
 
-from agora.agent.backends.base import Backend, BackendMessage
-from agora.common.metadata import COST_USD, ROLE, ROLE_PROMPT, USAGE
+from agent_synedrion.agent.backends.base import Backend, BackendMessage
+from agent_synedrion.common.metadata import COST_USD, ROLE, ROLE_PROMPT, USAGE
 
 
-class AgoraAgentExecutor(AgentExecutor):
-    """Runs one agora agent's `Backend` for each task it receives."""
+class SynedrionAgentExecutor(AgentExecutor):
+    """Runs one agent-synedrion agent's `Backend` for each task it receives."""
 
     def __init__(self, backend: Backend) -> None:
         self._backend = backend
@@ -31,13 +31,13 @@ class AgoraAgentExecutor(AgentExecutor):
     def _updater(self, context: RequestContext, event_queue: EventQueue) -> TaskUpdater:
         task_id, context_id = context.task_id, context.context_id
         if task_id is None or context_id is None:
-            raise RuntimeError("agora agents require a resolved task_id and context_id")
+            raise RuntimeError("agent-synedrion agents require a resolved task_id and context_id")
         return TaskUpdater(event_queue, task_id, context_id)
 
     async def execute(self, context: RequestContext, event_queue: EventQueue) -> None:
         message = context.message
         if message is None:
-            raise RuntimeError("agora agents require a message")
+            raise RuntimeError("agent-synedrion agents require a message")
 
         if context.current_task is None:
             await event_queue.enqueue_event(new_task_from_user_message(message))

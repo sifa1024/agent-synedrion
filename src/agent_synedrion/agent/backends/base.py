@@ -7,12 +7,12 @@ and cost_usd (None when the price is unknown).
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 
-from agora.common.schemas import Usage
+from agent_synedrion.common.schemas import Usage
 
 
 @dataclass(frozen=True)
 class BackendMessage:
-    """One turn of the chat sent to the backend (chat role, not an agora role)."""
+    """One turn of the chat sent to the backend (chat role, not an agent_synedrion role)."""
 
     role: str
     content: str

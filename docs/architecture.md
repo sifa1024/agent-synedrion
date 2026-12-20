@@ -4,7 +4,7 @@
 
 ```mermaid
 flowchart LR
-    CLI["agora chat<br/>(A2A client)"] -->|A2A + token| L["Leader<br/>A2A server<br/>no keys"]
+    CLI["agent-synedrion chat<br/>(A2A client)"] -->|A2A + token| L["Leader<br/>A2A server<br/>no keys"]
     L -->|A2A + token| H["Agent host<br/>/agents/{id}<br/>reads keys"]
     L -.->|A2A, trust: external| X["External A2A agent"]
     H --> LL["LiteLLM SDK"] --> P["Model providers<br/>or local Ollama"]
@@ -20,7 +20,7 @@ Everything binds `127.0.0.1` and requires the shared bearer token.
 
 ```mermaid
 sequenceDiagram
-    actor U as You (agora chat)
+    actor U as You (agent-synedrion chat)
     participant L as Leader
     participant P as Agent in planner slot
     participant W as Agents in worker slots
@@ -45,9 +45,9 @@ sequenceDiagram
 
 Borrowed from how agent workspaces such as Orca keep sessions straight:
 
-| Identity | What it names | In agora |
+| Identity | What it names | In agent-synedrion |
 |---|---|---|
-| Surface | where you see the work | an `agora chat` session (later: a UI tab) |
+| Surface | where you see the work | an `agent-synedrion chat` session (later: a UI tab) |
 | Conversation | what can be continued | an A2A `contextId`, one per role slot |
 | Run | one execution | an A2A task (`taskId`) |
 
@@ -57,4 +57,4 @@ Keeping them apart means a surface can reconnect without starting a new conversa
 
 - Keys exist only in the agent host process.
 - External agents are untrusted: their output is data, and they may not report cost.
-- Planner output is untrusted until it validates against `agora.common.schemas.Plan`.
+- Planner output is untrusted until it validates against `agent_synedrion.common.schemas.Plan`.

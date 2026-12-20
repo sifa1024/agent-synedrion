@@ -1,4 +1,4 @@
-# Copy to config/models.yaml, or let `agora init` write it (ADR-0002).
+# Copy to config/models.yaml, or let `agent-synedrion init` write it (ADR-0002).
 # Never put a key here: only the NAME of the environment variable that holds it.
 
 models:

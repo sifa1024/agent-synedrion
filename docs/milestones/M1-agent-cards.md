@@ -2,9 +2,9 @@
 
 ## Goal
 
-Each model in `config/models.yaml` now becomes a real agent: agora derives its labels
+Each model in `config/models.yaml` now becomes a real agent: agent-synedrion derives its labels
 (tier/provider/cap) from LiteLLM's metadata, builds its Agent Card, and serves that card
-over a real A2A host, auth-gated and loopback-only. `agora agent list` shows every agent
+over a real A2A host, auth-gated and loopback-only. `agent-synedrion agent list` shows every agent
 and its labels without needing anything running. A fake backend lets a task be sent to an
 agent and completed end to end, with no network call and no key.
 
@@ -15,7 +15,7 @@ sequenceDiagram
     participant C as a2a client (e.g. the future leader)
     participant M as LoopbackAndAuthMiddleware
     participant H as Agent host (Starlette, mounted per agent)
-    participant E as AgoraAgentExecutor
+    participant E as SynedrionAgentExecutor
     participant B as Backend (FakeBackend in M1)
 
     C->>M: GET /agents/{id}/.well-known/agent-card.json
@@ -23,12 +23,12 @@ sequenceDiagram
     M->>H: forward (or reject: 401/403)
     H-->>C: Agent Card (labels as skill tags)
 
-    C->>M: POST /agents/{id}/  (message/send, agora.role + agora.role_prompt)
+    C->>M: POST /agents/{id}/  (message/send, agent_synedrion.role + agent_synedrion.role_prompt)
     M->>H: forward (same checks)
     H->>E: execute(context, event_queue)
     E->>B: complete(role, messages)
     B-->>E: output text + Usage + cost_usd
-    E-->>H: Task artifact + agora.usage / agora.cost_usd metadata, state COMPLETED
+    E-->>H: Task artifact + agent_synedrion.usage / agent_synedrion.cost_usd metadata, state COMPLETED
     H-->>C: Task
 ```
 
@@ -38,22 +38,22 @@ sequenceDiagram
 |---|---|
 | `common/labels.py` | Validates `namespace:value` labels; rejects unknown namespaces (ADR-0004 §3). |
 | `common/schemas.py` | `Usage`: the one schema M1 needs on the A2A boundary (ADR-0002 §5). |
-| `common/metadata.py` | The `agora.*` metadata key names, as constants instead of bare strings. |
+| `common/metadata.py` | The `agent_synedrion.*` metadata key names, as constants instead of bare strings. |
 | `common/settings.py` | `ModelEntry`/`PricingOverride`: parses `config/models.yaml`, never reads a key's value. |
 | `agent/profile.py` | Builds each model's profile from LiteLLM metadata + overrides; relative tier ranking across the whole set (ADR-0004 §1-§2). |
 | `agent/card.py` | Turns a profile into a real `AgentCard`, labels as skill tags (ADR-0001 §3, ADR-0004 §4). |
 | `agent/backends/base.py` | `Backend` interface: `complete(role, messages) -> BackendReply`. |
 | `agent/backends/fake.py` | Deterministic, scripted-by-role backend; no network, no keys. |
-| `agent/executor.py` | `AgoraAgentExecutor`: reads `agora.role`/`agora.role_prompt`, calls the backend, writes `agora.usage`/`agora.cost_usd` onto the result artifact. |
+| `agent/executor.py` | `SynedrionAgentExecutor`: reads `agent_synedrion.role`/`agent_synedrion.role_prompt`, calls the backend, writes `agent_synedrion.usage`/`agent_synedrion.cost_usd` onto the result artifact. |
 | `agent/host.py` | Mounts one Starlette app per agent under `/agents/{id}`; one shared middleware enforces the bearer token and rejects non-loopback Host/Origin. |
-| `cli.py` | `agora agent list`: reads `models.yaml`, prints id/provider/labels. No network, no host needed. |
+| `cli.py` | `agent-synedrion agent list`: reads `models.yaml`, prints id/provider/labels. No network, no host needed. |
 | `tests/test_agent_card.py` | The M1 checklist, as real tests (see below). |
 
 ## Why this way
 
-- **`agora agent list` never starts a host.** It only needs `profile.py`'s pure output. Starting
+- **`agent-synedrion agent list` never starts a host.** It only needs `profile.py`'s pure output. Starting
   a server to answer "what would my agents be" would be slower and harder to test for no benefit;
-  `agora serve` (M5) is what actually runs the host.
+  `agent-synedrion serve` (M5) is what actually runs the host.
 - **One Starlette app per agent, mounted under the host's root app, one middleware.** Starlette's
   `Mount` forwards requests to a sub-app only after the root app's middleware has run, so loopback
   and bearer-token checks apply uniformly without repeating them per agent.
@@ -71,7 +71,7 @@ sequenceDiagram
 
 ```bash
 cp config/models.yaml.example config/models.yaml   # edit with a real model id
-uv run agora agent list
+uv run agent-synedrion agent list
 ```
 
 Shows each configured model's id, provider and derived labels. Nothing is called over the
@@ -95,7 +95,7 @@ All in `tests/test_agent_card.py`:
 
 1. `docs/decisions/0004-model-tiers-labels-and-role-assignment.md` — the tiering and label rules
    `profile.py` implements.
-2. `src/agora/agent/profile.py` — how a model entry becomes a profile with labels.
-3. `src/agora/agent/card.py` — how a profile becomes an Agent Card.
-4. `src/agora/agent/host.py` — how cards and tasks are actually served, and the auth gate.
+2. `src/agent_synedrion/agent/profile.py` — how a model entry becomes a profile with labels.
+3. `src/agent_synedrion/agent/card.py` — how a profile becomes an Agent Card.
+4. `src/agent_synedrion/agent/host.py` — how cards and tasks are actually served, and the auth gate.
 5. `tests/test_agent_card.py` — all of the above, exercised through real A2A calls.

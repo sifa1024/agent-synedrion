@@ -7,7 +7,7 @@
 
 ## Context
 
-agora answers a question with a *team* of agents working in a mode (debate, delegation, STORM-style research). A team needs several roles: debater, critic, researcher, moderator, writer, synthesizer.
+agent-synedrion answers a question with a *team* of agents working in a mode (debate, delegation, STORM-style research). A team needs several roles: debater, critic, researcher, moderator, writer, synthesizer.
 
 Two facts shape the design:
 
@@ -18,7 +18,7 @@ Two facts shape the design:
 
 ### 1. Agent and Role are separate things
 
-- **Agent** = a model + its tools + call parameters, reachable over A2A. agora generates one agent per model in `config/models.yaml` (ADR-0002). A user may add variants, e.g. the same model with and without web search.
+- **Agent** = a model + its tools + call parameters, reachable over A2A. agent-synedrion generates one agent per model in `config/models.yaml` (ADR-0002). A user may add variants, e.g. the same model with and without web search.
 - **Role** = a part to play in one question: a prompt, a stance, and the labels it requires or prefers (ADR-0004). Roles live in `config/roles/*.yaml`.
 
 Roles are **not** baked into agents. The leader assigns roles per question and sends the role (id + prompt) to the agent inside the A2A task.

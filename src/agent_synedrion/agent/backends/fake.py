@@ -1,4 +1,4 @@
-"""Deterministic fake backend for tests (and later `agora demo`).
+"""Deterministic fake backend for tests (and later `agent-synedrion demo`).
 
 Scripted responses keyed by role, fixed usage and a fixed cost per call, so that cost
 aggregation and budget limits can be asserted exactly. No network, no keys.
@@ -6,8 +6,8 @@ aggregation and budget limits can be asserted exactly. No network, no keys.
 
 from collections.abc import Mapping
 
-from agora.agent.backends.base import Backend, BackendMessage, BackendReply
-from agora.common.schemas import Usage
+from agent_synedrion.agent.backends.base import Backend, BackendMessage, BackendReply
+from agent_synedrion.common.schemas import Usage
 
 DEFAULT_REPLY = "(fake backend reply)"
 DEFAULT_COST_USD = 0.000123

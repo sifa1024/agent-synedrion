@@ -2,20 +2,20 @@
 
 ## V1: delegate mode, cost, Agent Card input
 
-Interface: terminal chat (`agora chat`). Agents have no tools: they reason and write only.
+Interface: terminal chat (`agent-synedrion chat`). Agents have no tools: they reason and write only.
 
 | Milestone | Delivers | You learn |
 |---|---|---|
 | **M0** ✅ | Skeleton, AGENTS.md, ADRs, architecture tests | Project layout and red lines |
-| **M1** | Agent host serving one generated Agent Card per model, fake backend, `agora agent list` | Agent Cards, A2A server side |
-| **M2** | LiteLLM backend, cost in `agora.*` metadata, `agora doctor` | Metadata, cost tracking |
-| **M3** | Leader as A2A server, registry/allowlist, client pool, `agora agent add` | A2A client side, discovery, trust |
+| **M1** | Agent host serving one generated Agent Card per model, fake backend, `agent-synedrion agent list` | Agent Cards, A2A server side |
+| **M2** | LiteLLM backend, cost in `agent_synedrion.*` metadata, `agent-synedrion doctor` | Metadata, cost tracking |
+| **M3** | Leader as A2A server, registry/allowlist, client pool, `agent-synedrion agent add` | A2A client side, discovery, trust |
 | **M4** | Delegate mode: planner, assignment, parallel workers, synthesizer, budget cap | Task lifecycle, streaming, cancellation |
-| **M5** | `agora init`, `agora chat`, end-to-end with one real key | Putting it together |
+| **M5** | `agent-synedrion init`, `agent-synedrion chat`, end-to-end with one real key | Putting it together |
 
 ### V1 is done when
 
-1. With one key, `agora init` then `agora chat` works.
+1. With one key, `agent-synedrion init` then `agent-synedrion chat` works.
 2. A question is split into at most N subtasks, assigned, run, and merged into one answer.
 3. Every answer shows its cost with a per-agent breakdown; unknown prices show as "unknown".
 4. An external agent added by card URL receives subtasks that match its tags.
@@ -25,7 +25,7 @@ Interface: terminal chat (`agora chat`). Agents have no tools: they reason and w
 ## V1.1
 
 - Web UI with one live panel per agent
-- `agora demo` (no keys needed)
+- `agent-synedrion demo` (no keys needed)
 - Optional `litellm-proxy` backend
 - Pre-run cost estimate
 
@@ -47,4 +47,4 @@ Interface: terminal chat (`agora chat`). Agents have no tools: they reason and w
 ## Open decisions
 
 - License (choose before the first public push)
-- Project name (`agora` is a working name)
+- Project name (`agent-synedrion` is a working name)

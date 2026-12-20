@@ -1,5 +1,5 @@
 # External A2A agents the leader may call (allowlist).
-# Written by `agora agent add <card-url>`. Agents generated from models.yaml are
+# Written by `agent-synedrion agent add <card-url>`. Agents generated from models.yaml are
 # registered automatically and do not appear here.
 
 external_agents: []

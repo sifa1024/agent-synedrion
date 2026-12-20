@@ -17,10 +17,10 @@ from a2a.types import (
 )
 from a2a.utils.constants import PROTOCOL_VERSION_CURRENT, TransportProtocol
 
-from agora.agent.profile import ModelProfile
+from agent_synedrion.agent.profile import ModelProfile
 
-AGORA_VERSION = "0.0.1"
-BEARER_SECURITY_SCHEME = "agora-bearer"
+SYNEDRION_VERSION = "0.0.1"
+BEARER_SECURITY_SCHEME = "synedrion-bearer"
 DEFAULT_MODE = "text/plain"
 
 
@@ -42,8 +42,10 @@ def build_agent_card(profile: ModelProfile, *, base_url: str) -> AgentCard:
     )
     return AgentCard(
         name=profile.id,
-        description=f"agora agent for model '{profile.id}' (provider: {profile.provider}).",
-        version=AGORA_VERSION,
+        description=(
+            f"agent-synedrion agent for model '{profile.id}' (provider: {profile.provider})."
+        ),
+        version=SYNEDRION_VERSION,
         supported_interfaces=[
             AgentInterface(
                 url=rpc_url,

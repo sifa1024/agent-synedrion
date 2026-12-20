@@ -7,7 +7,7 @@
 
 ## Context
 
-agora is open source, single-user and self-hosted: each user runs their own copy with their own keys (BYOK). We want:
+agent-synedrion is open source, single-user and self-hosted: each user runs their own copy with their own keys (BYOK). We want:
 
 - **Vendor neutrality:** no model, provider or key is assumed.
 - **A first run measured in minutes**, not an afternoon of YAML.
@@ -21,10 +21,10 @@ LiteLLM already solves "many providers, one API". It also ships a model metadata
 
 The code ships no model IDs as defaults. A model exists only after the user adds it. (Roles, modes and effort presets ship with defaults; models do not.)
 
-### 2. Users add models; agora builds agents
+### 2. Users add models; agent-synedrion builds agents
 
 ```yaml
-# config/models.yaml — written by `agora init`, editable by hand
+# config/models.yaml — written by `agent-synedrion init`, editable by hand
 models:
   - id: gemini-main                 # local alias used everywhere else
     litellm: gemini/<model-id>      # the model id shown by your provider
@@ -36,12 +36,12 @@ models:
     labels_add: [role:critic]
 ```
 
-From this file agora generates one agent per model, with its Agent Card (ADR-0001). Users never hand-write an Agent Card. Importing an external A2A agent by card URL is an advanced feature (level 3 below).
+From this file agent-synedrion generates one agent per model, with its Agent Card (ADR-0001). Users never hand-write an Agent Card. Importing an external A2A agent by card URL is an advanced feature (level 3 below).
 
 ### 3. LiteLLM is embedded; the proxy is optional
 
 - **Default backend:** the LiteLLM Python SDK inside the agent host. No extra service to run.
-- **Optional backend:** point agora at an existing LiteLLM proxy (`backend: litellm-proxy`, `base_url: …`) for users who already run one and want its budgets, virtual keys and dashboard.
+- **Optional backend:** point agent-synedrion at an existing LiteLLM proxy (`backend: litellm-proxy`, `base_url: …`) for users who already run one and want its budgets, virtual keys and dashboard.
 
 ### 4. Keys live only where models are called
 
@@ -59,23 +59,23 @@ From this file agora generates one agent per model, with its Agent Card (ADR-000
 
 | Level | What the user does | What they get |
 |---|---|---|
-| 0 | `agora init` with one key, or Ollama running | The full product; one model plays every role |
+| 0 | `agent-synedrion init` with one key, or Ollama running | The full product; one model plays every role |
 | 1 | Add more models | Cross-provider teams |
 | 2 | Edit roles, labels, tools | Custom teams |
 | 3 | Add external A2A agents by card URL | Third-party agents join the team |
 
-What `agora init` does:
+What `agent-synedrion init` does:
 
 1. Detect provider keys in the environment and probe for a local Ollama.
 2. For each detected provider, list the models that key can actually use (the provider's model-list endpoint where one exists; manual entry otherwise). These are suggestions only; nothing is pre-selected.
 3. Show each chosen model's derived tier and labels (ADR-0004) and let the user correct them.
 4. Write `config/models.yaml`.
 
-`agora doctor` makes one minimal call per model and reports: reachable, price known, labels.
+`agent-synedrion doctor` makes one minimal call per model and reports: reachable, price known, labels.
 
 ### 7. Demo mode without keys
 
-`agora demo` replays recorded conversations through the real A2A stack using the fake backend, so a visitor can watch a debate in the UI before adding any key.
+`agent-synedrion demo` replays recorded conversations through the real A2A stack using the fake backend, so a visitor can watch a debate in the UI before adding any key.
 
 ### 8. How the product explains itself
 
@@ -101,4 +101,4 @@ Cost is taught by showing it under every answer, not by documentation.
 - ✅ Every answer carries its cost.
 - ⚠️ The first real answer needs at least one key or a local model (demo mode softens this).
 - ⚠️ Cost accuracy depends on LiteLLM's price map; brand-new models may need manual pricing.
-- ⚠️ Model-list endpoints differ per provider, so `agora init` needs per-provider code paths.
+- ⚠️ Model-list endpoints differ per provider, so `agent-synedrion init` needs per-provider code paths.
