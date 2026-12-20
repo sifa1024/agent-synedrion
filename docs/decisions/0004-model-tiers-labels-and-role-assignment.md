@@ -1,8 +1,8 @@
 # ADR-0004: Model tiers, labels and role assignment
 
-- **Status:** Accepted
+- **Status:** Accepted (amended 2026-12-21)
 - **Date:** 2026-12-15
-- **Related:** ADR-0001, ADR-0002, ADR-0003
+- **Related:** ADR-0001, ADR-0002, ADR-0003, ADR-0005, ADR-0007
 - **V1 scope:** §1–§6 without the `tier_preferred` term (effort presets are V2). Weights come from `config/agent_synedrion.yaml`. Multi-role rules (judge/producer conflict, reuse and capacity penalties) are V2.
 
 ## Context
@@ -138,3 +138,34 @@ flowchart TD
 - **Learning from outcomes:** adjust a model's `Q` from evidence, such as how often its points survive the critic and the synthesizer.
 - **Optional benchmark import:** let users load public index scores to refine `Q`.
 - **Hard diversity constraints:** see ADR-0001.
+
+## Amendment (2026-12-21)
+
+Two clarifications, prompted by designing ADR-0007 (CLI backends) and the per-task
+usage log. The Decision above still stands; this section only sharpens what "price" and
+"cost" mean once CLI backends exist and usage is actually measured.
+
+**Tiers also cover CLI backends.** §1-§2's relative-price tiering is not API-only: for a
+CLI backend (ADR-0007), the user still declares which model is running underneath, and
+that model's API list price is still what ranks it into a tier. A CLI agent is not
+exempt from tiering just because no API bill is generated for it.
+
+**The `cost` term in §6's score means cost *per task*, not price per token.** A model
+that is cheap per token but needs many tokens to finish a task can cost more for that
+task than an expensive-per-token model that finishes it in few. §6's `cost` term should
+be read, and eventually computed, as a per-task figure, not the blended per-token price
+used for tiering in §2 — those are related but not the same number.
+
+This has three implementation consequences, none of them optional for V1:
+
+- **V1:** every question logs per-task usage locally as JSONL in a git-ignored data
+  directory: model, backend, mode, slot/role, tokens in/out, cost (or equivalent cost
+  for CLI backends, ADR-0007), latency, and outcome. No secrets, and no prompt text by
+  default.
+- **V1.1:** the eval harness (ADR-0005's baseline, roadmap V1.1) aggregates that log
+  into an average cost per task, per model, per task category. Assignment (§6) uses this
+  average when it exists; otherwise it falls back to the §2 list-price proxy, as today.
+- **V2+ (open, not decided):** an online "similar task" memory — estimate a new
+  question's likely cost from similar past tasks before running it. Deferred: it needs a
+  working notion of task similarity, has a cold start with no data, and goes stale as
+  models change over time. Tracked in the roadmap's Open Decisions, not designed here.
