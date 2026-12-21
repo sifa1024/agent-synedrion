@@ -5,16 +5,39 @@
 - Tier: relative ranking by blended price across ALL of the user's models.
   Price 0 -> tier:local. Unknown price -> tier:unclassified (never treated as free).
 - Labels: cap:*, tier:*, provider:*, tool:*, plus user `labels_add`.
+- Price source precedence (ADR-0002 §2, ADR-0004 "Pricing precedence"): manual
+  `pricing` > `pricing_ref` lookup > looking `litellm` up in LiteLLM's own price map.
+  When none of those resolve a price, `price_reason` says why and `price_suggestions`
+  offers close matches from LiteLLM's own map (suggest only, never auto-rewritten).
 """
 
+import difflib
+import logging
+import os
+
+# Must run before `import litellm`: LiteLLM loads its price map at import time, and a
+# remote fetch can silently fall back to the bundled map on failure, so the same machine
+# could tier the same models differently across runs. A fixed assignment, not
+# `setdefault`: this is the project's policy, not a value that yields to the user's own
+# shell (contrast `common.settings.load_dotenv`, which deliberately does yield).
+os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] = "True"
+
 from dataclasses import dataclass
+from typing import Literal
 
 import litellm
 from litellm.exceptions import ModelNotMappedError
+from litellm.litellm_core_utils.get_model_cost_map import get_model_cost_map_source_info
 from litellm.types.utils import ModelInfo
 
 from agent_synedrion.common.labels import validate_label
 from agent_synedrion.common.settings import ModelEntry
+
+# Every path that can reach LiteLLM builds a profile first (a backend needs one to be
+# built at all), so this is the one guaranteed-first place for process-wide LiteLLM
+# configuration -- not scattered across call sites.
+litellm.suppress_debug_info = True  # don't print LiteLLM's "file a bug"/provider banners
+logging.getLogger("LiteLLM").setLevel(logging.WARNING)
 
 _LONG_CONTEXT_TOKENS = 200_000
 
@@ -23,6 +46,11 @@ TIER_STANDARD = "tier:standard"
 TIER_FAST = "tier:fast"
 TIER_LOCAL = "tier:local"
 TIER_UNCLASSIFIED = "tier:unclassified"
+
+PriceLookupReason = Literal[
+    "not_mapped", "missing_provider_prefix", "mapped_without_price", "lookup_error"
+]
+PricingSource = Literal["manual", "pricing_ref", "litellm"]
 
 
 @dataclass(frozen=True)
@@ -37,6 +65,9 @@ class ModelProfile:
     capability_labels: tuple[str, ...]
     tier_label: str
     labels_add: tuple[str, ...]
+    pricing_source: PricingSource | None
+    price_reason: PriceLookupReason | None
+    price_suggestions: tuple[str, ...]
 
     @property
     def blended_price_per_mtok(self) -> float | None:
@@ -51,27 +82,60 @@ class ModelProfile:
         return sorted(derived | set(self.labels_add))
 
 
-def _model_info(entry: ModelEntry) -> ModelInfo | None:
-    """LiteLLM's metadata for `entry.litellm`, or None if LiteLLM has no price data for it."""
+def price_map_source() -> str:
+    """One-line summary of which LiteLLM price map is live, for `agent list`/`doctor`."""
+    info = get_model_cost_map_source_info()
+    pinned = " (LITELLM_LOCAL_MODEL_COST_MAP pinned)" if info["is_env_forced"] else ""
+    return f"price map: {info['source']}{pinned}"
+
+
+def _price_suggestions(model: str) -> tuple[str, ...]:
+    """Up to 3 closest keys in LiteLLM's own price map. Suggestion only, never applied."""
+    return tuple(difflib.get_close_matches(model, litellm.model_cost.keys(), n=3, cutoff=0.5))
+
+
+def _lookup(model: str) -> tuple[ModelInfo | None, PriceLookupReason | None]:
+    """LiteLLM's metadata for `model`, or the reason it has none."""
+    if "/" not in model:
+        try:
+            litellm.get_llm_provider(model)
+        except Exception:  # noqa: BLE001 -- any failure here means no provider prefix found
+            return None, "missing_provider_prefix"
     try:
-        return litellm.get_model_info(entry.litellm)
+        info = litellm.get_model_info(model)
     except ModelNotMappedError:
-        return None
+        return None, "not_mapped"
+    except Exception:  # noqa: BLE001 -- a real lookup failure, never silently "unclassified"
+        return None, "lookup_error"
+    if info.get("input_cost_per_token") is None or info.get("output_cost_per_token") is None:
+        return info, "mapped_without_price"
+    return info, None
 
 
 def _resolved_prices(
-    entry: ModelEntry, info: ModelInfo | None
-) -> tuple[float | None, float | None]:
-    """(input, output) USD per 1M tokens: the user's `pricing` override, else LiteLLM's price."""
+    entry: ModelEntry, info: ModelInfo | None, reason: PriceLookupReason | None
+) -> tuple[float | None, float | None, PricingSource | None, PriceLookupReason | None]:
+    """(input, output) USD per 1M tokens and where they came from. `info`/`reason` are the
+    caller's already-done `_lookup(entry.litellm)`, reused here so it isn't looked up twice.
+    """
     if entry.pricing is not None:
-        return entry.pricing.input_per_mtok, entry.pricing.output_per_mtok
-    if info is None:
-        return None, None
+        return entry.pricing.input_per_mtok, entry.pricing.output_per_mtok, "manual", None
+
+    if entry.pricing_ref is not None:
+        ref_info, ref_reason = _lookup(entry.pricing_ref)
+        if ref_reason is not None or ref_info is None:
+            return None, None, None, ref_reason
+        input_per_token = ref_info.get("input_cost_per_token")
+        output_per_token = ref_info.get("output_cost_per_token")
+        assert input_per_token is not None and output_per_token is not None  # noqa: S101
+        return input_per_token * 1_000_000, output_per_token * 1_000_000, "pricing_ref", None
+
+    if reason is not None or info is None:
+        return None, None, None, reason
     input_per_token = info.get("input_cost_per_token")
     output_per_token = info.get("output_cost_per_token")
-    if input_per_token is None or output_per_token is None:
-        return None, None
-    return input_per_token * 1_000_000, output_per_token * 1_000_000
+    assert input_per_token is not None and output_per_token is not None  # noqa: S101
+    return input_per_token * 1_000_000, output_per_token * 1_000_000, "litellm", None
 
 
 def _capability_labels(info: ModelInfo | None) -> tuple[str, ...]:
@@ -123,8 +187,8 @@ def _assign_tiers(priced: list[tuple[str, float]]) -> dict[str, str]:
 
 def build_profiles(entries: list[ModelEntry]) -> list[ModelProfile]:
     """Builds every model's profile, including the relative tier ranking across all of them."""
-    infos = {entry.id: _model_info(entry) for entry in entries}
-    prices = {entry.id: _resolved_prices(entry, infos[entry.id]) for entry in entries}
+    lookups = {entry.id: _lookup(entry.litellm) for entry in entries}
+    prices = {entry.id: _resolved_prices(entry, *lookups[entry.id]) for entry in entries}
 
     tiers: dict[str, str] = {}
     to_rank: list[tuple[str, float]] = []
@@ -132,7 +196,7 @@ def build_profiles(entries: list[ModelEntry]) -> list[ModelProfile]:
         if entry.tier:
             tiers[entry.id] = f"tier:{entry.tier}"
             continue
-        input_price, output_price = prices[entry.id]
+        input_price, output_price, _source, _reason = prices[entry.id]
         if input_price is None or output_price is None:
             tiers[entry.id] = TIER_UNCLASSIFIED
         elif input_price == 0 and output_price == 0:
@@ -143,8 +207,11 @@ def build_profiles(entries: list[ModelEntry]) -> list[ModelProfile]:
 
     profiles = []
     for entry in entries:
-        info = infos[entry.id]
-        input_price, output_price = prices[entry.id]
+        info, _litellm_reason = lookups[entry.id]
+        input_price, output_price, pricing_source, price_reason = prices[entry.id]
+        price_suggestions = (
+            _price_suggestions(entry.pricing_ref or entry.litellm) if price_reason else ()
+        )
         profiles.append(
             ModelProfile(
                 id=entry.id,
@@ -155,6 +222,9 @@ def build_profiles(entries: list[ModelEntry]) -> list[ModelProfile]:
                 capability_labels=_capability_labels(info),
                 tier_label=tiers[entry.id],
                 labels_add=tuple(validate_label(label) for label in entry.labels_add),
+                pricing_source=pricing_source,
+                price_reason=price_reason,
+                price_suggestions=price_suggestions,
             )
         )
     return profiles

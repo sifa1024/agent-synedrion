@@ -29,6 +29,7 @@ class ModelEntry(BaseModel):
     litellm: str
     key_env: str | None = None
     pricing: PricingOverride | None = None
+    pricing_ref: str | None = None
     tier: str | None = None
     labels_add: list[str] = []
 

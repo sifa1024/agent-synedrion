@@ -22,7 +22,7 @@ from rich.table import Table
 
 from agent_synedrion.agent.backends.base import BackendMessage
 from agent_synedrion.agent.backends.litellm_sdk import build_backend
-from agent_synedrion.agent.profile import ModelProfile, build_profiles
+from agent_synedrion.agent.profile import ModelProfile, build_profiles, price_map_source
 from agent_synedrion.common.settings import ModelEntry, load_dotenv, load_model_entries
 
 MODELS_PATH = Path("config/models.yaml")
@@ -31,6 +31,16 @@ ENV_PATH = Path(".env")
 app = typer.Typer()
 agent_app = typer.Typer()
 app.add_typer(agent_app, name="agent")
+
+
+def _price_detail(profile: ModelProfile) -> str:
+    """Why `profile`'s price is unknown, with close-match suggestions. "" if it's known."""
+    if profile.price_reason is None:
+        return ""
+    detail: str = profile.price_reason
+    if profile.price_suggestions:
+        detail = f"{detail} (did you mean: {', '.join(profile.price_suggestions)}?)"
+    return detail
 
 
 @agent_app.command("list")
@@ -45,9 +55,18 @@ def agent_list() -> None:
         typer.echo(f"No models configured in {MODELS_PATH}.")
         return
 
-    table = Table("id", "provider", "labels")
+    typer.echo(price_map_source())
+    table = Table("id", "provider", "pricing", "labels")
     for profile in build_profiles(entries):
-        table.add_row(profile.id, profile.provider, ", ".join(profile.labels()))
+        table.add_row(
+            profile.id,
+            profile.provider,
+            profile.pricing_source or "unknown",
+            ", ".join(profile.labels()),
+        )
+        detail = _price_detail(profile)
+        if detail:
+            typer.echo(f"  {profile.id}: {detail}")
     Console().print(table)
 
 
@@ -64,15 +83,25 @@ def doctor() -> None:
         typer.echo(f"No models configured in {MODELS_PATH}.")
         return
 
+    typer.echo(price_map_source())
     profiles = {profile.id: profile for profile in build_profiles(entries)}
-    table = Table("id", "reachable", "price known", "labels")
+    table = Table("id", "reachable", "price known", "pricing", "labels")
     for entry in entries:
         profile = profiles[entry.id]
         reachable, detail = asyncio.run(_check_reachable(entry, profile))
         price_known = "yes" if profile.input_price_per_mtok is not None else "no"
-        table.add_row(entry.id, reachable, price_known, ", ".join(profile.labels()))
+        table.add_row(
+            entry.id,
+            reachable,
+            price_known,
+            profile.pricing_source or "unknown",
+            ", ".join(profile.labels()),
+        )
         if detail:
             typer.echo(f"  {entry.id}: {detail}")
+        price_detail = _price_detail(profile)
+        if price_detail:
+            typer.echo(f"  {entry.id}: {price_detail}")
     Console().print(table)
 
 

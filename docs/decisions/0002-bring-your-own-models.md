@@ -34,6 +34,9 @@ models:
     # optional overrides when LiteLLM metadata is missing or wrong:
     pricing: { input_per_mtok: 0, output_per_mtok: 0 }
     labels_add: [role:critic]
+  - id: codex-cli
+    litellm: codex-exec-label        # a CLI backend's own id, not a real LiteLLM model (ADR-0007)
+    pricing_ref: openai/gpt-5-codex  # which LiteLLM price entry stands in for tier + equivalent cost
 ```
 
 From this file agent-synedrion generates one agent per model, with its Agent Card (ADR-0001). Users never hand-write an Agent Card. Importing an external A2A agent by card URL is an advanced feature (level 3 below).
@@ -53,7 +56,7 @@ From this file agent-synedrion generates one agent per model, with its Agent Car
 
 - After each model call, the agent computes cost with `litellm.completion_cost()` and attaches `usage` and `cost_usd` to its A2A task metadata.
 - The leader sums cost per answer and per agent. The UI shows the total under each answer, with a per-agent breakdown on demand.
-- If a model has no known price, cost is shown as **unknown**, never as $0, and the user is told how to add pricing in `models.yaml`.
+- If a model has no known price, cost is shown as **unknown**, never as $0, and the user is told how to add pricing in `models.yaml`. `agent list`/`doctor` also say *why* it's unknown (`price_reason`: `not_mapped`, `missing_provider_prefix`, `mapped_without_price`, `lookup_error`) and suggest up to 3 close matches from LiteLLM's own price map — suggestions only, never a silent rewrite of what the user configured.
 
 ### 6. Progressive onboarding
 
@@ -71,7 +74,7 @@ What `agent-synedrion init` does:
 3. Show each chosen model's derived tier and labels (ADR-0004) and let the user correct them.
 4. Write `config/models.yaml`.
 
-`agent-synedrion doctor` makes one minimal call per model and reports: reachable, price known, labels.
+`agent-synedrion doctor` makes one minimal call per model and reports: reachable, price known, labels. The price map LiteLLM is using (`LITELLM_LOCAL_MODEL_COST_MAP` is pinned — see ADR-0004 "Pricing precedence") is reported once per run, so price changes are never a surprise between runs on the same machine.
 
 ### 7. Demo mode without keys
 

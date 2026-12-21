@@ -4,6 +4,8 @@
 - `reasoning_effort` is passed only when the backend was built with supports_reasoning=True.
 - an unmapped model's cost stays `None` (AGENTS.md §7: unknown cost is never coerced to 0).
 - the configured key's env var name is resolved to its value only at call time.
+- a manual/`pricing_ref` price (ADR-0004 "Pricing precedence") overrides LiteLLM's own
+  cost lookup via `custom_cost_per_token`.
 
 Monkeypatches `litellm.acompletion`/`litellm.completion_cost`: no network call, no key needed.
 """
@@ -14,6 +16,7 @@ from typing import Any
 import litellm
 import pytest
 from litellm.exceptions import ModelNotMappedError
+from litellm.types.utils import CostPerToken
 
 from agent_synedrion.agent.backends.base import BackendMessage
 from agent_synedrion.agent.backends.litellm_sdk import LiteLLMBackend
@@ -101,3 +104,32 @@ async def test_unmapped_model_cost_stays_unknown(monkeypatch: pytest.MonkeyPatch
     reply = await backend.complete(role="worker", messages=messages)
 
     assert reply.cost_usd is None
+
+
+async def test_custom_cost_per_token_reaches_completion_cost(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, Any] = {}
+
+    async def fake_acompletion(**kwargs: Any) -> SimpleNamespace:
+        return _fake_response("ok")
+
+    def fake_completion_cost(**kwargs: Any) -> float:
+        captured.update(kwargs)
+        return 0.02
+
+    monkeypatch.setattr(litellm, "acompletion", fake_acompletion)
+    monkeypatch.setattr(litellm, "completion_cost", fake_completion_cost)
+
+    custom_cost = CostPerToken(input_cost_per_token=10e-6, output_cost_per_token=20e-6)
+    backend = LiteLLMBackend(
+        model="acme/anything",
+        key_env=None,
+        supports_reasoning=False,
+        custom_cost_per_token=custom_cost,
+    )
+    messages = [BackendMessage(role="user", content="?")]
+    reply = await backend.complete(role="worker", messages=messages)
+
+    assert captured["custom_cost_per_token"] == custom_cost
+    assert reply.cost_usd == 0.02

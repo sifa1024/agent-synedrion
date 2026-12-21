@@ -1,0 +1,181 @@
+"""Why a model is unclassified, and pricing precedence (ADR-0002 §2, ADR-0004, M2 addendum).
+
+- an unmapped model records `price_reason` and up to 3 close-match `price_suggestions`.
+- a model with no provider prefix is reported as `missing_provider_prefix`, not `not_mapped`.
+- a model LiteLLM maps but has no price for is `mapped_without_price`.
+- any other lookup failure is `lookup_error`, never silently "unclassified".
+- price precedence is manual `pricing` > `pricing_ref` > the `litellm` lookup, and
+  `pricing_source` records which one won; it also feeds `LiteLLMBackend`'s own cost call
+  (not just tiering).
+- `build_profiles` never lets LiteLLM print its "Provider List" banner to the console.
+
+Monkeypatches `litellm.get_model_info`/`get_llm_provider`: no network call, no key needed.
+"""
+
+from types import SimpleNamespace
+from typing import Any
+
+import litellm
+import pytest
+from litellm.exceptions import ModelNotMappedError
+
+from agent_synedrion.agent.backends.base import BackendMessage
+from agent_synedrion.agent.backends.litellm_sdk import build_backend
+from agent_synedrion.agent.profile import build_profiles
+from agent_synedrion.common.settings import ModelEntry, PricingOverride
+
+_REF_INFO = {
+    "input_cost_per_token": 5e-6,
+    "output_cost_per_token": 15e-6,
+    "litellm_provider": "acme",
+}
+
+
+def _fake_get_model_info(known: dict[str, dict[str, object]]) -> Any:
+    def fake(model: str, **_: object) -> dict[str, object]:
+        if model in known:
+            return known[model]
+        raise ModelNotMappedError(f"not mapped: {model}")
+
+    return fake
+
+
+def test_not_mapped_reason_and_suggestions(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(litellm, "get_model_info", _fake_get_model_info({}))
+
+    entry = ModelEntry(id="x", litellm="openai/totally-fake-model-xyz")
+    profile = build_profiles([entry])[0]
+
+    assert profile.price_reason == "not_mapped"
+    assert profile.pricing_source is None
+    assert profile.input_price_per_mtok is None
+
+
+def test_missing_provider_prefix_reason_and_suggestions(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(litellm, "get_model_info", _fake_get_model_info({}))
+
+    entry = ModelEntry(id="x", litellm="gemini-4-Neon")
+    profile = build_profiles([entry])[0]
+
+    assert profile.price_reason == "missing_provider_prefix"
+    assert len(profile.price_suggestions) <= 3
+    assert all(isinstance(s, str) for s in profile.price_suggestions)
+
+
+def test_mapped_without_price_reason(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        litellm,
+        "get_model_info",
+        _fake_get_model_info({"acme/no-price": {"litellm_provider": "acme"}}),
+    )
+
+    entry = ModelEntry(id="x", litellm="acme/no-price")
+    profile = build_profiles([entry])[0]
+
+    assert profile.price_reason == "mapped_without_price"
+
+
+def test_lookup_error_reason(monkeypatch: pytest.MonkeyPatch) -> None:
+    def raise_unexpected(model: str, **_: object) -> dict[str, object]:
+        raise RuntimeError("simulated price-map failure")
+
+    monkeypatch.setattr(litellm, "get_model_info", raise_unexpected)
+
+    entry = ModelEntry(id="x", litellm="acme/anything")
+    profile = build_profiles([entry])[0]
+
+    assert profile.price_reason == "lookup_error"
+
+
+def test_manual_pricing_wins_over_litellm_lookup(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        litellm,
+        "get_model_info",
+        _fake_get_model_info({"acme/anything": {**_REF_INFO, "input_cost_per_token": 1e-6}}),
+    )
+
+    entry = ModelEntry(
+        id="x",
+        litellm="acme/anything",
+        pricing=PricingOverride(input_per_mtok=1, output_per_mtok=2),
+    )
+    profile = build_profiles([entry])[0]
+
+    assert profile.pricing_source == "manual"
+    assert profile.input_price_per_mtok == 1
+    assert profile.output_price_per_mtok == 2
+    assert profile.price_reason is None
+
+
+def test_pricing_ref_used_when_no_manual_override(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        litellm, "get_model_info", _fake_get_model_info({"acme/ref-model": _REF_INFO})
+    )
+
+    entry = ModelEntry(id="x", litellm="cli-label-not-in-litellm", pricing_ref="acme/ref-model")
+    profile = build_profiles([entry])[0]
+
+    assert profile.pricing_source == "pricing_ref"
+    assert profile.input_price_per_mtok == 5.0
+    assert profile.output_price_per_mtok == 15.0
+    assert profile.price_reason is None
+
+
+def test_litellm_lookup_used_when_no_override(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        litellm, "get_model_info", _fake_get_model_info({"acme/anything": _REF_INFO})
+    )
+
+    entry = ModelEntry(id="x", litellm="acme/anything")
+    profile = build_profiles([entry])[0]
+
+    assert profile.pricing_source == "litellm"
+    assert profile.input_price_per_mtok == 5.0
+
+
+async def test_manual_pricing_feeds_backend_cost_not_just_tier(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Manual pricing must reach `LiteLLMBackend.complete()`'s cost call too, not just tiering."""
+    monkeypatch.setattr(litellm, "get_model_info", _fake_get_model_info({}))
+
+    captured: dict[str, Any] = {}
+
+    async def fake_acompletion(**_: Any) -> SimpleNamespace:
+        usage = SimpleNamespace(
+            prompt_tokens=10, completion_tokens=4, completion_tokens_details=None
+        )
+        message = SimpleNamespace(content="ok")
+        return SimpleNamespace(choices=[SimpleNamespace(message=message)], usage=usage)
+
+    def fake_completion_cost(**kwargs: Any) -> float:
+        captured.update(kwargs)
+        return 0.0
+
+    monkeypatch.setattr(litellm, "acompletion", fake_acompletion)
+    monkeypatch.setattr(litellm, "completion_cost", fake_completion_cost)
+
+    entry = ModelEntry(
+        id="x",
+        litellm="acme/anything",
+        pricing=PricingOverride(input_per_mtok=10, output_per_mtok=20),
+    )
+    profile = build_profiles([entry])[0]
+    backend = build_backend(entry, profile)
+
+    await backend.complete(role="worker", messages=[BackendMessage(role="user", content="?")])
+
+    assert captured["custom_cost_per_token"] == {
+        "input_cost_per_token": 10e-6,
+        "output_cost_per_token": 20e-6,
+    }
+
+
+def test_build_profiles_never_prints_provider_list_banner(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(litellm, "get_model_info", _fake_get_model_info({}))
+
+    build_profiles([ModelEntry(id="x", litellm="gemini-4-Neon")])
+
+    assert "Provider List" not in capsys.readouterr().out

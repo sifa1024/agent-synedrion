@@ -20,6 +20,39 @@ For each model, agent-synedrion builds a profile from LiteLLM's model metadata (
 - **capability flags:** function calling, reasoning, vision, structured output (response schema)
 - **provider**
 
+### 1a. Pricing precedence
+
+Three sources can supply a model's price, tried in this order, and `pricing_source`
+records which one won:
+
+1. **`pricing`** in `models.yaml` — a manual override, in USD per 1M input/output
+   tokens. Always wins; the user said so explicitly.
+2. **`pricing_ref`** — a LiteLLM model key to price *this* model as, for when the
+   configured `litellm` string isn't a real LiteLLM model id (every CLI backend,
+   ADR-0007: `codex_exec`, `acp`, `claude_print` report a model that LiteLLM has never
+   heard of under that exact string).
+3. **`litellm`** — look the model's own `litellm` string up directly in LiteLLM's price
+   map, as before.
+
+When none of the three resolves a price, `price_reason` says why
+(`not_mapped`: LiteLLM has no entry for that string; `missing_provider_prefix`: the
+string has no `provider/` prefix and none could be inferred, e.g. a typo like
+`gemini-4-Neon`; `mapped_without_price`: LiteLLM knows the model but ships no price for
+it; `lookup_error`: anything else, surfaced rather than silently swallowed), and
+`price_suggestions` offers up to 3 close matches from LiteLLM's own map — suggestions
+only, never applied automatically.
+
+A price from any of the three sources feeds both §2's tiering *and* the actual cost
+figure `LiteLLMBackend` reports per call (via `custom_cost_per_token`, overriding
+LiteLLM's own lookup) — a manual or `pricing_ref` price isn't cosmetic for tiering alone.
+
+**LiteLLM's own price map is pinned to the bundled copy**
+(`LITELLM_LOCAL_MODEL_COST_MAP=True`), not fetched remotely: fast, offline, and
+deterministic — the same `models.yaml` always tiers the same way on the same machine.
+The trade-off is a price that only updates when LiteLLM itself is upgraded, which is
+an acceptable staleness window against "the same model silently changes tier between
+two runs because a remote fetch happened to succeed or fail."
+
 ### 2. Tier: a relative ranking by price
 
 ```

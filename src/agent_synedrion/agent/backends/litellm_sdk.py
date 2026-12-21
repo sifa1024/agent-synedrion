@@ -1,6 +1,9 @@
 """Default backend: the LiteLLM Python SDK, embedded (ADR-0002 §3).
 
-- Cost: `litellm.completion_cost()` on each response.
+- Cost: `litellm.completion_cost()` on each response. A manual or `pricing_ref` price
+  (ADR-0002 §2, ADR-0004 "Pricing precedence") overrides LiteLLM's own model-string
+  lookup via `custom_cost_per_token`, so cost reflects the price the profile actually
+  used for tiering, not whatever LiteLLM would have guessed from `entry.litellm` alone.
 - Reasoning: pass `reasoning_effort` only to models whose profile has cap:reasoning.
 - The proxy backend (`litellm-proxy`) is a later, optional variant.
 """
@@ -9,13 +12,12 @@ import os
 
 import litellm
 from litellm.exceptions import ModelNotMappedError
+from litellm.types.utils import CostPerToken
 
 from agent_synedrion.agent.backends.base import Backend, BackendMessage, BackendReply
 from agent_synedrion.agent.profile import ModelProfile
 from agent_synedrion.common.schemas import Usage
 from agent_synedrion.common.settings import ModelEntry
-
-litellm.suppress_debug_info = True  # don't print LiteLLM's "file a bug" banner on every error
 
 # Effort presets (ADR-0003) are deferred to V2; this fixed value is the V1 stand-in
 # for every model with cap:reasoning until effort becomes user-configurable.
@@ -43,12 +45,14 @@ class LiteLLMBackend(Backend):
         supports_reasoning: bool,
         timeout: float = _DEFAULT_TIMEOUT_S,
         num_retries: int = _DEFAULT_NUM_RETRIES,
+        custom_cost_per_token: CostPerToken | None = None,
     ) -> None:
         self._model = model
         self._key_env = key_env
         self._supports_reasoning = supports_reasoning
         self._timeout = timeout
         self._num_retries = num_retries
+        self._custom_cost_per_token = custom_cost_per_token
 
     async def complete(self, *, role: str, messages: list[BackendMessage]) -> BackendReply:
         api_key = os.environ.get(self._key_env) if self._key_env else None
@@ -71,7 +75,10 @@ class LiteLLMBackend(Backend):
         reasoning_tokens = getattr(details, "reasoning_tokens", None) or 0
 
         try:
-            cost_usd: float | None = litellm.completion_cost(completion_response=response)
+            cost_usd: float | None = litellm.completion_cost(
+                completion_response=response,
+                custom_cost_per_token=self._custom_cost_per_token,
+            )
         except ModelNotMappedError:
             cost_usd = None  # unknown cost stays unknown, never coerced to 0 (AGENTS.md §7)
 
@@ -94,10 +101,19 @@ def build_backend(
     num_retries: int = _DEFAULT_NUM_RETRIES,
 ) -> LiteLLMBackend:
     """The `LiteLLMBackend` for one configured model, using its derived capabilities."""
+    custom_cost_per_token: CostPerToken | None = None
+    if profile.pricing_source in ("manual", "pricing_ref"):
+        assert profile.input_price_per_mtok is not None  # noqa: S101 -- set whenever a pricing_source is
+        assert profile.output_price_per_mtok is not None  # noqa: S101 -- source is manual/pricing_ref
+        custom_cost_per_token = CostPerToken(
+            input_cost_per_token=profile.input_price_per_mtok / 1_000_000,
+            output_cost_per_token=profile.output_price_per_mtok / 1_000_000,
+        )
     return LiteLLMBackend(
         model=entry.litellm,
         key_env=entry.key_env,
         supports_reasoning="cap:reasoning" in profile.capability_labels,
         timeout=timeout,
         num_retries=num_retries,
+        custom_cost_per_token=custom_cost_per_token,
     )
