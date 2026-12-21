@@ -108,3 +108,37 @@ default versus behind a flag:
   that require a new ADR amendment each time, or just a `docs/provider-terms.md` update?
   Leaning toward the latter unless the change affects a *decision* in this ADR, not just
   a fact it cites.
+
+## Amendment (2026-12-21)
+
+`claude_print` is implemented. Two corrections to §3's assumptions, found by running a
+real `claude -p --output-format json` call before writing any parsing code against
+guessed field names (not by implementing against the original text's assumption and
+discovering the mismatch later).
+
+**§3 said CLI backends "don't generate a bill agent-synedrion can see."** That's not
+true for `claude -p --output-format json` on the installed version (2.1.353): it reports
+its own `total_cost_usd`, computed at Anthropic's list price even when the session is
+authenticated via a subscription rather than an API key, not a real subscription charge
+either way. `ClaudePrintBackend` uses that figure directly as `cost_usd` rather than
+recomputing one from `pricing_ref` via `custom_cost_per_token` the way `litellm_sdk.py`
+does for a manual/`pricing_ref` price -- simpler, and at least as accurate, since the CLI
+knows exactly which model, cache state and context window actually served the request.
+`pricing_ref` still matters for this entry's *tier* (§2): `claude --model sonnet` isn't
+itself a LiteLLM-resolvable id, so tiering still needs a real id to rank against. Other
+CLI backends (`codex_exec`, `acp`) should each be checked the same way, not assumed to
+behave like `claude_print` just because they're also "a CLI backend."
+
+**Config needs a way to say which backend an entry uses.** §2 didn't mention this --
+`ModelEntry` gained a `backend: Literal["litellm", "claude_print"] = "litellm"` field.
+One dispatch point (`agent/backends/factory.py`) picks the implementation from it, used
+by `doctor` and (once it exists, M5) `agent-synedrion serve`.
+
+`--restricted` (removes Bash/PowerShell/code-running tools and WebFetch unless named,
+confines file tools to the working directory, ignores project/local settings, refuses
+`bypassPermissions`) plus a fresh empty `tempfile.TemporaryDirectory()` per call turned
+out to be exactly the "most restrictive mode" AGENTS.md §7 asks for -- built into the
+CLI already, not hand-rolled. In a non-interactive `-p` call it never produced a
+permission prompt it couldn't answer (`permission_denials` came back empty on the one
+real call this was verified against); worth re-confirming if a real task ever needs a
+tool-shaped capability later.
