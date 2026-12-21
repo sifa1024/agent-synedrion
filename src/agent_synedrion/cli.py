@@ -14,19 +14,34 @@ V1 commands (docs/roadmap.md):
 """
 
 import asyncio
+import re
 from pathlib import Path
 
+import httpx
 import typer
+from a2a.types import AgentCard
 from rich.console import Console
 from rich.table import Table
 
 from agent_synedrion.agent.backends.base import BackendMessage
 from agent_synedrion.agent.backends.litellm_sdk import build_backend
 from agent_synedrion.agent.profile import ModelProfile, build_profiles, price_map_source
-from agent_synedrion.common.settings import ModelEntry, load_dotenv, load_model_entries
+from agent_synedrion.common.labels import validate_label
+from agent_synedrion.common.settings import (
+    ExternalAgentEntry,
+    ModelEntry,
+    load_dotenv,
+    load_model_entries,
+)
+from agent_synedrion.leader.card_import import (
+    CardImportError,
+    fetch_card_for_import,
+    write_external_agent,
+)
 
 MODELS_PATH = Path("config/models.yaml")
 ENV_PATH = Path(".env")
+REGISTRY_PATH = Path("config/registry.yaml")
 
 app = typer.Typer()
 agent_app = typer.Typer()
@@ -68,6 +83,57 @@ def agent_list() -> None:
         if detail:
             typer.echo(f"  {profile.id}: {detail}")
     Console().print(table)
+
+
+def _slugify(name: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+    return slug or "external-agent"
+
+
+@agent_app.command("add")
+def agent_add(card_url: str) -> None:
+    """Fetch an external agent's card and register it in config/registry.yaml (ADR-0008 §3)."""
+
+    async def _fetch() -> AgentCard:
+        async with httpx.AsyncClient() as httpx_client:
+            return await fetch_card_for_import(card_url, httpx_client=httpx_client)
+
+    try:
+        card = asyncio.run(_fetch())
+    except CardImportError as error:
+        typer.echo(str(error))
+        raise typer.Exit(code=1) from error
+
+    typer.echo(f"Name: {card.name}")
+    typer.echo(f"Description: {card.description}")
+    table = Table("skill", "tags")
+    for skill in card.skills:
+        table.add_row(skill.name, ", ".join(skill.tags))
+    Console().print(table)
+
+    agent_id = typer.prompt("Registry id for this agent", default=_slugify(card.name))
+
+    labels_input = typer.prompt("Labels to add, comma-separated (blank for none)", default="")
+    labels_add: list[str] = []
+    for raw_label in (label.strip() for label in labels_input.split(",")):
+        if not raw_label:
+            continue
+        try:
+            labels_add.append(validate_label(raw_label))
+        except ValueError as error:
+            typer.echo(str(error))
+            raise typer.Exit(code=1) from error
+
+    token_env = (
+        typer.prompt("Env var name holding this agent's bearer token (blank if none)", default="")
+        or None
+    )
+
+    entry = ExternalAgentEntry(
+        id=agent_id, card_url=card_url, token_env=token_env, labels_add=labels_add
+    )
+    write_external_agent(REGISTRY_PATH, entry)
+    typer.echo(f"Added {agent_id!r} to {REGISTRY_PATH}.")
 
 
 @app.command("doctor")
