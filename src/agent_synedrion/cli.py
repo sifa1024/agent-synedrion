@@ -24,7 +24,7 @@ from rich.console import Console
 from rich.table import Table
 
 from agent_synedrion.agent.backends.base import BackendMessage
-from agent_synedrion.agent.backends.litellm_sdk import build_backend
+from agent_synedrion.agent.backends.factory import build_backend_for_entry
 from agent_synedrion.agent.profile import ModelProfile, build_profiles, price_map_source
 from agent_synedrion.common.labels import validate_label
 from agent_synedrion.common.settings import (
@@ -168,6 +168,11 @@ def doctor() -> None:
         price_detail = _price_detail(profile)
         if price_detail:
             typer.echo(f"  {entry.id}: {price_detail}")
+        if entry.backend == "claude_print":
+            typer.echo(
+                f"  {entry.id}: cost shown is an equivalent API cost (list price), not "
+                "actually billed -- your subscription quota isn't visible to agent-synedrion."
+            )
     Console().print(table)
 
 
@@ -175,7 +180,7 @@ _DOCTOR_TIMEOUT_S = 15.0  # doctor is a fast per-model check, not a full task ex
 
 
 async def _check_reachable(entry: ModelEntry, profile: ModelProfile) -> tuple[str, str]:
-    backend = build_backend(entry, profile, timeout=_DOCTOR_TIMEOUT_S, num_retries=0)
+    backend = build_backend_for_entry(entry, profile, timeout=_DOCTOR_TIMEOUT_S, num_retries=0)
     try:
         await backend.complete(
             role="doctor",

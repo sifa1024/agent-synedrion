@@ -22,12 +22,19 @@ class PricingOverride(BaseModel):
 
 
 class ModelEntry(BaseModel):
-    """One line of `config/models.yaml`: a model the user has added."""
+    """One line of `config/models.yaml`: a model the user has added.
+
+    `backend` picks which `Backend` implementation runs this entry (ADR-0007 §1). For
+    `claude_print`, `litellm` holds the string passed to `claude --model` (e.g.
+    `"sonnet"`), not a LiteLLM-resolvable id -- `pricing_ref` names one of those for
+    tiering (ADR-0004 §2); this entry's actual cost comes from `claude -p` itself.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
     id: str
     litellm: str
+    backend: Literal["litellm", "claude_print"] = "litellm"
     key_env: str | None = None
     pricing: PricingOverride | None = None
     pricing_ref: str | None = None

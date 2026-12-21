@@ -133,6 +133,29 @@ def test_litellm_lookup_used_when_no_override(monkeypatch: pytest.MonkeyPatch) -
     assert profile.input_price_per_mtok == 5.0
 
 
+def test_claude_print_entry_tiers_via_pricing_ref(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A claude_print entry's `litellm:` string (e.g. "sonnet") isn't a LiteLLM id; its
+    tier/price for display come from `pricing_ref` (ADR-0007 §2), same mechanism as any
+    other entry -- no claude_print-specific code needed in profile.py.
+    """
+    monkeypatch.setattr(
+        litellm, "get_model_info", _fake_get_model_info({"anthropic/claude-sonnet-5-5": _REF_INFO})
+    )
+
+    entry = ModelEntry(
+        id="claude-worker",
+        litellm="sonnet",
+        backend="claude_print",
+        pricing_ref="anthropic/claude-sonnet-5-5",
+    )
+    profile = build_profiles([entry])[0]
+
+    assert profile.pricing_source == "pricing_ref"
+    assert profile.input_price_per_mtok == 5.0
+    assert profile.output_price_per_mtok == 15.0
+    assert "cap:tools" not in profile.labels()
+
+
 async def test_manual_pricing_feeds_backend_cost_not_just_tier(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
