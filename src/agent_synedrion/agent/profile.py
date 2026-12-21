@@ -157,9 +157,19 @@ def _capability_labels(info: ModelInfo | None) -> tuple[str, ...]:
 
 
 def _provider(entry: ModelEntry, info: ModelInfo | None) -> str:
+    """The real provider name, preferring `entry.litellm`'s own lookup, then falling
+    back to `pricing_ref`'s (ADR-0007 §2: for a `claude_print` entry, `entry.litellm` is
+    a CLI-specific alias like "sonnet", not something LiteLLM can identify a provider
+    from, but `pricing_ref` names a real LiteLLM id that can).
+    """
     provider = info.get("litellm_provider") if info is not None else None
     if provider:
         return provider
+    if entry.pricing_ref is not None:
+        ref_info, _reason = _lookup(entry.pricing_ref)
+        ref_provider = ref_info.get("litellm_provider") if ref_info is not None else None
+        if ref_provider:
+            return ref_provider
     head, _, _ = entry.litellm.partition("/")
     return head or "unknown"
 

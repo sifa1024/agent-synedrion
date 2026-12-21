@@ -153,6 +153,7 @@ def test_claude_print_entry_tiers_via_pricing_ref(monkeypatch: pytest.MonkeyPatc
     assert profile.pricing_source == "pricing_ref"
     assert profile.input_price_per_mtok == 5.0
     assert profile.output_price_per_mtok == 15.0
+    assert profile.provider == "acme"  # from pricing_ref's lookup, not "sonnet"
     assert "cap:tools" not in profile.labels()
 
 
