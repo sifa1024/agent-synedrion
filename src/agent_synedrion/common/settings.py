@@ -6,6 +6,7 @@ moment a backend needs them (ADR-0002 §4). Nothing in this module may log a sec
 
 import os
 from pathlib import Path
+from typing import Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict
@@ -38,6 +39,29 @@ def load_model_entries(path: Path) -> list[ModelEntry]:
     """Parses `models.yaml`. Reads structure only: never touches an env var's value."""
     raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     return [ModelEntry.model_validate(item) for item in raw.get("models", [])]
+
+
+class ExternalAgentEntry(BaseModel):
+    """One line of `config/registry.yaml`: an external A2A agent added by `agent add`
+    (ADR-0008). `token_env` names the env var holding that agent's own bearer token,
+    never the value.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    card_url: str
+    token_env: str | None = None
+    trust: Literal["external"] = "external"
+    labels_add: list[str] = []
+
+
+def load_external_agents(path: Path) -> list[ExternalAgentEntry]:
+    """Parses `registry.yaml`. Returns [] if it doesn't exist yet (created by `agent add`)."""
+    if not path.exists():
+        return []
+    raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    return [ExternalAgentEntry.model_validate(item) for item in raw.get("external_agents", [])]
 
 
 def load_dotenv(path: Path) -> None:
