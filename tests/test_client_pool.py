@@ -1,0 +1,143 @@
+"""The leader's A2A client pool (M3).
+
+- a successful send maps the agent's usage/cost onto `ClientReply` correctly.
+- a send to an unregistered or unavailable agent returns `succeeded=False`, never raises.
+- more concurrent sends than the per-agent cap queue rather than all firing at once.
+"""
+
+import asyncio
+
+import httpx
+import litellm
+import pytest
+
+from agent_synedrion.agent.backends.base import Backend, BackendMessage, BackendReply
+from agent_synedrion.agent.backends.fake import FakeBackend
+from agent_synedrion.agent.card import build_agent_card
+from agent_synedrion.agent.host import build_host_app
+from agent_synedrion.agent.profile import build_profiles
+from agent_synedrion.common.schemas import Usage
+from agent_synedrion.common.settings import ModelEntry
+from agent_synedrion.leader.client_pool import ClientPool
+from agent_synedrion.leader.registry import Registry, RegistryEntry
+
+TOKEN = "internal-test-token"  # noqa: S105 -- not a real secret, test fixture only
+AGENT_ID = "frontier-model"
+
+
+@pytest.fixture(autouse=True)
+def _fake_model_info(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_get_model_info(model: str, **_: object) -> dict[str, object]:
+        return {
+            "input_cost_per_token": 10e-6,
+            "output_cost_per_token": 30e-6,
+            "litellm_provider": "acme",
+        }
+
+    monkeypatch.setattr(litellm, "get_model_info", fake_get_model_info)
+
+
+def _card() -> object:
+    entry = ModelEntry(id=AGENT_ID, litellm="acme/frontier")
+    profile = build_profiles([entry])[0]
+    return build_agent_card(profile, base_url=f"http://127.0.0.1/agents/{AGENT_ID}/")
+
+
+def _registry(card: object, *, available: bool = True) -> Registry:
+    return Registry(
+        [
+            RegistryEntry(
+                id=AGENT_ID,
+                base_url=f"http://127.0.0.1/agents/{AGENT_ID}/",
+                trust="internal",
+                token_env=None,
+                labels_add=(),
+                available=available,
+                unavailable_reason=None if available else "simulated unavailable",
+                card=card if available else None,
+            )
+        ]
+    )
+
+
+def _pool(card: object, *, transport: httpx.ASGITransport, max_concurrent: int = 2) -> ClientPool:
+    registry = _registry(card)
+    return ClientPool(
+        registry, internal_token=TOKEN, max_concurrent_per_agent=max_concurrent, transport=transport
+    )
+
+
+async def test_successful_send_maps_usage_and_cost() -> None:
+    card = _card()
+    app = build_host_app(
+        {AGENT_ID: (card, FakeBackend(replies_by_role={"worker": "42 is the answer"}))}, token=TOKEN
+    )
+    transport = httpx.ASGITransport(app=app)
+    pool = _pool(card, transport=transport)
+
+    reply = await pool.send(
+        AGENT_ID, role="worker", role_prompt="Complete the subtask.", text="?", timeout=5.0
+    )
+
+    assert reply.succeeded
+    assert reply.output_text == "42 is the answer"
+    assert reply.usage == Usage(prompt_tokens=10, completion_tokens=10)
+    assert reply.cost_usd == 0.000123
+
+
+async def test_send_to_unregistered_agent_fails_without_raising() -> None:
+    card = _card()
+    app = build_host_app({AGENT_ID: (card, FakeBackend())}, token=TOKEN)
+    transport = httpx.ASGITransport(app=app)
+    pool = _pool(card, transport=transport)
+
+    reply = await pool.send("no-such-agent", role="worker", role_prompt="p", text="?", timeout=5.0)
+
+    assert not reply.succeeded
+    assert reply.error is not None
+
+
+async def test_send_to_unavailable_agent_fails_without_raising() -> None:
+    card = _card()
+    app = build_host_app({AGENT_ID: (card, FakeBackend())}, token=TOKEN)
+    transport = httpx.ASGITransport(app=app)
+    registry = _registry(card, available=False)
+    pool = ClientPool(registry, internal_token=TOKEN, transport=transport)
+
+    reply = await pool.send(AGENT_ID, role="worker", role_prompt="p", text="?", timeout=5.0)
+
+    assert not reply.succeeded
+    assert reply.error is not None
+
+
+class _ConcurrencyTrackingBackend(Backend):
+    """Records the high-water mark of concurrent `complete()` calls in flight."""
+
+    def __init__(self) -> None:
+        self.current = 0
+        self.high_water_mark = 0
+
+    async def complete(self, *, role: str, messages: list[BackendMessage]) -> BackendReply:
+        self.current += 1
+        self.high_water_mark = max(self.high_water_mark, self.current)
+        await asyncio.sleep(0.05)
+        self.current -= 1
+        usage = Usage(prompt_tokens=1, completion_tokens=1)
+        return BackendReply(output_text="ok", usage=usage, cost_usd=0.0)
+
+
+async def test_concurrent_sends_are_capped_per_agent() -> None:
+    card = _card()
+    backend = _ConcurrencyTrackingBackend()
+    app = build_host_app({AGENT_ID: (card, backend)}, token=TOKEN)
+    transport = httpx.ASGITransport(app=app)
+    pool = _pool(card, transport=transport, max_concurrent=2)
+
+    await asyncio.gather(
+        *(
+            pool.send(AGENT_ID, role="worker", role_prompt="p", text="?", timeout=5.0)
+            for _ in range(5)
+        )
+    )
+
+    assert backend.high_water_mark <= 2

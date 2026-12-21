@@ -1,6 +1,148 @@
-"""A2A clients for registered agents.
+"""A2A clients for registered agents (ADR-0001 §2, M3).
 
-- Parallel sends with a per-call timeout.
-- Cancellation propagates: cancelling a question cancels all of its subtasks.
-- Bounded concurrency per agent.
+- One httpx client (and so one connection) per agent id, built lazily and reused.
+- A per-call timeout and a per-agent concurrency cap (`asyncio.Semaphore`).
+- A failed, timed-out, or non-completed send never raises out of `send()`: it comes back
+  as `ClientReply(succeeded=False, error=...)`. An agent's unavailability is data to act
+  on, not a crash -- true for an untrusted external agent, and just as true for an
+  internal one that happens to be briefly down.
 """
+
+import asyncio
+import os
+from dataclasses import dataclass
+from uuid import uuid4
+
+import httpx
+from a2a.client import ClientConfig, ClientFactory
+from a2a.types import Message, Part, Role, SendMessageRequest, TaskState
+
+from agent_synedrion.common.metadata import COST_USD, ROLE, ROLE_PROMPT, USAGE
+from agent_synedrion.common.schemas import Usage
+from agent_synedrion.leader.registry import Registry, RegistryEntry
+
+_DEFAULT_MAX_CONCURRENT_PER_AGENT = 2
+
+
+@dataclass(frozen=True)
+class ClientReply:
+    """What came back from sending one task to one agent."""
+
+    output_text: str
+    usage: Usage | None
+    cost_usd: float | None
+    succeeded: bool
+    error: str | None
+
+
+def _unavailable(reason: str) -> ClientReply:
+    return ClientReply(output_text="", usage=None, cost_usd=None, succeeded=False, error=reason)
+
+
+class ClientPool:
+    """Sends A2A messages to agents in a `Registry`, with bounded concurrency per agent."""
+
+    def __init__(
+        self,
+        registry: Registry,
+        *,
+        internal_token: str,
+        max_concurrent_per_agent: int = _DEFAULT_MAX_CONCURRENT_PER_AGENT,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
+        self._registry = registry
+        self._internal_token = internal_token
+        self._max_concurrent_per_agent = max_concurrent_per_agent
+        self._transport = transport
+        self._semaphores: dict[str, asyncio.Semaphore] = {}
+        self._httpx_clients: dict[str, httpx.AsyncClient] = {}
+
+    def _semaphore(self, agent_id: str) -> asyncio.Semaphore:
+        semaphore = self._semaphores.get(agent_id)
+        if semaphore is None:
+            semaphore = asyncio.Semaphore(self._max_concurrent_per_agent)
+            self._semaphores[agent_id] = semaphore
+        return semaphore
+
+    def _bearer_token(self, entry: RegistryEntry) -> str | None:
+        if entry.trust == "internal":
+            return self._internal_token
+        return os.environ.get(entry.token_env) if entry.token_env else None
+
+    def _httpx_client(self, entry: RegistryEntry) -> httpx.AsyncClient:
+        client = self._httpx_clients.get(entry.id)
+        if client is None:
+            token = self._bearer_token(entry)
+            headers = {"authorization": f"Bearer {token}"} if token else {}
+            client = httpx.AsyncClient(transport=self._transport, headers=headers)
+            self._httpx_clients[entry.id] = client
+        return client
+
+    async def send(
+        self,
+        agent_id: str,
+        *,
+        role: str,
+        role_prompt: str,
+        text: str,
+        timeout: float,  # noqa: ASYNC109 -- the leader sets this per call (ADR-0003 §4-§5)
+        context_id: str | None = None,
+    ) -> ClientReply:
+        entry = self._registry.by_id(agent_id)
+        if entry is None or not entry.available or entry.card is None:
+            return _unavailable(f"agent not available: {agent_id}")
+
+        async with self._semaphore(agent_id):
+            try:
+                return await asyncio.wait_for(
+                    self._send_once(
+                        entry, role=role, role_prompt=role_prompt, text=text, context_id=context_id
+                    ),
+                    timeout=timeout,
+                )
+            except TimeoutError:
+                return _unavailable(f"{agent_id} did not respond within {timeout}s")
+            except Exception as error:  # noqa: BLE001 -- an agent's failure is data, not a crash
+                return _unavailable(f"{agent_id}: {error}")
+
+    async def _send_once(
+        self,
+        entry: RegistryEntry,
+        *,
+        role: str,
+        role_prompt: str,
+        text: str,
+        context_id: str | None,
+    ) -> ClientReply:
+        assert entry.card is not None  # noqa: S101 -- checked by the caller just above
+        config = ClientConfig(streaming=False, httpx_client=self._httpx_client(entry))
+        async with ClientFactory(config).create(entry.card) as client:
+            message = Message(
+                message_id=str(uuid4()),
+                context_id=context_id or str(uuid4()),
+                role=Role.ROLE_USER,
+                parts=[Part(text=text)],
+                metadata={ROLE: role, ROLE_PROMPT: role_prompt},
+            )
+            request = SendMessageRequest(message=message)
+            responses = [response async for response in client.send_message(request)]
+
+        task = responses[-1].task
+        if task.status.state != TaskState.TASK_STATE_COMPLETED:
+            return _unavailable(f"{entry.id}: task ended in state {task.status.state}")
+
+        [artifact] = task.artifacts
+        metadata = dict(artifact.metadata)
+        usage_data = metadata.get(USAGE)
+        output_text = artifact.parts[0].text if artifact.parts else ""
+        return ClientReply(
+            output_text=output_text,
+            usage=Usage.model_validate(dict(usage_data)) if usage_data else None,
+            cost_usd=metadata.get(COST_USD),
+            succeeded=True,
+            error=None,
+        )
+
+    async def aclose(self) -> None:
+        for client in self._httpx_clients.values():
+            await client.aclose()
