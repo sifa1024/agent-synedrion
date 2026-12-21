@@ -10,7 +10,7 @@ Interface: terminal chat (`agent-synedrion chat`). Agents have no tools: they re
 | **M1** ✅ | Agent host serving one generated Agent Card per model, fake backend, `agent-synedrion agent list` | Agent Cards, A2A server side |
 | **M2** ✅ | LiteLLM backend, cost in `agent_synedrion.*` metadata, `agent-synedrion doctor` | Metadata, cost tracking |
 | **M2.5** | CLI backends: `codex_exec`, `acp`, `claude_print` (ADR-0007) | Subscription-based backends, provider terms |
-| **M3** | Leader as A2A server, registry/allowlist, client pool, `agent-synedrion agent add` | A2A client side, discovery, trust |
+| **M3** ✅ | Leader as A2A server, registry/allowlist, client pool, `agent-synedrion agent add` | A2A client side, discovery, trust |
 | **M4** | Delegate mode: planner, assignment, parallel workers, synthesizer, budget cap, single mode (ADR-0005), handoff rules (ADR-0006), per-task usage log (ADR-0004 amendment) | Task lifecycle, streaming, cancellation |
 | **M5** | `agent-synedrion init`, `agent-synedrion chat`, end-to-end with one real key | Putting it together |
 
@@ -64,10 +64,8 @@ Interface: terminal chat (`agent-synedrion chat`). Agents have no tools: they re
 
 - **Decided, not yet applied:** add a `.claude/settings.json` rule denying
   `Read(./.env)` for coding agents working in this repo.
-- A local document agent (separate A2A project, added with `agent add`) as the M3
-  validation case; maybe a `data:local-only` label.
-- Agent Card import mechanics (M3): label interactively at `agent add` time, or by
-  editing YAML afterward; refresh cards at startup, or only with a manual
-  `agent refresh`; is V1 auth bearer-only, full stop?
+- A local document agent (separate A2A project, added with `agent add`) as a deferred,
+  optional manual exercise -- not tied to a milestone number; M3 shipped without it,
+  using in-process fake agent hosts for its own tests instead (ADR-0008).
 - Should eval results (V1.1) also adjust a model's `Q(tier)` (ADR-0004 §6), beyond the
   existing "learning from outcomes" open question there?
