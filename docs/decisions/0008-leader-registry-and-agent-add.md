@@ -1,0 +1,117 @@
+# ADR-0008: Leader registry, card refresh, and `agent add`
+
+- **Status:** Accepted
+- **Date:** 2026-12-21
+- **Related:** ADR-0001, ADR-0002, ADR-0004
+- **V1 scope:** all of it. Assignment scoring itself (ADR-0004 §6) and the real `Mode`
+  implementations (single, delegate) are out of scope here — see §5.
+
+## Context
+
+M3 builds the leader side: itself an A2A server, an allowlist of agents it may call
+(the registry), a pool of A2A clients to reach them, and `agent-synedrion agent add` to
+import external agents. `tests/test_architecture.py` enforces a hard red line
+(AGENTS.md §3): `agent_synedrion.leader` and `agent_synedrion.agent` never import each
+other. That rules out the registry "locally rebuilding" an internally-generated agent's
+card by calling `agent.profile.build_profiles`/`agent.card.build_agent_card` directly —
+the only way to learn an internal agent's labels and skills is the same way any other
+A2A client would: fetch its card over HTTP.
+
+## Decision
+
+### 1. One discovery path for both internal and external agents
+
+The registry fetches every agent's card over HTTP (`GET .well-known/agent-card.json`),
+whether the agent was generated from `config/models.yaml` (internal) or imported by
+`agent add` into `config/registry.yaml` (external):
+
+- **Internal** agents: the base URL is computed, not stored — `config/models.yaml`'s
+  agent ids plus `config/agent_synedrion.yaml`'s `agent_host.bind`/`port`
+  (`http://{bind}:{port}/agents/{id}/`). The leader never reads `models.yaml`'s model
+  fields (`litellm`, `key_env`, pricing) — only the id, to know which URL to ask.
+- **External** agents: the base URL is `config/registry.yaml`'s `card_url`, entered once
+  at `agent add` time.
+
+This is simpler than two code paths, and it is also the only option the import red line
+leaves: the leader cannot have privileged, in-process knowledge of an internal agent's
+card that an external agent couldn't also, in principle, provide over the wire.
+
+### 2. Refresh once at leader startup, never in the background
+
+Every registered agent's card is (re-)fetched once when the leader starts. A card that
+fails to fetch marks that agent `available: false` with a reason, and does not stop the
+rest of the registry from loading — the same per-item-failure philosophy `doctor`
+already uses for model reachability. No polling, no `agent refresh` command: starting
+the leader again picks up any change (a new model in `models.yaml`, a new external
+agent, a provider's card update). A V1, single-user, self-hosted tool restarts cheaply
+enough that this is simpler than invalidation.
+
+### 3. `agent add` labels interactively, at import time
+
+```
+agent-synedrion agent add https://example.internal/.well-known/agent-card.json
+```
+
+fetches the card, shows its name/skills/tags, then prompts for optional
+`labels_add` (validated against the same `cap:`/`tier:`/`provider:`/`tool:`/`role:`
+namespaces as `models.yaml`'s agents, `common.labels.validate_label`) and an optional
+`token_env`, then writes one entry to `config/registry.yaml` with `trust: external`.
+One command, not "import, then go edit YAML" — the user is looking at the card's own
+skills right there and is in the best position to decide its labels immediately.
+
+### 4. Refuse plain `http://` to a non-loopback host
+
+Before ever making the request: an internal agent's URL is always loopback by
+construction (computed, never user-supplied); an external agent's URL is user-supplied
+and `agent add` is the one place that takes an arbitrary URL from the user and makes a
+request to it. Plain `http://` to anything other than `localhost`/a loopback address is
+refused outright (credentials and task content would cross the network in the clear) —
+`https://` to any host, or plain `http://` only to loopback, are both fine.
+
+### 5. The `Mode` interface exists; no concrete mode yet
+
+`leader/executor.py` takes a `Mode` by constructor injection and calls
+`mode.run(question=..., registry=..., client_pool=...)`. M3 defines only this interface.
+There is deliberately no `budget` or progress-streaming parameter yet: nothing in M3
+has more than one subtask to report progress on or a real budget ledger to enforce
+(`leader/budget.py` is still a stub). M4, which adds `DelegateMode` (parallel subtasks,
+a synthesizer, a budget cap), is what gives those parameters something real to do —
+adding them now would be two unused parameters threaded through test-double code.
+Likewise `common.schemas` gains no `Plan`/`SubtaskResult`/`Assignment` here: M3's
+`ClientPool.send()` returns its own minimal local reply type, because nothing yet
+produces a real subtask.
+
+### 6. Auth stays bearer-only
+
+AGENTS.md §7 already fixes this ("every request needs the shared bearer token"); this
+ADR closes the roadmap's "is V1 auth bearer-only, full stop?" open question rather than
+reopening it. The leader's own A2A server and its outbound calls to internal agents
+share the one `AGENT_SYNEDRION_TOKEN`; calls to an external agent use that agent's own
+`token_env`, if set, read at call time, never cached to disk.
+
+## Alternatives considered
+
+| Option | Why not |
+|---|---|
+| Registry imports `agent.profile`/`agent.card` to build internal cards in-process | Forbidden by the leader/agent import red line; also would make internal and external agents behave differently for no real benefit. |
+| Background polling / periodic card refresh | More moving parts (a scheduler, partial-failure-mid-run semantics) for a single-user tool that's already restarted often during V1 development; revisit if long-lived `serve` sessions make staleness a real problem. |
+| `agent add` only writes YAML; labeling is a manual follow-up edit | Simpler to implement, but splits one mental step (look at the card, decide its labels) into two, and across files. |
+| Allow plain `http://` to any host for `agent add` | Lets a task's content and the shared bearer token for calling the agent travel in the clear; no real use case justifies it over `https://`. |
+
+## Consequences
+
+- ✅ One card-fetch code path for every agent, internal or external.
+- ✅ A single bad agent (unreachable, bad card) never blocks the rest of the registry
+  from loading.
+- ✅ `agent add` is one step from "here's a URL" to "this agent is usable."
+- ⚠️ The leader needs the agent host actually running and reachable at its own startup
+  to pick up internal agents — there is no fallback to locally-known model config.
+- ⚠️ No live update: an agent added, changed, or removed while the leader is already
+  running needs a leader restart to be reflected.
+
+## Open questions
+
+- A local document agent as a manual, real (not automated-test) validation case for
+  `agent add` — deferred, not tied to a milestone number (see roadmap).
+- Should the leader eventually watch for registry/model config changes and refresh
+  without a restart? Revisit once `serve` is a long-lived process (M5+).

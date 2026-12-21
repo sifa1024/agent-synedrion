@@ -11,5 +11,6 @@ An ADR records a decision that is hard to reverse: the context, the decision, th
 | [0005](0005-single-mode-and-auto-escalate.md) | Single mode and auto-escalate | Accepted |
 | [0006](0006-handoff-verification-clarification.md) | Handoff, verification, clarification | Accepted |
 | [0007](0007-cli-backends-and-provider-terms.md) | CLI backends and provider terms | Accepted |
+| [0008](0008-leader-registry-and-agent-add.md) | Leader registry, card refresh, and `agent add` | Accepted |
 
 Template: Status, Date, Related, V1 scope · Context · Decision · Alternatives considered · Consequences · Open questions.
