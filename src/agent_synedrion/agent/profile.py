@@ -5,7 +5,7 @@
 - Tier: blended price compared with the most expensive of the user's models.
   Unknown price -> tier:unclassified (never treated as free). Ollama models, and those with
   `tier: local`, are tier:local; a price of 0 alone doesn't make a model local.
-- Labels: cap:*, tier:*, provider:*, tool:*, plus user `labels_add`.
+- Labels: cap:*, tier:*, provider:*, tool:*, billing:*, plus user `labels_add`.
 - Price source precedence (ADR-0002 §2, ADR-0004 "Pricing precedence"): manual
   `pricing` > `pricing_ref` lookup > local (free) > looking `litellm`
   up in LiteLLM's own price map.
@@ -23,6 +23,8 @@ from litellm.exceptions import ModelNotMappedError
 from litellm.litellm_core_utils.get_model_cost_map import get_model_cost_map_source_info
 from litellm.types.utils import ModelInfo
 
+from agent_synedrion.agent.backends.claude_print import may_be_billed
+from agent_synedrion.common.labels import PAID_BY_SUBSCRIPTION
 from agent_synedrion.common.schemas import Price
 from agent_synedrion.config import ModelEntry
 from agent_synedrion.tiers import tier_by_price
@@ -58,15 +60,18 @@ class ModelProfile:
     capability_labels: tuple[str, ...]
     tier_label: str
     labels_add: tuple[str, ...]
+    paid_by_subscription: bool
     pricing_source: PricingSource | None
     price_reason: PriceLookupReason | None
     price_suggestions: tuple[str, ...]
 
     def labels(self) -> list[str]:
-        """Every label on this agent's card: derived cap/tier/provider, plus the user's own.
+        """Every label on this agent's card: the derived ones, plus the user's own.
         A model has one tier and one provider, so the user's label replaces the derived one.
         """
         labels = {*self.capability_labels, *self.labels_add}
+        if self.paid_by_subscription:
+            labels.add(PAID_BY_SUBSCRIPTION)
         for derived in (self.tier_label, f"provider:{self.provider}"):
             namespace, _, _ = derived.partition(":")
             if not any(label.startswith(f"{namespace}:") for label in self.labels_add):
@@ -228,6 +233,9 @@ def build_profiles(entries: list[ModelEntry]) -> list[ModelProfile]:
                 capability_labels=_capability_labels(info),
                 tier_label=tiers[entry.id],
                 labels_add=tuple(entry.labels_add),
+                paid_by_subscription=(
+                    entry.backend == "claude_print" and not may_be_billed(entry.litellm)
+                ),
                 pricing_source=pricing_source,
                 price_reason=price_reason,
                 price_suggestions=price_suggestions,

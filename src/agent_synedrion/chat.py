@@ -13,7 +13,7 @@ from a2a.client.errors import A2AClientError
 from a2a.types import AgentCard, Artifact, Message, TaskState, TaskStatus
 from google.protobuf.json_format import MessageToDict  # type: ignore[import-untyped]
 
-from agent_synedrion.a2a.client import run_task
+from agent_synedrion.a2a.client import cancel_task, run_task
 from agent_synedrion.common.metadata import COST_REPORT, NOTES
 from agent_synedrion.common.schemas import CallCost, CostReport
 
@@ -35,6 +35,7 @@ class Answer:
     cost: CostReport | None
     notes: list[str] = field(default_factory=list)  # what to know about it: a missing part, ...
     stopped: bool = False  # by the user
+    asks_in_task: str = ""  # `text` is no answer but a question to the user, about this task
 
 
 def _amount(calls: list[CallCost]) -> str:
@@ -103,18 +104,30 @@ def _answer(state: TaskState, source: Artifact | Message) -> Answer:
     )
 
 
+_UNCONFIRMED = Answer(
+    text="stopped, but the leader did not confirm it: agents may still be working",
+    failed=True,
+    cost=None,
+    stopped=True,
+)
+
+
 async def ask(
     question: str,
     *,
     card: AgentCard,
     httpx_client: httpx.AsyncClient,
     context_id: str,
+    task_id: str = "",
     asked_for: Mapping[str, str | float],
     on_progress: Callable[[str], None],
 ) -> Answer:
     """Sends one question as a new A2A task and waits for it to finish. Questions with the same
-    `context_id` are one conversation. `asked_for` is the
-    mode, the main agent and the budget the user chose, as metadata.
+    `context_id` are one conversation. `asked_for` is the mode, the main agent and the budget
+    the user chose, as metadata.
+
+    The leader may first have to ask something: see `Answer.asks_in_task`. The reply is then
+    `question`, for that `task_id`.
 
     When it is cancelled, which is what Ctrl-C does, the leader stops every agent. What that
     question has cost by then is still an answer worth showing, so it is returned as one.
@@ -133,6 +146,7 @@ async def ask(
             card,
             question,
             context_id=context_id,
+            task_id=task_id,
             metadata=asked_for,
             httpx_client=httpx_client,
             cancel_timeout_s=_CANCEL_TIMEOUT_S,
@@ -141,8 +155,21 @@ async def ask(
     except A2AClientError as error:
         raise ChatError(f"lost the connection to the leader: {error}") from error
     except asyncio.CancelledError:
-        unconfirmed = "stopped, but the leader did not confirm it: agents may still be working"
-        return stopped or Answer(text=unconfirmed, failed=True, cost=None, stopped=True)
+        return stopped or _UNCONFIRMED
 
+    if task.status.state == TaskState.TASK_STATE_INPUT_REQUIRED:
+        asks = "".join(part.text for part in task.status.message.parts)
+        return Answer(text=asks, failed=False, cost=None, asks_in_task=task.id)
     completed = task.status.state == TaskState.TASK_STATE_COMPLETED
     return _answer(task.status.state, task.artifacts[0] if completed else task.status.message)
+
+
+async def stop(task_id: str, *, card: AgentCard, httpx_client: httpx.AsyncClient) -> Answer:
+    """Stops a question while the leader waits for the user's reply, and says what it cost."""
+    try:
+        task = await cancel_task(
+            card, task_id, httpx_client=httpx_client, timeout_s=_CANCEL_TIMEOUT_S
+        )
+    except (A2AClientError, TimeoutError):
+        return _UNCONFIRMED
+    return _answer(task.status.state, task.status.message)

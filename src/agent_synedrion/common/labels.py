@@ -1,10 +1,14 @@
 """Label parsing and validation (ADR-0004 §3).
 
-A label is `namespace:value`. Known namespaces: cap, tier, provider, tool, role.
+A label is `namespace:value`. Known namespaces: cap, tier, provider, tool, role,
+billing.
 Unknown namespaces are rejected so that typos fail loudly instead of silently never matching.
 """
 
-KNOWN_NAMESPACES = frozenset({"cap", "tier", "provider", "tool", "role"})
+KNOWN_NAMESPACES = frozenset({"cap", "tier", "provider", "tool", "role", "billing"})
+
+# On an agent whose calls a subscription pays for, so that they don't cost extra (ADR-0003).
+PAID_BY_SUBSCRIPTION = "billing:subscription"
 
 
 def validate_label(label: str) -> str:

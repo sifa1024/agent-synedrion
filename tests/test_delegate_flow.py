@@ -7,10 +7,12 @@
 - an invalid plan is sent back once; after a second one the question fails and nothing ran
 - if an agent fails, another one takes over in the same conversation, and the user is told; the
   one that failed isn't asked again there, not even if the user chose it
+- before an agent that may cost money takes over from one that doesn't, the user is asked: once
+  per conversation if they agree. Without that, only agents that cost nothing take over
 - a subtask nobody can do leaves a gap the synthesizer and the user are told about; if that
   happens to all of them, the question fails
-- a follow-up question comes with the earlier ones and their answers; parallel workers see only
-  their own part
+- a follow-up question comes with the earlier ones and their answers, whoever gave those and
+  whoever gets it, external agents included; parallel workers see only their own part
 - subtasks stop before the budget cap, so that merging can still happen; if results can't be
   merged, the user gets each one in full
 - the user sees each step when it starts and when it ends
@@ -27,7 +29,9 @@ from pathlib import Path
 
 import litellm
 import pytest
+from a2a.server.agent_execution import AgentExecutor
 from a2a.types import Task, TaskState
+from external_agent import AnswersWith
 from google.protobuf.json_format import MessageToDict
 from in_process import ask_leader
 
@@ -46,6 +50,32 @@ MODELS = [
     ModelEntry(id="strong", litellm="a/x", pricing=Price(input_per_mtok=9, output_per_mtok=9)),
     ModelEntry(id="cheap", litellm="a/y", pricing=Price(input_per_mtok=1, output_per_mtok=1)),
 ]
+
+
+[_, PAID] = MODELS
+# In place of MODELS' `strong`, but paid by a subscription.
+SUBSCRIPTION = ModelEntry(
+    id="strong",
+    backend="claude_print",
+    litellm="claude-x",
+    pricing=Price(input_per_mtok=9, output_per_mtok=9),
+    max_concurrent=2,
+)
+LOCAL = ModelEntry(id="local", litellm="openai/x", tier="local")
+
+
+class _User:
+    """Gives this reply whenever the leader asks something; None stops the question."""
+
+    def __init__(self, reply: str | None, *, after_s: float = 0) -> None:
+        self._reply = reply
+        self._after_s = after_s
+        self.asked: list[str] = []
+
+    async def __call__(self, text: str) -> str | None:
+        self.asked.append(text)
+        await asyncio.sleep(self._after_s)
+        return self._reply
 
 
 def _plan(*difficulties: str) -> str:
@@ -68,7 +98,6 @@ class _Agents:
         self.cost_usd = cost_usd
         self.billed = billed
         self.calls: list[tuple[str, str, str]] = []  # agent, role, text
-        self.histories: list[list[str]] = []  # per call: every turn before that text
         self.running = self.most_at_once = 0
 
     def backend(self, agent_id: str) -> Backend:
@@ -78,7 +107,6 @@ class _Agents:
             async def complete(self, *, role: str, messages: list[BackendMessage]) -> BackendReply:
                 text = messages[-1].content
                 agents.calls.append((agent_id, role, text))
-                agents.histories.append([message.content for message in messages[1:-1]])
                 agents.running += 1
                 agents.most_at_once = max(agents.most_at_once, agents.running)
                 await asyncio.sleep(0.05)
@@ -126,6 +154,8 @@ async def _ask(
     questions: Sequence[str] = ("why?",),
     on_progress: Callable[[str], None] = lambda _step: None,
     usage_log: UsageLog | None = None,
+    external: AgentExecutor | None = None,
+    on_ask: _User | None = None,
     **metadata: str | float,
 ) -> Task:
     modes, roles = CONFIG / "modes", CONFIG / "roles"
@@ -146,6 +176,8 @@ async def _ask(
         backends,
         mode,
         questions=questions,
+        external=external,
+        **({"on_ask": on_ask} if on_ask else {}),
         metadata=metadata,
         on_progress=on_progress,
         usage_log=usage_log,
@@ -205,6 +237,7 @@ async def test_everyone_sees_the_question_and_others_text_is_marked(settings: Se
     assert all("why?" in text for _agent, _role, text in agents.calls)
     assert sorted("Do 1." in text for text in agents.texts("worker")) == [False, True]
     [merging] = agents.texts("synthesizer")
+    merging = merging.split("What comes next in it:")[1]
     marker = merging.split("<<<")[1].split(" ")[0]
     assert len(marker) >= 8
     assert marker not in fake_end
@@ -294,8 +327,7 @@ async def test_another_model_takes_over_the_conversation(
 
     assert _answer(task) == "merged"
     assert agents.by_role("synthesizer") == ["strong", "cheap"]
-    [_question, its_plan] = agents.histories[-1]  # what `strong` was asked, and answered
-    assert its_plan == plan
+    assert json.dumps(plan)[1:-1] in agents.texts("synthesizer")[-1]  # what `strong` planned
     assert _notes(task) == "cheap took over as synthesizer. strong: limit reached"
 
 
@@ -329,10 +361,8 @@ async def test_follow_up_question_knows_the_answer_before_it(
     task = await _ask(settings, agents, questions=["first?", "and then?"])
 
     assert _answer(task) == "more about it"
-    planning = [call[1] for call in agents.calls].index("planner", 1)
-    assert "first?" in agents.histories[planning][0]
-    assert agents.histories[planning][-1] == "the answer"
-    assert "and then?" in agents.calls[planning][2]
+    for text in (agents.texts("planner")[-1], agents.texts("worker")[-1]):
+        assert text.index("first?") < text.index('"the answer"') < text.index("and then?")
 
 
 async def test_parallel_workers_only_see_their_own_part(settings: Settings) -> None:
@@ -340,8 +370,152 @@ async def test_parallel_workers_only_see_their_own_part(settings: Settings) -> N
 
     await _ask(settings, agents)
 
-    histories = zip(agents.calls, agents.histories, strict=True)
-    assert [history for (_, role, _), history in histories if role == "worker"] == [[], []]
+    assert not any("conversation so far" in text for text in agents.texts("worker"))
+    assert "conversation so far" in agents.texts("synthesizer")[0]
+
+
+async def test_follow_up_question_knows_results_that_were_not_merged(settings: Settings) -> None:
+    agents = _Agents(
+        planner=[_plan("easy", "easy"), _plan("easy")],
+        worker=["the first half", "the other half"],
+        synthesizer=[RuntimeError("prompt is too long")] * 2,
+    )
+
+    await _ask(settings, agents, questions=["first?", "and then?"])
+
+    assert "the first half" in agents.texts("planner")[-1]
+
+
+async def test_conversation_goes_on_with_an_external_agent_and_back(settings: Settings) -> None:
+    theirs = AnswersWith((["their answer"], {}))
+    agents = _Agents(answerer=["our answer", RuntimeError("limit reached"), "ours again"])
+    user = _User("yes")
+
+    task = await _ask(
+        settings,
+        agents,
+        models=[SUBSCRIPTION],
+        external=theirs,
+        on_ask=user,
+        questions=["one?", "two?", "three?"],
+        **{MODE: "single", MAIN_AGENT: "strong"},
+    )
+
+    assert _answer(task) == "ours again"
+    [asked] = theirs.questions
+    assert asked.index("one?") < asked.index("our answer") < asked.index("two?")
+    last = agents.texts("answerer")[-1]
+    assert last.index("our answer") < last.index("their answer") < last.index("three?")
+    assert len(user.asked) == 1
+
+
+@pytest.mark.parametrize("reply", ["yes", "no"])
+async def test_user_is_asked_before_a_takeover_costs_money(settings: Settings, reply: str) -> None:
+    agents = _Agents(planner=[RuntimeError("limit reached"), _plan("easy")])
+    user = _User(reply)
+
+    task = await _ask(settings, agents, models=[SUBSCRIPTION, PAID], on_ask=user)
+
+    [asked] = user.asked
+    assert asked.startswith("strong: limit reached\ncheap can take over, but that may cost you")
+    if reply == "yes":
+        assert "cheap took over as planner" in _notes(task)
+    else:
+        assert "limit reached" in _failure(task)
+        assert agents.by_role("planner") == ["strong"]
+
+
+async def test_after_a_no_only_free_agents_take_over(settings: Settings) -> None:
+    agents = _Agents(planner=[RuntimeError("limit reached"), _plan("easy", "hard")])
+    better = PAID.model_copy(update={"pricing": SUBSCRIPTION.pricing})  # than the local one
+    user = _User("no")
+
+    task = await _ask(
+        settings,
+        agents,
+        models=[SUBSCRIPTION, better, LOCAL],
+        on_ask=user,
+        **{MAIN_AGENT: "strong"},
+    )
+
+    assert "local took over as planner" in _notes(task)
+    assert "you didn't agree" in _notes(task)
+    assert len(user.asked) == 1
+    assert "cheap" not in {agent_id for agent_id, _role, _text in agents.calls}
+
+
+async def test_a_free_agent_takes_over_without_asking(settings: Settings) -> None:
+    agents = _Agents(planner=[RuntimeError("limit reached"), _plan("easy")])
+
+    task = await _ask(settings, agents, models=[SUBSCRIPTION, LOCAL])
+
+    assert "local took over as planner" in _notes(task)
+
+
+async def test_one_reply_is_for_every_worker_and_the_next_question(settings: Settings) -> None:
+    settings.assignment.pins = {"worker": "strong"}
+    outage = [RuntimeError("limit reached")] * 2
+    agents = _Agents(
+        planner=[_plan("hard", "hard"), RuntimeError("limit reached"), _plan("easy")],
+        worker=[*outage, "one", "two"],
+        synthesizer=["merged"],
+    )
+    user = _User("yes")
+
+    await _ask(settings, agents, models=[SUBSCRIPTION, PAID], on_ask=user, questions=["a?", "b?"])
+
+    assert agents.by_role("worker")[:4] == ["strong", "strong", "cheap", "cheap"]
+    assert agents.by_role("planner") == ["strong", "strong", "cheap"]
+    assert len(user.asked) == 1
+
+
+async def test_other_agents_work_on_while_the_user_is_asked(settings: Settings) -> None:
+    agents = _Agents(
+        planner=[_plan("hard", "easy")], worker=[RuntimeError("limit reached"), "two", "one"]
+    )
+    steps: list[str] = []
+
+    task = await _ask(
+        settings,
+        agents,
+        models=[SUBSCRIPTION, PAID],
+        on_ask=_User("yes", after_s=0.2),
+        on_progress=steps.append,
+    )
+
+    assert _answer(task) == "synthesizer was here"
+    assert "Working on: Part 2: done (0s)" in steps
+    assert len(agents.texts("worker")) == 3
+
+
+async def test_question_can_be_stopped_while_the_user_is_asked(settings: Settings) -> None:
+    agents = _Agents(planner=[RuntimeError("limit reached")])
+
+    task = await _ask(settings, agents, models=[SUBSCRIPTION, PAID], on_ask=_User(None))
+
+    assert task.status.state == TaskState.TASK_STATE_CANCELED
+    report = MessageToDict(task.status.message.metadata)[COST_REPORT]
+    assert [call["agent_id"] for call in report["calls"]] == ["strong"]
+
+
+async def test_reply_that_comes_too_late_gets_the_reason(
+    settings: Settings, tmp_path: Path
+) -> None:
+    settings.limits.question_timeout_s = 0.3
+    path = tmp_path / "usage.jsonl"
+    agents = _Agents(planner=[RuntimeError("limit reached")])
+
+    task = await _ask(
+        settings,
+        agents,
+        models=[SUBSCRIPTION, PAID],
+        on_ask=_User("yes", after_s=0.5),
+        usage_log=UsageLog(path),
+    )
+
+    assert "question_timeout_s" in _failure(task)
+    assert agents.by_role("planner") == ["strong"]
+    assert len(path.read_text().splitlines()) == 1
 
 
 async def test_subtask_nobody_can_do_leaves_a_named_gap(settings: Settings) -> None:

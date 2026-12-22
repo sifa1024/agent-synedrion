@@ -6,6 +6,8 @@
 - the questions of one session are one conversation, and the next session starts a new one.
 - `--budget` goes with the question, and can't be a number that is no limit.
 - cost is always labelled: unknown as unknown, equivalent as not billed.
+- what the leader asks back is shown, and the reply goes to the same task. Without anybody to
+  reply it is no, and Ctrl-C stops the question.
 - the first Ctrl-C at the prompt exits.
 """
 
@@ -251,6 +253,65 @@ def test_one_session_is_one_conversation(
 
     first, second, other = conversations
     assert first == second != other
+
+
+@pytest.mark.parametrize(
+    ("typed", "expected"),
+    [("yes\n", [("why?", ""), ("yes", "t1")]), ("", [("why?", ""), ("no", "t1")])],
+)
+def test_leader_asks_something_back(
+    monkeypatch: pytest.MonkeyPatch, settings: Settings, typed: str, expected: list[object]
+) -> None:
+    sent: list[object] = []
+
+    async def fake_card(*_: object, **__: object) -> None:
+        return None
+
+    async def fake_ask(question: str, *, task_id: str, **__: object) -> Answer:
+        sent.append((question, task_id))
+        if task_id:
+            return Answer(text="the answer", failed=False, cost=None)
+        return Answer(text="[b]Pay?[/b]", failed=False, cost=None, asks_in_task="t1")
+
+    monkeypatch.setattr(cli, "_load_settings_and_token", lambda: (settings, TOKEN))
+    monkeypatch.setattr(cli, "fetch_leader_card", fake_card)
+    monkeypatch.setattr(cli, "ask", fake_ask)
+
+    result = CliRunner().invoke(app, ["chat", "why?"], input=typed)
+
+    assert sent == expected
+    assert result.stdout.strip() == "the answer"  # so that `chat "..." > file` gets only that
+    assert "[b]Pay?[/b]" in result.stderr
+
+
+def test_ctrl_c_stops_a_question_that_waits_for_a_reply(
+    monkeypatch: pytest.MonkeyPatch, settings: Settings
+) -> None:
+    stopped: list[str] = []
+
+    async def fake_card(*_: object, **__: object) -> None:
+        return None
+
+    async def fake_ask(*_: object, **__: object) -> Answer:
+        return Answer(text="Pay?", failed=False, cost=None, asks_in_task="t1")
+
+    async def fake_stop(task_id: str, **_: object) -> Answer:
+        stopped.append(task_id)
+        return Answer(text="stopped", failed=True, cost=None, stopped=True)
+
+    def ctrl_c(*_: object, **__: object) -> str:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(cli, "_load_settings_and_token", lambda: (settings, TOKEN))
+    monkeypatch.setattr(cli, "fetch_leader_card", fake_card)
+    monkeypatch.setattr(cli, "ask", fake_ask)
+    monkeypatch.setattr(cli, "stop", fake_stop)
+    monkeypatch.setattr(cli.Console, "input", ctrl_c)
+
+    result = CliRunner().invoke(app, ["chat", "why?"])
+
+    assert stopped == ["t1"]
+    assert result.exit_code == 130
 
 
 def test_first_ctrl_c_at_the_prompt_exits(settings: Settings) -> None:

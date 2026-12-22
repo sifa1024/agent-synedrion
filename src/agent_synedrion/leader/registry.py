@@ -21,6 +21,7 @@ import httpx
 from a2a.types import AgentCard
 from pydantic import ValidationError
 
+from agent_synedrion.common.labels import PAID_BY_SUBSCRIPTION
 from agent_synedrion.common.metadata import PRICING_EXTENSION_URI
 from agent_synedrion.common.schemas import Price
 from agent_synedrion.config import (
@@ -97,6 +98,16 @@ class RegistryEntry:
                 except ValidationError:
                     return None
         return None
+
+    @property
+    def may_cost(self) -> bool:
+        """Whether a call can cost the user money (ADR-0003). Unknown counts as yes, and so does
+        every external agent, whatever its card says.
+        """
+        if self.trust == "external":
+            return True
+        free = self.price is not None and self.price.blended_per_mtok == 0
+        return not free and PAID_BY_SUBSCRIPTION not in self.tags()
 
     @property
     def can_lead(self) -> bool:

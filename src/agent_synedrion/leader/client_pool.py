@@ -16,6 +16,7 @@ import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
+from uuid import uuid4
 
 import httpx
 from a2a.types import Artifact, TaskState
@@ -188,6 +189,7 @@ class ClientPool:
         task = await run_task(
             entry.card,
             text,
+            context_id=str(uuid4()),  # the message is complete: nothing to remember (ADR-0001)
             metadata=metadata,
             httpx_client=self._httpx_client(entry),
             cancel_timeout_s=_CANCEL_TIMEOUT_S,

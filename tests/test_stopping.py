@@ -145,9 +145,7 @@ async def test_giving_up_on_a_call_cancels_it() -> None:
 
     with serving(build_a2a_app(card, agent), port=port):
         pool = ClientPool(Registry([entry]), internal_token=TOKEN)
-        reply = await pool.send(
-            "theirs", context_id="c", role="r", role_prompt="p", text="?", timeout=0.5
-        )
+        reply = await pool.send("theirs", role="r", role_prompt="p", text="?", timeout=0.5)
         await pool.aclose()
 
         assert reply.error == "theirs did not respond within 0.5s"

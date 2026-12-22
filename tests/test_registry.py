@@ -8,7 +8,11 @@
 - `candidates()` filters by label correctly.
 - an external agent's tier compares the price of the model the user named with their own most
   expensive model, and never changes the tier of theirs.
+- what may cost money: everything except a price of 0 and what a subscription pays for. An
+  unknown price and an external agent always may, whatever its card says.
 """
+
+from typing import Literal
 
 import httpx
 import litellm
@@ -285,3 +289,48 @@ async def test_tier_of_an_external_agent(price: float | None, labels: list[str],
 
     tiers = {entry.id: entry.tier for entry in registry.available()}
     assert tiers == {"frontier-model": "frontier", "remote-agent": tier}
+
+
+_FREE = Price(input_per_mtok=0, output_per_mtok=0)
+_PRICED = Price(input_per_mtok=1, output_per_mtok=1)
+
+
+@pytest.mark.parametrize(
+    ("model", "trust", "expected"),
+    [
+        (ModelEntry(id="m", litellm="b/x", pricing=_PRICED), "internal", True),
+        (ModelEntry(id="m", litellm="b/x"), "internal", True),
+        (ModelEntry(id="m", litellm="b/x", pricing=_FREE), "internal", False),
+        (ModelEntry(id="m", litellm="b/x", tier="local"), "internal", False),
+        (ModelEntry(id="m", backend="claude_print", litellm="claude-x"), "internal", False),
+        (ModelEntry(id="m", backend="claude_print", litellm="claude-fable-x"), "internal", True),
+        (ModelEntry(id="m", litellm="b/x", pricing=_FREE), "external", True),
+        (ModelEntry(id="m", backend="claude_print", litellm="claude-x"), "external", True),
+    ],
+    ids=[
+        "api",
+        "unknown-price",
+        "free",
+        "local",
+        "subscription",
+        "subscription-with-credits",
+        "external-says-free",
+        "external-says-subscription",
+    ],
+)
+def test_what_may_cost_money(
+    monkeypatch: pytest.MonkeyPatch,
+    model: ModelEntry,
+    trust: Literal["internal", "external"],
+    expected: bool,
+) -> None:
+    def not_mapped(name: str, **_: object) -> None:
+        raise litellm.exceptions.ModelNotMappedError(f"not mapped: {name}")
+
+    monkeypatch.setattr(litellm, "get_model_info", not_mapped)
+    [profile] = build_profiles([model])
+    card = build_agent_card(profile, base_url="http://127.0.0.1/m/")
+
+    entry = RegistryEntry(id="m", base_url="", trust=trust, available=True, card=card)
+
+    assert entry.may_cost is expected

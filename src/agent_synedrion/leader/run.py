@@ -3,30 +3,32 @@
 A mode gets a `QuestionRun` rather than the raw `ClientPool`, so that no mode can make a
 call that skips the limits or goes missing from the cost report (AGENTS.md §7).
 
-If an agent fails, another one takes over its conversation (ADR-0001, M4 amendment).
+If an agent fails, another one takes over its conversation (ADR-0001, M4 amendments). The user
+is asked first if that may cost money and the one before didn't (ADR-0003, M4 amendment).
 """
 
+import asyncio
 import time
-from collections import defaultdict
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, replace
-from uuid import uuid4
 
 from agent_synedrion.common.schemas import Assignment, CallCost, CostReport
 from agent_synedrion.config import RoleConfig, Settings
 from agent_synedrion.leader.assignment import Slot, assign
 from agent_synedrion.leader.budget import Ledger
 from agent_synedrion.leader.client_pool import ClientPool, ClientReply
+from agent_synedrion.leader.conversation import Conversation
 from agent_synedrion.leader.errors import AssignmentError
 from agent_synedrion.leader.registry import Registry, RegistryEntry
 
 
 @dataclass
 class _Seat:
-    """A filled slot. The agent in it can change; its conversation (contextId) stays."""
+    """A filled slot. The agent in it can change; its conversation stays."""
 
     slot: Slot
-    conversation: str
+    conversation: Conversation
+    failed: set[str]  # who isn't asked again in it
     assignment: Assignment
 
 
@@ -42,10 +44,11 @@ class QuestionRun:
         registry: Registry,
         client_pool: ClientPool,
         settings: Settings,
-        conversation: str,
+        conversation: Conversation,
         requested_mode: str | None = None,
         main_agent: str | None = None,
         on_progress: Callable[[str], Awaitable[None]],
+        ask_user: Callable[[str], Awaitable[bool]],
     ) -> None:
         self._registry = registry
         self._client_pool = client_pool
@@ -55,7 +58,10 @@ class QuestionRun:
         self._conversation = conversation  # the one with the user, which may have begun earlier
         self._main_agent = main_agent
         self._seats: dict[str, _Seat] = {}  # by slot id
-        self._failed: defaultdict[str, set[str]] = defaultdict(set)  # agents, by conversation
+        self._failed: set[str] = set()  # in the conversation with the user
+        self._must_be_free = False  # the user was asked, and said no
+        self._asking = asyncio.Lock()
+        self._ask_user = ask_user
         self._on_progress = on_progress
         self.requested_mode = requested_mode
         self.mode = requested_mode
@@ -68,36 +74,70 @@ class QuestionRun:
 
     def assign(self, slots: Sequence[Slot]) -> list[Assignment]:
         """Picks an agent for each slot and adds them to the team."""
-        conversations = [self._conversation if slot.with_user else str(uuid4()) for slot in slots]
-        assignments = self._pick(slots, conversations)
-        for slot, conversation, assignment in zip(slots, conversations, assignments, strict=True):
-            self._seats[slot.id] = _Seat(slot, conversation, assignment)
+        failed = [self._failed if slot.with_user else set() for slot in slots]
+        assignments = self._pick(slots, failed)
+        self.team.extend(assignments)
+        for slot, not_again, assignment in zip(slots, failed, assignments, strict=True):
+            conversation = self._conversation if slot.with_user else Conversation()
+            self._seats[slot.id] = _Seat(slot, conversation, not_again, assignment)
         return assignments
 
-    def _pick(self, slots: Sequence[Slot], conversations: Sequence[str]) -> list[Assignment]:
-        """One agent per slot, none that already failed in the slot's conversation."""
-        assignments = assign(
+    def _pick(self, slots: Sequence[Slot], failed: Sequence[set[str]]) -> list[Assignment]:
+        """One agent per slot: none that failed there, or that the user doesn't want to pay."""
+        costly = {e.id for e in self._registry.available() if e.may_cost and self._must_be_free}
+        return assign(
             [
-                replace(slot, failed=frozenset(self._failed[conversation]))
-                for slot, conversation in zip(slots, conversations, strict=True)
+                replace(slot, failed=frozenset(not_again | costly))
+                for slot, not_again in zip(slots, failed, strict=True)
             ],
             self._registry,
             self._settings.assignment,
             team=self.team,
             main_agent=self._main_agent,
         )
-        self.team.extend(assignments)
-        return assignments
 
-    def _take_over(self, seat: _Seat, reason: str | None) -> bool:
-        """Puts another agent in `seat`, and tells the user. False if there is nobody left."""
-        self._failed[seat.conversation].add(seat.assignment.agent_id)
+    def _next_for(self, seat: _Seat) -> Assignment | None:
+        """Who could take over, or None if there is nobody left."""
         try:
-            [seat.assignment] = self._pick([seat.slot], [seat.conversation])
+            return self._pick([seat.slot], [seat.failed])[0]
         except AssignmentError:
+            return None
+
+    async def _take_over(self, seat: _Seat, reason: str | None) -> bool:
+        """Puts another agent in `seat`, and tells the user. False if there is nobody left."""
+        before = seat.assignment.agent_id
+        seat.failed.add(before)
+        following = self._next_for(seat)
+        if (
+            following is not None
+            and self._may_cost(following.agent_id)
+            and not self._may_cost(before)
+            and not await self._user_agrees_to_pay(following.agent_id, reason)
+        ):
+            following = self._next_for(seat)  # somebody who costs nothing
+        if following is None:
             return False
-        self.notes.append(f"{seat.assignment.agent_id} took over as {seat.slot.role}. {reason}")
+        seat.assignment = following
+        self.team.append(following)
+        self.notes.append(f"{following.agent_id} took over as {seat.slot.role}. {reason}")
         return True
+
+    def _may_cost(self, agent_id: str) -> bool:
+        entry = self._registry.by_id(agent_id)
+        return entry is not None and entry.may_cost
+
+    async def _user_agrees_to_pay(self, agent_id: str, reason: str | None) -> bool:
+        """Asks the user, unless they have already said it (ADR-0003, M4 amendment)."""
+        async with self._asking:  # when several workers fail together, one reply is for all
+            if not self._conversation.may_cost and not self._must_be_free:
+                self._conversation.may_cost = await self._ask_user(
+                    f"{reason}\n{agent_id} can take over, but that may cost you money. Let agents "
+                    "that cost money take over, for the rest of this conversation?"
+                )
+                self._must_be_free = not self._conversation.may_cost
+                if self._must_be_free:
+                    self.notes.append("Nobody who may cost money took over: you didn't agree.")
+            return self._conversation.may_cost
 
     async def call(
         self,
@@ -119,7 +159,7 @@ class QuestionRun:
             reply = await self._call_once(
                 seat, role, text=text, step=step, keep_reserve=keep_reserve
             )
-            if reply.succeeded or not self._take_over(seat, reply.error):
+            if reply.succeeded or not await self._take_over(seat, reply.error):
                 return reply
 
     async def _call_once(
@@ -140,15 +180,16 @@ class QuestionRun:
         try:
             reply = await self._client_pool.send(
                 agent_id,
-                context_id=seat.conversation,
                 role=role.id,
                 role_prompt=role.prompt,
-                text=text,
+                text=seat.conversation.next_message(text),
                 timeout=self._settings.limits.subtask_timeout_s,
                 question_deadline=self._deadline,
                 on_turn=start,
             )
             counts_towards_cap = reply.counts_towards_cap
+            if reply.succeeded:
+                seat.conversation.add(text, reply.output_text)
             cost = cost.model_copy(
                 update={
                     "usage": reply.usage,

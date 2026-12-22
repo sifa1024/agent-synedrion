@@ -27,7 +27,7 @@ from a2a.types import AgentCard
 from rich.console import Console
 from rich.table import Table
 
-from agent_synedrion.chat import Answer, ChatError, ask, cost_lines, fetch_leader_card
+from agent_synedrion.chat import Answer, ChatError, ask, cost_lines, fetch_leader_card, stop
 from agent_synedrion.common.labels import validate_label
 from agent_synedrion.common.metadata import BUDGET, MAIN_AGENT, MODE
 from agent_synedrion.common.schemas import Price
@@ -450,7 +450,7 @@ def _chat(
         async with leader() as httpx_client:
             return await fetch_leader_card(httpx_client, leader_url=settings.leader.base_url)
 
-    async def ask_leader(question: str) -> Answer:
+    async def ask_leader(question: str, *, task_id: str = "") -> Answer:
         async with leader() as httpx_client:
             with progress.status("Thinking ... (Ctrl-C stops)"):
                 return await ask(
@@ -458,14 +458,34 @@ def _chat(
                     card=card,
                     httpx_client=httpx_client,
                     context_id=conversation,
+                    task_id=task_id,
                     asked_for=asked_for,
                     on_progress=lambda step: progress.print(literal(step), style="dim"),
                 )
 
+    async def stop_leader(task_id: str) -> Answer:
+        async with leader() as httpx_client:
+            return await stop(task_id, card=card, httpx_client=httpx_client)
+
+    def answer_to(question: str) -> Answer:
+        answer = asyncio.run(ask_leader(question))
+        while answer.asks_in_task:
+            task_id = answer.asks_in_task
+            progress.print(literal(answer.text), style="yellow")
+            try:
+                reply = progress.input("> ")
+            except EOFError:  # nobody is there to agree
+                reply = "no"
+            except KeyboardInterrupt:
+                answer = asyncio.run(stop_leader(task_id))
+                continue
+            answer = asyncio.run(ask_leader(reply, task_id=task_id))
+        return answer
+
     conversation = str(uuid4())
     card = asyncio.run(fetch_card_of_leader())
     if question:
-        answer = asyncio.run(ask_leader(question))
+        answer = answer_to(question)
         answered = _show(answer, console)
         if answer.stopped:
             raise KeyboardInterrupt  # there is no other question to go on with
@@ -473,7 +493,7 @@ def _chat(
 
     console.print("Your next question can refer to earlier answers. An empty line quits.")
     while question := _next_question(console):
-        _show(asyncio.run(ask_leader(question)), console)
+        _show(answer_to(question), console)
     return True
 
 
