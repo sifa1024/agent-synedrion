@@ -3,6 +3,7 @@
 - a fetched card's name/skills/tags are shown to the user.
 - entered labels are validated and written to config/registry.yaml.
 - a plain http:// URL to a non-loopback host is refused before any request is made.
+- an id that one of your agents already has is rejected.
 - an invalid entered label is rejected with a clear message, not written.
 """
 
@@ -118,6 +119,30 @@ def test_invalid_label_is_rejected_and_nothing_is_written(
     assert result.exit_code == 1
     assert "not a label" in result.output
     assert not (tmp_path / "config" / "registry.yaml").exists()
+
+
+@pytest.mark.parametrize("taken_by", ["models", "registry"])
+def test_id_that_is_already_used_is_rejected(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, taken_by: str
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "config").mkdir()
+    path = tmp_path / "config" / f"{taken_by}.yaml"
+    path.write_text(
+        "models: [{id: remote-researcher, litellm: acme/x}]"
+        if taken_by == "models"
+        else f"external_agents: [{{id: remote-researcher, card_url: '{CARD_URL}'}}]"
+    )
+    before = path.read_text()
+
+    # Accepts the id the card proposes: an external agent chooses its own name.
+    result = runner.invoke(app, ["agent", "add", CARD_URL], input="\n\n\n")
+
+    assert result.exit_code == 1
+    assert "already" in result.output
+    assert "remote-researcher" in result.output
+    assert path.read_text() == before
+    assert taken_by == "registry" or not (tmp_path / "config" / "registry.yaml").exists()
 
 
 async def test_plain_http_to_non_loopback_host_is_refused_before_any_request() -> None:

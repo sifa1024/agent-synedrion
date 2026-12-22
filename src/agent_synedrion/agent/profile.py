@@ -74,9 +74,15 @@ class ModelProfile:
     price_suggestions: tuple[str, ...]
 
     def labels(self) -> list[str]:
-        """Every label on this agent's card: derived cap/tier/provider, plus the user's own."""
-        derived = {*self.capability_labels, self.tier_label, f"provider:{self.provider}"}
-        return sorted(derived | set(self.labels_add))
+        """Every label on this agent's card: derived cap/tier/provider, plus the user's own.
+        A model has one tier and one provider, so the user's label replaces the derived one.
+        """
+        labels = {*self.capability_labels, *self.labels_add}
+        for derived in (self.tier_label, f"provider:{self.provider}"):
+            namespace, _, _ = derived.partition(":")
+            if not any(label.startswith(f"{namespace}:") for label in self.labels_add):
+                labels.add(derived)
+        return sorted(labels)
 
 
 def price_map_source() -> str:

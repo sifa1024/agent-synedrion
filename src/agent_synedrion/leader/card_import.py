@@ -97,9 +97,7 @@ async def fetch_card(
 def write_external_agent(registry_path: Path, entry: ExternalAgentEntry) -> None:
     """Appends `entry` to config/registry.yaml's `external_agents` list.
 
-    Creates the file if it doesn't exist yet. Does not dedupe by id -- re-running `agent
-    add` for the same agent adds another entry; the registry simply keeps the last one
-    (Registry is keyed by id), but the YAML file is left for the user to tidy up.
+    Creates the file if it doesn't exist yet. The caller has checked that the id is free.
     """
     raw: dict[str, object] = {}
     if registry_path.exists():

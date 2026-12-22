@@ -13,7 +13,7 @@ and they may not report cost (shown as unknown).
 
 import asyncio
 import os
-from collections.abc import Iterable
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -23,7 +23,7 @@ from pydantic import ValidationError
 
 from agent_synedrion.common.metadata import PRICING_EXTENSION_URI
 from agent_synedrion.common.schemas import Price
-from agent_synedrion.config import ExternalAgentEntry, ModelEntry
+from agent_synedrion.config import ExternalAgentEntry, ModelEntry, require_unique_ids
 from agent_synedrion.leader.card_import import CardImportError, fetch_card
 
 
@@ -41,19 +41,24 @@ class RegistryEntry:
     card: AgentCard | None
 
     def tags(self) -> frozenset[str]:
-        """Every label on this agent: its card's skill tags, plus any `labels_add`."""
+        """Every label on this agent: its card's skill tags, plus any `labels_add`.
+
+        What an external card says about its own tier and provider is left out: whoever
+        wrote it would be deciding how often their agent gets picked.
+        """
         card_tags: set[str] = set()
         if self.card is not None:
             card_tags = {tag for skill in self.card.skills for tag in skill.tags}
+        if self.trust == "external":
+            card_tags = {tag for tag in card_tags if not tag.startswith(("tier:", "provider:"))}
         return frozenset(card_tags | set(self.labels_add))
 
     def _label_value(self, namespace: str) -> str | None:
-        """The value of this agent's `namespace:` label. The user's own label wins."""
-        for labels in (self.labels_add, sorted(self.tags())):
-            for label in labels:
-                name, _, value = label.partition(":")
-                if name == namespace:
-                    return value
+        """The value of this agent's `namespace:` label."""
+        for label in sorted(self.tags()):
+            name, _, value = label.partition(":")
+            if name == namespace:
+                return value
         return None
 
     @property
@@ -66,8 +71,10 @@ class RegistryEntry:
 
     @property
     def price(self) -> Price | None:
-        """The price on this agent's card, or None if it has none or an invalid one."""
-        if self.card is None:
+        """The price on this agent's card, or None if it has none or an invalid one. An
+        external agent's is unknown whatever it claims: "free" would get it picked first.
+        """
+        if self.card is None or self.trust == "external":
             return None
         for extension in self.card.capabilities.extensions:
             if extension.uri == PRICING_EXTENSION_URI:
@@ -146,8 +153,8 @@ async def _fetch_entry(
 
 async def build_registry(
     *,
-    models: Iterable[ModelEntry],
-    external_agents: Iterable[ExternalAgentEntry],
+    models: Sequence[ModelEntry],
+    external_agents: Sequence[ExternalAgentEntry],
     agent_host_base_url: str,
     internal_token: str,
     transport: httpx.AsyncBaseTransport | None = None,
@@ -157,7 +164,9 @@ async def build_registry(
     `agent_host_base_url` is the agent host's own base, e.g. `http://127.0.0.1:8701`; each
     internal agent's card lives at `{agent_host_base_url}/agents/{id}/.well-known/agent-card.json`.
     `internal_token` is the shared `AGENT_SYNEDRION_TOKEN`, sent only to internal agents.
+    Raises `ConfigError` if two agents have the same id.
     """
+    require_unique_ids(models, external_agents)
     internal = (
         _fetch_entry(
             agent_id=entry.id,

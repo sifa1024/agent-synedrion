@@ -146,3 +146,8 @@ M3.5 adds `serve` and the first real mode.
   API are on different servers can't be added. Redirects are not followed.
 - **Requests to this machine never use a proxy.** `httpx` applies `HTTP_PROXY` to loopback
   addresses as well, which handed the shared token to the proxy.
+- **Two agents can't have the same id.** The registry kept the last one, so an external agent
+  whose card proposes the name of one of the user's models took its place. `agent add`
+  refuses an id that is taken, and `serve`, `doctor` and `agent list` stop with a message
+  that says where both are. This is a mistake in the config files, not one bad agent (§2), so
+  it stops everything: the leader can't know which of the two was meant.

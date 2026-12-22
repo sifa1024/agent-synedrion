@@ -42,6 +42,7 @@ from agent_synedrion.config import (
     load_model_entries,
     load_settings,
     read_dotenv,
+    require_unique_ids,
 )
 from agent_synedrion.http_client import proxy_mounts
 from agent_synedrion.leader.card_import import (
@@ -92,6 +93,7 @@ def agent_list() -> None:
 
     with _config_errors_explained():
         entries = load_model_entries(MODELS_PATH)
+        require_unique_ids(entries, [])
     if not entries:
         typer.echo(f"No models configured in {MODELS_PATH}.")
         return
@@ -120,7 +122,8 @@ def _slugify(name: str) -> str:
 def agent_add(card_url: str) -> None:
     """Fetch an external agent's card and register it in config/registry.yaml (ADR-0008 §3)."""
     with _config_errors_explained():
-        load_external_agents(REGISTRY_PATH)  # it must be readable to be added to
+        taken_ids = {entry.id for entry in load_model_entries(MODELS_PATH)}
+        taken_ids |= {entry.id for entry in load_external_agents(REGISTRY_PATH)}
     try:
         card = asyncio.run(fetch_card(card_url))
     except CardImportError as error:
@@ -135,7 +138,15 @@ def agent_add(card_url: str) -> None:
     Console().print(table)
 
     agent_id = typer.prompt("Registry id for this agent", default=_slugify(card.name))
+    if agent_id in taken_ids:
+        typer.echo(
+            f"You already have an agent called {agent_id!r}. Run this again with another id."
+        )
+        raise typer.Exit(code=1)
 
+    typer.echo(
+        "The card's own tier: and provider: tags don't count. Add them here if you want them."
+    )
     labels_input = typer.prompt("Labels to add, comma-separated (blank for none)", default="")
     labels_add: list[str] = []
     for raw_label in (label.strip() for label in labels_input.split(",")):
@@ -171,6 +182,7 @@ def doctor() -> None:
     load_dotenv(ENV_PATH)
     with _config_errors_explained():
         entries = load_model_entries(MODELS_PATH)
+        require_unique_ids(entries, [])
     if not entries:
         typer.echo(f"No models configured in {MODELS_PATH}.")
         return
@@ -248,6 +260,7 @@ def serve() -> None:
     with _config_errors_explained():
         models = load_model_entries(MODELS_PATH)
         external_agents = load_external_agents(REGISTRY_PATH)
+        require_unique_ids(models, external_agents)
     if not models and not external_agents:
         typer.echo(f"No models yet. Add one to {MODELS_PATH} (see config/models.yaml.example).")
         raise typer.Exit(code=1)

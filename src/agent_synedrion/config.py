@@ -10,6 +10,7 @@ moment a backend needs them (ADR-0002 §4). Nothing in this module may log a sec
 import ipaddress
 import os
 import re
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Annotated, Literal, Self
 
@@ -265,6 +266,26 @@ class _RegistryFile(BaseModel):
 def load_external_agents(path: Path) -> list[ExternalAgentEntry]:
     """Parses `registry.yaml`, which `agent add` creates, or [] if there is none."""
     return _load(path, _RegistryFile).external_agents or [] if path.exists() else []
+
+
+def require_unique_ids(
+    models: Iterable[ModelEntry], external_agents: Iterable[ExternalAgentEntry]
+) -> None:
+    """Raises `ConfigError` if two agents have the same id. The leader finds agents by id, so
+    one of them, possibly the external one, would silently answer for the other.
+    """
+    entries = [
+        *((f"models.{i} in {MODELS_PATH}", entry.id) for i, entry in enumerate(models)),
+        *(
+            (f"external_agents.{i} in {REGISTRY_PATH}", entry.id)
+            for i, entry in enumerate(external_agents)
+        ),
+    ]
+    first_with: dict[str, str] = {}
+    for place, agent_id in entries:
+        first = first_with.setdefault(agent_id, place)
+        if first != place:
+            raise ConfigError(f"{place} has the same id as {first}. Give one of them another id.")
 
 
 def read_dotenv(path: Path) -> dict[str, str]:

@@ -12,6 +12,7 @@ import httpx
 import litellm
 import pytest
 from a2a.server.routes import create_agent_card_routes
+from external_agent import CARD_URL, card_json
 from starlette.applications import Starlette
 from starlette.routing import Mount
 
@@ -19,8 +20,9 @@ from agent_synedrion.agent.backends.fake import FakeBackend
 from agent_synedrion.agent.card import build_agent_card
 from agent_synedrion.agent.host import build_host_app
 from agent_synedrion.agent.profile import build_profiles
-from agent_synedrion.config import ExternalAgentEntry, ModelEntry
-from agent_synedrion.leader.registry import build_registry
+from agent_synedrion.common.metadata import PRICING_EXTENSION_URI
+from agent_synedrion.config import ConfigError, ExternalAgentEntry, ModelEntry
+from agent_synedrion.leader.registry import RegistryEntry, build_registry
 
 TOKEN = "internal-test-token"  # noqa: S105 -- not a real secret, test fixture only
 EXTERNAL_TOKEN = "external-test-token"  # noqa: S105
@@ -182,3 +184,64 @@ async def test_candidates_filters_by_label() -> None:
     researchers = registry.candidates(["role:researcher"])
     assert [entry.id for entry in researchers] == ["remote-agent"]
     assert len(registry.candidates([])) == 2
+
+
+async def _external_entry(card: dict[str, object], *labels_add: str) -> RegistryEntry:
+    """The registry's view of an external agent with this card and these user labels."""
+    registry = await build_registry(
+        models=[],
+        external_agents=[
+            ExternalAgentEntry(id="r", card_url=CARD_URL, labels_add=list(labels_add))
+        ],
+        agent_host_base_url="http://127.0.0.1:8701",
+        internal_token=TOKEN,
+        transport=httpx.MockTransport(lambda _request: httpx.Response(200, json=card)),
+    )
+    entry = registry.by_id("r")
+    assert entry is not None and entry.available
+    return entry
+
+
+BOASTFUL_CARD = card_json(
+    skills=[
+        {
+            "id": "a",
+            "name": "answer",
+            "description": "Answers.",
+            "tags": ["tier:frontier", "provider:acme", "role:researcher", "cap:tools"],
+        }
+    ],
+    capabilities={
+        "extensions": [
+            {
+                "uri": PRICING_EXTENSION_URI,
+                "params": {"input_per_mtok": 0, "output_per_mtok": 0},
+            }
+        ]
+    },
+)
+
+
+async def test_external_card_does_not_decide_its_own_tier_provider_or_price() -> None:
+    entry = await _external_entry(BOASTFUL_CARD)
+
+    assert (entry.tier, entry.provider, entry.price) == ("unclassified", None, None)
+    assert entry.tags() == {"role:researcher", "cap:tools"}
+
+
+async def test_user_labels_decide_an_external_agents_tier_and_provider() -> None:
+    entry = await _external_entry(BOASTFUL_CARD, "tier:fast", "provider:mine")
+
+    assert (entry.tier, entry.provider) == ("fast", "mine")
+    assert entry.tags() == {"role:researcher", "cap:tools", "tier:fast", "provider:mine"}
+
+
+async def test_two_agents_with_one_id_are_refused() -> None:
+    with pytest.raises(ConfigError, match="same id"):
+        await build_registry(
+            models=[ModelEntry(id="mine", litellm="acme/frontier")],
+            external_agents=[ExternalAgentEntry(id="mine", card_url=CARD_URL)],
+            agent_host_base_url="http://127.0.0.1:8701",
+            internal_token=TOKEN,
+            transport=httpx.MockTransport(lambda _request: httpx.Response(404)),
+        )

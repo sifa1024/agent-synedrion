@@ -253,3 +253,16 @@ three tiers, and avoid the common price ratios 1/2, 1/3 and 1/4.
 Known limitation: one extremely expensive model pushes all the others down to `fast`. A
 model with its own `tier:` in `models.yaml` is left out of the comparison, so setting one on
 the expensive model restores the others.
+
+## Amendment (2026-12-22, after code review)
+
+**The user's labels win, and an external card doesn't grade itself.** §4 has the leader read
+every agent's tags the same way. But `tier:`, `provider:` and the price decide how often an
+agent is picked, and an external card is written by somebody else: claiming `tier:frontier`
+and a price of 0 was enough to be sent every question.
+
+- From an external card, `tier:` and `provider:` tags and the price are ignored. The user sets
+  the first two with `labels_add`; without a tier the agent is `unclassified`, and its price
+  counts as unknown. Its other tags, such as `role:` and `cap:`, still count.
+- A `tier:` or `provider:` in a model's own `labels_add` replaces the derived one. Before, the
+  agent got both, and which one counted depended on the alphabet.

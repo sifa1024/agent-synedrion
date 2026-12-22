@@ -6,6 +6,7 @@
 - a limit can't be zero, negative or infinite, which would switch it off.
 - a wrong file is explained by file, line and field, never by its content: a key pasted in
   the wrong place must not end up on screen.
+- two agents can't have the same id: one would silently answer for the other.
 """
 
 import subprocess
@@ -77,6 +78,7 @@ def test_limits_cannot_be_switched_off(settings: Settings, limit: str, value: An
 
 SECRET = "sk-secret-value"  # noqa: S105 -- not a real key
 _SETTINGS = (CONFIG / "agent_synedrion.yaml").read_text(encoding="utf-8")
+_REGISTRY_SAME = "  - id: same\n    card_url: https://agent.example/card.json\n"
 _REGISTRY = "external_agents:\n  - id: r\n    card_url: https://agent.example/card.json\n"
 
 
@@ -197,3 +199,41 @@ def test_unreadable_character_is_a_config_error(tmp_path: Path) -> None:
     with pytest.raises(ConfigError) as raised:
         load_model_entries(path)
     assert str(raised.value) == f"{path}: not valid YAML"
+
+
+_MODEL = "{id: same, litellm: sonnet, backend: claude_print}"
+
+
+@pytest.mark.parametrize("command", [["serve"], ["doctor"], ["agent", "list"]])
+def test_two_models_with_one_id_are_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, command: list[str]
+) -> None:
+    monkeypatch.setattr("agent_synedrion.cli.run_services", lambda *_, **__: None)
+    monkeypatch.setattr("agent_synedrion.cli._check_reachable", _reachable)
+    _project(tmp_path, monkeypatch, models=f"models:\n  - {_MODEL}\n  - {_MODEL}\n")
+
+    result = CliRunner().invoke(app, command)
+
+    assert result.exit_code == 1
+    assert "models.1 in config/models.yaml has the same id as models.0" in result.output
+
+
+async def _reachable(*_: object) -> tuple[str, str]:
+    return "yes", ""
+
+
+def test_external_agent_with_the_id_of_a_model_stops_serve(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr("agent_synedrion.cli.run_services", lambda *_, **__: None)
+    _project(
+        tmp_path,
+        monkeypatch,
+        models=f"models:\n  - {_MODEL}\n",
+        registry=_REGISTRY + _REGISTRY_SAME,
+    )
+
+    result = CliRunner().invoke(app, ["serve"])
+
+    assert result.exit_code == 1
+    assert "external_agents.1 in config/registry.yaml has the same id as models.0" in result.output

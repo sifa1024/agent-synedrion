@@ -310,3 +310,19 @@ def test_build_profiles_never_prints_provider_list_banner(
     build_profiles([ModelEntry(id="x", litellm="gemini-4-Neon")])
 
     assert "Provider List" not in capsys.readouterr().out
+
+
+def test_user_labels_replace_the_derived_tier_and_provider() -> None:
+    [profile] = build_profiles(
+        [
+            ModelEntry(
+                id="mine",
+                litellm="acme/x",
+                pricing=Price(input_per_mtok=10, output_per_mtok=30),
+                labels_add=["tier:fast", "provider:zeta", "role:critic"],
+            )
+        ]
+    )
+
+    labels = [label for label in profile.labels() if not label.startswith("cap:")]
+    assert labels == ["provider:zeta", "role:critic", "tier:fast"]
