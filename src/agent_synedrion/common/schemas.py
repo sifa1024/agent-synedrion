@@ -15,7 +15,7 @@ V1 shapes:
 Planner output is untrusted model output: parse it into these models or reject it.
 """
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class Usage(BaseModel):
@@ -27,10 +27,17 @@ class Usage(BaseModel):
 
 
 class Price(BaseModel):
-    """A model's list price in USD per 1M tokens (ADR-0004, 2026-12-22 amendment)."""
+    """A model's list price in USD per 1M tokens (ADR-0004)."""
+
+    model_config = ConfigDict(extra="forbid")
 
     input_per_mtok: float = Field(ge=0, allow_inf_nan=False)
     output_per_mtok: float = Field(ge=0, allow_inf_nan=False)
+
+    @property
+    def blended_per_mtok(self) -> float:
+        """One number to compare models by, weighted 3 input : 1 output (ADR-0004 §2)."""
+        return (3 * self.input_per_mtok + self.output_per_mtok) / 4
 
 
 class CallCost(BaseModel):

@@ -180,7 +180,7 @@ def doctor() -> None:
     for entry in entries:
         profile = profiles[entry.id]
         reachable, detail = asyncio.run(_check_reachable(entry, profile))
-        price_known = "yes" if profile.input_price_per_mtok is not None else "no"
+        price_known = "yes" if profile.price is not None else "no"
         table.add_row(
             entry.id,
             reachable,

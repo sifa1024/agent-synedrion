@@ -26,7 +26,8 @@ from agent_synedrion.common.metadata import (
     ROLE_PROMPT,
     USAGE,
 )
-from agent_synedrion.common.settings import ModelEntry, PricingOverride
+from agent_synedrion.common.schemas import Price
+from agent_synedrion.common.settings import ModelEntry
 
 TOKEN = "test-token"  # noqa: S105 -- not a real secret, just this test's fixed bearer token
 
@@ -48,7 +49,7 @@ def _entries() -> list[ModelEntry]:
         ModelEntry(
             id="local-model",
             litellm="ollama/made-up-local-model",
-            pricing=PricingOverride(input_per_mtok=0, output_per_mtok=0),
+            pricing=Price(input_per_mtok=0, output_per_mtok=0),
         ),
     ]
 

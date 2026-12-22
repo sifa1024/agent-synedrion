@@ -24,6 +24,7 @@ from pathlib import Path
 import httpx
 import pytest
 import yaml
+from processes import is_running
 
 from agent_synedrion.chat import ChatError, ask, fetch_leader_card
 
@@ -51,14 +52,6 @@ def _free_ports() -> tuple[int, int]:
         one.bind(("127.0.0.1", 0))
         two.bind(("127.0.0.1", 0))
         return one.getsockname()[1], two.getsockname()[1]
-
-
-def _is_running(pid: int) -> bool:
-    try:
-        # A killed process nobody has waited for yet is a zombie ("Z"): it is not running.
-        return (_PROC / str(pid) / "stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
-    except FileNotFoundError:
-        return False
 
 
 def _wait_for(condition: object, *, timeout_s: float) -> None:
@@ -156,7 +149,7 @@ async def test_serve_answers_isolates_keys_and_leaves_nothing_running(
             _wait_for, lambda: pid_path.exists() and pid_path.read_text(), timeout_s=20
         )
         claude_pid = int(pid_path.read_text())
-        assert _is_running(claude_pid)
+        assert is_running(claude_pid)
 
         serving.send_signal(signal.SIGTERM)
         assert await asyncio.to_thread(serving.wait, 30) == 0
@@ -165,4 +158,4 @@ async def test_serve_answers_isolates_keys_and_leaves_nothing_running(
         assert isinstance(outcome, ChatError) or outcome.failed
 
     for pid in [claude_pid, *children.values()]:
-        assert not _is_running(pid)
+        assert not is_running(pid)

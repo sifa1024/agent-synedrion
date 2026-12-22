@@ -25,8 +25,8 @@ from agent_synedrion.agent.card import build_agent_card
 from agent_synedrion.agent.host import build_host_app
 from agent_synedrion.agent.profile import build_profiles
 from agent_synedrion.common.metadata import COST_REPORT, COST_USD, TEAM
-from agent_synedrion.common.schemas import CostReport
-from agent_synedrion.common.settings import ModelEntry, PricingOverride, Settings
+from agent_synedrion.common.schemas import CostReport, Price
+from agent_synedrion.common.settings import ModelEntry, Settings
 from agent_synedrion.leader.client_pool import ClientPool
 from agent_synedrion.leader.modes.single import SingleMode
 from agent_synedrion.leader.registry import Registry, RegistryEntry
@@ -37,12 +37,8 @@ CONFIG = Path(__file__).resolve().parents[1] / "config"
 LEADER_URL = "http://127.0.0.1:8700"
 
 MODELS = [
-    ModelEntry(
-        id="strong", litellm="a/x", pricing=PricingOverride(input_per_mtok=9, output_per_mtok=9)
-    ),
-    ModelEntry(
-        id="cheap", litellm="b/x", pricing=PricingOverride(input_per_mtok=1, output_per_mtok=1)
-    ),
+    ModelEntry(id="strong", litellm="a/x", pricing=Price(input_per_mtok=9, output_per_mtok=9)),
+    ModelEntry(id="cheap", litellm="b/x", pricing=Price(input_per_mtok=1, output_per_mtok=1)),
 ]
 
 

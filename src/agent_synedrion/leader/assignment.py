@@ -13,7 +13,7 @@ Deferred to V2: effort presets (tier_preferred term), conflict / reuse / capacit
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from agent_synedrion.common.schemas import Assignment, Price
+from agent_synedrion.common.schemas import Assignment
 from agent_synedrion.common.settings import AssignmentSettings
 from agent_synedrion.leader.errors import AssignmentError
 from agent_synedrion.leader.registry import Registry, RegistryEntry
@@ -29,13 +29,9 @@ class Slot:
     prefers: tuple[str, ...] = ()
 
 
-def _blended(price: Price) -> float:
-    return (3 * price.input_per_mtok + price.output_per_mtok) / 4  # ADR-0004 §2
-
-
 def _relative_costs(entries: Sequence[RegistryEntry]) -> dict[str, float]:
     """Each agent's price from 0 (free) to 1 (the most expensive here, or unknown)."""
-    blended = {entry.id: _blended(entry.price) for entry in entries if entry.price is not None}
+    blended = {entry.id: entry.price.blended_per_mtok for entry in entries if entry.price}
     highest = max(blended.values(), default=0)
     costs: dict[str, float] = {}
     for entry in entries:

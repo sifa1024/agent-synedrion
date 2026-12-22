@@ -13,6 +13,7 @@ import yaml
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from agent_synedrion.common.labels import validate_label
+from agent_synedrion.common.schemas import Price
 
 # Every command runs from the project folder, so these are relative on purpose.
 ENV_PATH = Path(".env")
@@ -137,15 +138,6 @@ def load_role(roles_dir: Path, role_id: str) -> RoleConfig:
     return RoleConfig.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
 
 
-class PricingOverride(BaseModel):
-    """A user-supplied price, overriding whatever LiteLLM's metadata says (ADR-0002 §2)."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    input_per_mtok: float
-    output_per_mtok: float
-
-
 class ModelEntry(BaseModel):
     """One line of `config/models.yaml`: a model the user has added.
 
@@ -162,7 +154,7 @@ class ModelEntry(BaseModel):
     litellm: str
     backend: Literal["litellm", "claude_print"] = "litellm"
     key_env: str | None = None
-    pricing: PricingOverride | None = None
+    pricing: Price | None = None  # overrides whatever LiteLLM's metadata says (ADR-0002 §2)
     pricing_ref: str | None = None
     tier: str | None = None
     labels_add: list[str] = []

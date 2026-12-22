@@ -61,8 +61,7 @@ class ModelProfile:
 
     id: str
     provider: str
-    input_price_per_mtok: float | None
-    output_price_per_mtok: float | None
+    price: Price | None  # None: unknown
     max_input_tokens: int | None
     capability_labels: tuple[str, ...]
     tier_label: str
@@ -70,22 +69,6 @@ class ModelProfile:
     pricing_source: PricingSource | None
     price_reason: PriceLookupReason | None
     price_suggestions: tuple[str, ...]
-
-    @property
-    def price(self) -> Price | None:
-        """This model's list price, or None if it is unknown."""
-        if self.input_price_per_mtok is None or self.output_price_per_mtok is None:
-            return None
-        return Price(
-            input_per_mtok=self.input_price_per_mtok, output_per_mtok=self.output_price_per_mtok
-        )
-
-    @property
-    def blended_price_per_mtok(self) -> float | None:
-        """USD per 1M tokens, weighted 3 input : 1 output (ADR-0004 §2). None if unpriced."""
-        if self.input_price_per_mtok is None or self.output_price_per_mtok is None:
-            return None
-        return (3 * self.input_price_per_mtok + self.output_price_per_mtok) / 4
 
     def labels(self) -> list[str]:
         """Every label on this agent's card: derived cap/tier/provider, plus the user's own."""
@@ -123,35 +106,39 @@ def _lookup(model: str) -> tuple[ModelInfo | None, PriceLookupReason | None]:
     return info, None
 
 
-def _resolved_prices(
+def _listed_price(info: ModelInfo) -> Price:
+    """LiteLLM's price for a model that `_lookup` found one for."""
+    input_per_token = info.get("input_cost_per_token")
+    output_per_token = info.get("output_cost_per_token")
+    assert input_per_token is not None and output_per_token is not None  # noqa: S101
+    return Price(
+        input_per_mtok=input_per_token * 1_000_000, output_per_mtok=output_per_token * 1_000_000
+    )
+
+
+def _resolved_price(
     entry: ModelEntry, info: ModelInfo | None, reason: PriceLookupReason | None
-) -> tuple[float | None, float | None, PricingSource | None, PriceLookupReason | None]:
-    """(input, output) USD per 1M tokens and where they came from. `info`/`reason` are the
+) -> tuple[Price | None, PricingSource | None, PriceLookupReason | None]:
+    """The price, where it came from, and why there is none. `info`/`reason` are the
     caller's already-done `_lookup(entry.litellm)`, reused here so it isn't looked up twice.
     """
     if entry.pricing is not None:
-        return entry.pricing.input_per_mtok, entry.pricing.output_per_mtok, "manual", None
+        return entry.pricing, "manual", None
 
     if entry.pricing_ref is not None:
         ref_info, ref_reason = _lookup(entry.pricing_ref)
         if ref_reason is not None or ref_info is None:
-            return None, None, None, ref_reason
-        input_per_token = ref_info.get("input_cost_per_token")
-        output_per_token = ref_info.get("output_cost_per_token")
-        assert input_per_token is not None and output_per_token is not None  # noqa: S101
-        return input_per_token * 1_000_000, output_per_token * 1_000_000, "pricing_ref", None
+            return None, None, ref_reason
+        return _listed_price(ref_info), "pricing_ref", None
 
     # The user says it runs on their own machine, so it is free. Checked before LiteLLM's
     # lookup: a local copy of an open model can share its id with a hosted, paid one.
     if entry.tier == "local":
-        return 0.0, 0.0, "tier_local", None
+        return Price(input_per_mtok=0, output_per_mtok=0), "tier_local", None
 
     if reason is not None or info is None:
-        return None, None, None, reason
-    input_per_token = info.get("input_cost_per_token")
-    output_per_token = info.get("output_cost_per_token")
-    assert input_per_token is not None and output_per_token is not None  # noqa: S101
-    return input_per_token * 1_000_000, output_per_token * 1_000_000, "litellm", None
+        return None, None, reason
+    return _listed_price(info), "litellm", None
 
 
 def _capability_labels(info: ModelInfo | None) -> tuple[str, ...]:
@@ -214,7 +201,7 @@ def _assign_tiers(priced: list[tuple[str, float]]) -> dict[str, str]:
 def build_profiles(entries: list[ModelEntry]) -> list[ModelProfile]:
     """Builds every model's profile, including the relative tier ranking across all of them."""
     lookups = {entry.id: _lookup(entry.litellm) for entry in entries}
-    prices = {entry.id: _resolved_prices(entry, *lookups[entry.id]) for entry in entries}
+    prices = {entry.id: _resolved_price(entry, *lookups[entry.id]) for entry in entries}
 
     tiers: dict[str, str] = {}
     to_rank: list[tuple[str, float]] = []
@@ -222,19 +209,19 @@ def build_profiles(entries: list[ModelEntry]) -> list[ModelProfile]:
         if entry.tier:
             tiers[entry.id] = f"tier:{entry.tier}"
             continue
-        input_price, output_price, _source, _reason = prices[entry.id]
-        if input_price is None or output_price is None:
+        price, _source, _reason = prices[entry.id]
+        if price is None:
             tiers[entry.id] = TIER_UNCLASSIFIED
-        elif input_price == 0 and output_price == 0:
+        elif price.blended_per_mtok == 0:
             tiers[entry.id] = TIER_LOCAL
         else:
-            to_rank.append((entry.id, (3 * input_price + output_price) / 4))
+            to_rank.append((entry.id, price.blended_per_mtok))
     tiers.update(_assign_tiers(to_rank))
 
     profiles = []
     for entry in entries:
         info, _litellm_reason = lookups[entry.id]
-        input_price, output_price, pricing_source, price_reason = prices[entry.id]
+        price, pricing_source, price_reason = prices[entry.id]
         price_suggestions = (
             _price_suggestions(entry.pricing_ref or entry.litellm) if price_reason else ()
         )
@@ -242,8 +229,7 @@ def build_profiles(entries: list[ModelEntry]) -> list[ModelProfile]:
             ModelProfile(
                 id=entry.id,
                 provider=_provider(entry, info),
-                input_price_per_mtok=input_price,
-                output_price_per_mtok=output_price,
+                price=price,
                 max_input_tokens=info.get("max_input_tokens") if info is not None else None,
                 capability_labels=_capability_labels(info),
                 tier_label=tiers[entry.id],

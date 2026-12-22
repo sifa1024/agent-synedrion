@@ -25,7 +25,7 @@ from agent_synedrion.agent.backends.base import BackendMessage
 from agent_synedrion.agent.backends.litellm_sdk import build_backend
 from agent_synedrion.agent.profile import build_profiles
 from agent_synedrion.common.schemas import Price
-from agent_synedrion.common.settings import ModelEntry, PricingOverride
+from agent_synedrion.common.settings import ModelEntry
 
 _REF_INFO = {
     "input_cost_per_token": 5e-6,
@@ -51,7 +51,7 @@ def test_not_mapped_reason_and_suggestions(monkeypatch: pytest.MonkeyPatch) -> N
 
     assert profile.price_reason == "not_mapped"
     assert profile.pricing_source is None
-    assert profile.input_price_per_mtok is None
+    assert profile.price is None
 
 
 def test_missing_provider_prefix_reason_and_suggestions(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -100,13 +100,12 @@ def test_manual_pricing_wins_over_litellm_lookup(monkeypatch: pytest.MonkeyPatch
     entry = ModelEntry(
         id="x",
         litellm="acme/anything",
-        pricing=PricingOverride(input_per_mtok=1, output_per_mtok=2),
+        pricing=Price(input_per_mtok=1, output_per_mtok=2),
     )
     profile = build_profiles([entry])[0]
 
     assert profile.pricing_source == "manual"
-    assert profile.input_price_per_mtok == 1
-    assert profile.output_price_per_mtok == 2
+    assert profile.price == Price(input_per_mtok=1, output_per_mtok=2)
     assert profile.price_reason is None
 
 
@@ -119,8 +118,7 @@ def test_pricing_ref_used_when_no_manual_override(monkeypatch: pytest.MonkeyPatc
     profile = build_profiles([entry])[0]
 
     assert profile.pricing_source == "pricing_ref"
-    assert profile.input_price_per_mtok == 5.0
-    assert profile.output_price_per_mtok == 15.0
+    assert profile.price == Price(input_per_mtok=5.0, output_per_mtok=15.0)
     assert profile.price_reason is None
 
 
@@ -133,7 +131,7 @@ def test_litellm_lookup_used_when_no_override(monkeypatch: pytest.MonkeyPatch) -
     profile = build_profiles([entry])[0]
 
     assert profile.pricing_source == "litellm"
-    assert profile.input_price_per_mtok == 5.0
+    assert profile.price == Price(input_per_mtok=5.0, output_per_mtok=15.0)
 
 
 def test_declared_local_model_is_free(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -161,7 +159,7 @@ def test_declared_local_beats_a_hosted_price_but_not_an_explicit_one(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(litellm, "get_model_info", _fake_get_model_info({"acme/open": _REF_INFO}))
-    explicit = PricingOverride(input_per_mtok=1, output_per_mtok=2)
+    explicit = Price(input_per_mtok=1, output_per_mtok=2)
 
     [plain, priced] = build_profiles(
         [
@@ -216,8 +214,7 @@ def test_claude_print_entry_tiers_via_pricing_ref(monkeypatch: pytest.MonkeyPatc
     profile = build_profiles([entry])[0]
 
     assert profile.pricing_source == "pricing_ref"
-    assert profile.input_price_per_mtok == 5.0
-    assert profile.output_price_per_mtok == 15.0
+    assert profile.price == Price(input_per_mtok=5.0, output_per_mtok=15.0)
     assert profile.provider == "acme"  # from pricing_ref's lookup, not "sonnet"
     assert "cap:tools" not in profile.labels()
 
@@ -247,7 +244,7 @@ async def test_manual_pricing_feeds_backend_cost_not_just_tier(
     entry = ModelEntry(
         id="x",
         litellm="acme/anything",
-        pricing=PricingOverride(input_per_mtok=10, output_per_mtok=20),
+        pricing=Price(input_per_mtok=10, output_per_mtok=20),
     )
     profile = build_profiles([entry])[0]
     backend = build_backend(entry, profile)

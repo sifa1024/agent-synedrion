@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from processes import is_running
 
 from agent_synedrion.agent.backends.base import BackendMessage
 from agent_synedrion.agent.backends.claude_print import ClaudePrintBackend, ClaudePrintError
@@ -106,14 +107,6 @@ def _install_stand_in(
 def _read_call(call_path: Path) -> dict[str, Any]:
     call: dict[str, Any] = json.loads(call_path.read_text(encoding="utf-8"))
     return call
-
-
-def _is_running(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    return True
 
 
 def _question(text: str) -> list[BackendMessage]:
@@ -240,7 +233,7 @@ async def test_timeout_raises_and_leaves_no_process(
     with pytest.raises(ClaudePrintError, match="did not respond"):
         await backend.complete(role="worker", messages=_question("?"))
 
-    assert not _is_running(_read_call(call_path)["pid"])
+    assert not is_running(_read_call(call_path)["pid"])
 
 
 async def test_cancelling_a_call_leaves_no_process(
@@ -254,13 +247,13 @@ async def test_cancelling_a_call_leaves_no_process(
         while not call_path.exists():  # noqa: ASYNC110 -- the event is in another process
             await asyncio.sleep(0.02)
     pid = _read_call(call_path)["pid"]
-    assert _is_running(pid)
+    assert is_running(pid)
 
     call.cancel()
     with pytest.raises(asyncio.CancelledError):
         await call
 
-    assert not _is_running(pid)
+    assert not is_running(pid)
 
 
 async def test_max_concurrent_one_runs_subprocess_calls_one_at_a_time(
