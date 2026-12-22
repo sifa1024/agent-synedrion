@@ -149,3 +149,22 @@ subtasks, 120 seconds per call and 600 per question. That is what stops a runawa
 injected instruction, the reason §4 gives for having limits. Every answer still shows its cost.
 
 `chat --budget` can only set an amount. It can't switch off a cap that is in the settings.
+
+## Amendment (2026-12-22, M4, asking before it costs money)
+
+**A subscription is never replaced by something that costs money without asking.** There is no
+default budget cap, and an agent that fails is replaced (ADR-0001 amendment). Together, a used-up
+subscription could turn into a bill the user only sees afterwards.
+
+- If an agent that costs nothing fails, and the next best one may cost money, the user is asked
+  first. Yes counts for the rest of the conversation. After a no, nobody who may cost money is
+  picked for the rest of that question; a local model or another subscription still can be.
+- **What costs nothing:** a model with a price of 0, and one with the label
+  `billing:subscription`, which `claude_print` gets by itself. Fable doesn't, because some plans
+  pay for it with credits. An unknown price may cost money, and so may every external agent.
+- Going from one paid agent to another isn't asked about, and neither is the normal choice of
+  agents at the start: the user added those to be used.
+- The leader asks with A2A's `input-required` state, which ADR-0006 §3 plans for unclear
+  questions as well. The reply is a message for the same task, and the work done so far is kept.
+- Without somebody to ask (`chat "..."` in a script) the answer is no.
+- Waiting for the reply counts towards `limits.question_timeout_s`.

@@ -311,3 +311,10 @@ subscription paid. Reasons for failures are left out: they can repeat what the u
 
 **`diversity` counts the whole team.** The planner is picked before the plan exists and the
 workers after it, and the second pick used to start again without knowing the first.
+
+## Amendment (2026-12-22, M4, labels)
+
+- **New label namespace `billing`** (§3). `billing:subscription` means that calls are paid by a
+  subscription and don't cost extra. What it is for: ADR-0003's amendment of the same date.
+- **A single paid model is `frontier`**, not `standard` as in §2. It follows from comparing with
+  the highest price, but was not written down.

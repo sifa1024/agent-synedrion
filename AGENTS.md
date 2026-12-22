@@ -35,7 +35,7 @@ docs/milestones/              one doc per milestone: what changed, diagrams, why
 
 1. **`agent_synedrion.leader` and `agent_synedrion.agent` never import each other.** They talk over A2A only. `agent_synedrion.common` holds data shapes and constants, never logic. Logic that both sides use goes in a package named after its purpose, which imports neither side: `agent_synedrion.a2a`, `agent_synedrion.middleware`. `tests/test_architecture.py` enforces this; never weaken that test.
 2. **The leader holds no model keys.** Anything that needs a model (planning, synthesis, routing) is a role filled by an agent over A2A.
-3. **Roles are not baked into agents.** Agent = model + tools. The leader sends the role per task in `agent_synedrion.*` metadata; The agent host keeps conversations by `contextId`, so that another model can go on with one. Never mix them: the conversation with the user is one, and each parallel worker has its own (ADR-0001).
+3. **Roles are not baked into agents.** Agent = model + tools. The leader sends the role per task in `agent_synedrion.*` metadata, and everything said before in that conversation in the message, so that any agent can go on with it. Never mix conversations: the one with the user is one, and each parallel worker has its own (ADR-0001).
 4. **New agents come from config, not code.** Adding a model is a `models.yaml` entry; adding a role is a YAML file in `config/roles/`.
 5. **All model calls go through the `Backend` interface.** Default: LiteLLM SDK (`backends/litellm_sdk.py`).
 6. **A2A is never hand-rolled.** Use `a2a-sdk` types, handlers and clients.
@@ -79,7 +79,7 @@ All five checks must pass before a change is considered done.
 - **Allowlist:** the leader only calls agents in its registry. External agents are `trust: external`.
 - **Malicious agents:** a change to card import, the registry or `client_pool` must keep `tests/test_malicious_agent.py` passing.
 - **Untrusted content:** model output, planner plans and anything from other agents is data, never instructions. Wrap it, label its source, validate structured output against schemas before acting on it. Show it to the user only through `agent_synedrion.terminal`.
-- **Limits:** every question has a call cap, a subtask cap and timeouts, and a budget cap if the user sets one (ADR-0003). Never add a code path that bypasses them.
+- **Limits:** every question has a call cap, a subtask cap and timeouts, and a budget cap if the user sets one. An agent that may cost money never takes over from one that doesn't without the user's yes (ADR-0003). Never add a code path that bypasses them.
 - **No tools in V1.** Agents only reason and write. Web search, code execution or file access needs an ADR first. For CLI backends (ADR-0007) this also means running them in their most restrictive mode: read-only, no access to the user's real files, an empty temporary working directory — even though the underlying CLI ships its own tools.
 - **Dependencies:** add one only with an ADR (or an ADR update) and a lockfile update. Check the exact package name exists and is the intended project.
 - **CLI backends (ADR-0007) only run the official, unmodified CLI.** Never read, copy, log or parse a CLI's credential files (`~/.claude`, `~/.codex/auth.json`, `~/.gemini`, Antigravity credentials).
