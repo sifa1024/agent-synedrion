@@ -29,11 +29,13 @@ from rich.table import Table
 from agent_synedrion.chat import Answer, ChatError, ask, cost_lines, fetch_leader_card
 from agent_synedrion.common.labels import validate_label
 from agent_synedrion.common.metadata import MAIN_AGENT, MODE
+from agent_synedrion.common.schemas import Price
 from agent_synedrion.config import (
     ENV_PATH,
     MODELS_PATH,
     REGISTRY_PATH,
     SETTINGS_PATH,
+    UNKNOWN_MODEL,
     ConfigError,
     ExternalAgentEntry,
     ModelEntry,
@@ -173,6 +175,48 @@ def _fetch_card_for_user(card_url: str) -> tuple[AgentCard, str | None]:
     return asyncio.run(fetch_card(card_url, bearer_token=token)), token_env
 
 
+def _ask_price(model: str) -> Price | None:
+    """The price of a model that LiteLLM doesn't have one for. None if the user leaves it."""
+    typer.echo(f"What does {model} cost, in USD per million tokens?")
+    answer = typer.prompt("Input and output price, e.g. 2 10 (blank if you don't know)", default="")
+    if not answer.strip():
+        return None
+    try:
+        input_price, output_price = (float(part) for part in answer.split())
+        return Price(input_per_mtok=input_price, output_per_mtok=output_price)
+    except ValueError:  # Pydantic's own is one too
+        typer.echo("That is not two prices. Nothing was added.")
+        raise typer.Exit(code=1) from None
+
+
+def _ask_model() -> tuple[str, Price | None, list[str]]:
+    """The model an external agent runs, its price, and a label for its provider if known
+    (ADR-0008, M4 amendment). Asked, never read from the card: it could claim anything.
+    """
+    from agent_synedrion.agent.profile import build_profiles
+
+    typer.echo("Its model decides its tier and its cost. Look it up in the agent's own docs.")
+    model = typer.prompt(f"Which model does it run? ({UNKNOWN_MODEL!r} if you can't find out)")
+    kept = None
+    while model != UNKNOWN_MODEL:
+        [profile] = build_profiles([ModelEntry(id="external", litellm=model)])
+        if (price := profile.price) is not None:
+            typer.echo(
+                f"{model}: ${price.input_per_mtok:g} in, ${price.output_per_mtok:g} out "
+                "per million tokens"
+            )
+            return model, price, [f"provider:{profile.provider}"]
+        if model == kept:
+            return model, _ask_price(model), []
+        typer.echo(f"LiteLLM has no price for {model}.")
+        if profile.price_suggestions:
+            typer.echo(f"Did you mean: {', '.join(profile.price_suggestions)}?")
+        kept = model
+        model = typer.prompt("Type the right name, or press Enter to keep yours", default=model)
+    typer.echo("Then it only works on subtasks, and what it costs stays unknown.")
+    return UNKNOWN_MODEL, None, []
+
+
 @agent_app.command("add")
 def agent_add(card_url: str) -> None:
     """Fetch an external agent's card and register it in config/registry.yaml (ADR-0008 §3)."""
@@ -199,6 +243,8 @@ def agent_add(card_url: str) -> None:
         )
         raise typer.Exit(code=1)
 
+    model, price, model_labels = _ask_model()
+
     typer.echo(
         "The card's own tier: and provider: tags don't count. Add them here if you want them."
     )
@@ -213,12 +259,20 @@ def agent_add(card_url: str) -> None:
             typer.echo(f"{raw_label!r}: {error}")
             raise typer.Exit(code=1) from error
 
+    if not any(label.startswith("provider:") for label in labels_add):
+        labels_add += model_labels
+
     if token_env is None:
         prompt = "Env var name holding this agent's bearer token (blank if none)"
         token_env = typer.prompt(prompt, default="") or None
 
     entry = ExternalAgentEntry(
-        id=agent_id, card_url=card_url, token_env=token_env, labels_add=labels_add
+        id=agent_id,
+        card_url=card_url,
+        token_env=token_env,
+        model=model,
+        pricing=price,
+        labels_add=labels_add,
     )
     write_external_agent(REGISTRY_PATH, entry)
     typer.echo(f"Added {agent_id!r} to {REGISTRY_PATH}.")

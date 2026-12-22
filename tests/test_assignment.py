@@ -6,8 +6,12 @@
 - the same inputs always produce the same team (determinism)
 - with models from two providers, the team uses both (diversity)
 - price counts: relative to the dearest agent, 0 for local, highest for unknown
+- an external agent leads like any other once the user named its model. Without that it only
+  works on subtasks, unless the user pins it.
 - a price on a card that isn't a valid amount is unknown, not free
 """
+
+from dataclasses import replace
 
 import pytest
 from a2a.types import AgentCapabilities, AgentCard, AgentExtension, AgentSkill
@@ -133,3 +137,27 @@ def test_cost_term(settings: Settings, agent: RegistryEntry, expected: float) ->
 
     assert assignment.terms["cost"] == pytest.approx(expected)
     assert assignment.score == pytest.approx(sum(assignment.terms.values()))
+
+
+def _external(agent_id: str, *, model: str | None) -> RegistryEntry:
+    agent = _agent(agent_id, labels_add=("tier:frontier", "provider:x"))
+    return replace(agent, trust="external", named_model=model)
+
+
+def test_external_agent_leads_once_its_model_is_named(settings: Settings) -> None:
+    own = _agent("own", "tier:fast", price=1)
+    slots = [Slot(id="p", role="planner", leads=True), Slot(id="w", role="worker")]
+
+    assert _team(slots, [own, _external("theirs", model="m")], settings)["p"] == "theirs"
+    unknown = _external("theirs", model=None)
+    assert _team(slots, [own, unknown], settings) == {"p": "own", "w": "theirs"}
+
+    settings.assignment.pins = {"planner": "theirs"}
+    assert _team(slots, [own, unknown], settings)["p"] == "theirs"
+
+
+def test_nobody_can_lead_says_what_to_do(settings: Settings) -> None:
+    with pytest.raises(AssignmentError, match=r"config/registry\.yaml.*--main"):
+        _team(
+            [Slot(id="p", role="planner", leads=True)], [_external("theirs", model=None)], settings
+        )

@@ -25,6 +25,7 @@ from litellm.types.utils import ModelInfo
 
 from agent_synedrion.common.schemas import Price
 from agent_synedrion.config import ModelEntry
+from agent_synedrion.tiers import tier_by_price
 
 # Every path that can reach LiteLLM builds a profile first (a backend needs one to be
 # built at all), so this is the one guaranteed-first place for process-wide LiteLLM
@@ -34,15 +35,8 @@ logging.getLogger("LiteLLM").setLevel(logging.WARNING)
 
 _LONG_CONTEXT_TOKENS = 200_000
 
-TIER_FRONTIER = "tier:frontier"
-TIER_STANDARD = "tier:standard"
-TIER_FAST = "tier:fast"
 TIER_LOCAL = "tier:local"
 TIER_UNCLASSIFIED = "tier:unclassified"
-
-# The lowest price, as a share of the most expensive model's, that still gets each tier.
-_FRONTIER_MIN_SHARE = 0.6
-_STANDARD_MIN_SHARE = 0.3
 
 PriceLookupReason = Literal[
     "not_mapped", "missing_provider_prefix", "mapped_without_price", "lookup_error"
@@ -196,23 +190,6 @@ def _provider(entry: ModelEntry, info: ModelInfo | None) -> str:
     return head or "unknown"
 
 
-def _tiers_by_price(blended: dict[str, float]) -> dict[str, str]:
-    """ADR-0004 §2: a tier says how close a model's price is to the most expensive one's.
-    A free hosted model is `fast`, also when there is nothing to compare it with.
-    """
-    highest = max(blended.values(), default=0)
-    tiers: dict[str, str] = {}
-    for model_id, price in blended.items():
-        share = price / highest if highest else 0
-        if share >= _FRONTIER_MIN_SHARE:
-            tiers[model_id] = TIER_FRONTIER
-        elif share >= _STANDARD_MIN_SHARE:
-            tiers[model_id] = TIER_STANDARD
-        else:
-            tiers[model_id] = TIER_FAST
-    return tiers
-
-
 def build_profiles(entries: list[ModelEntry]) -> list[ModelProfile]:
     """Builds every model's profile, including its tier relative to all of them."""
     lookups = {entry.id: _lookup(entry.litellm) for entry in entries}
@@ -231,7 +208,9 @@ def build_profiles(entries: list[ModelEntry]) -> list[ModelProfile]:
             tiers[entry.id] = TIER_UNCLASSIFIED
         else:
             blended[entry.id] = price.blended_per_mtok
-    tiers.update(_tiers_by_price(blended))
+    highest = max(blended.values(), default=0)
+    for model_id, blended_price in blended.items():
+        tiers[model_id] = f"tier:{tier_by_price(blended_price, highest=highest)}"
 
     profiles = []
     for entry in entries:

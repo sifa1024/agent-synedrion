@@ -55,7 +55,7 @@ def test_common_imports_no_package_with_logic() -> None:
     assert not offenders, f"common holds shared contracts only, found: {offenders}"
 
 
-@pytest.mark.parametrize("name", ["a2a", "middleware", "config.py"])
+@pytest.mark.parametrize("name", ["a2a", "middleware", "config.py", "tiers.py"])
 def test_code_used_by_both_sides_imports_neither(name: str) -> None:
     offenders = {
         m

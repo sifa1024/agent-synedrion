@@ -7,6 +7,8 @@
 - when the card itself needs a token, the user is asked where it is, and the card is fetched
   again with it. The token only goes to the server the user typed.
 - an id that one of your agents already has is rejected.
+- the user has to say which model it runs. Its price is looked up, a typo gets suggestions,
+  and a model without a listed price can be priced by hand. `unknown` has to be typed.
 - an invalid entered label is rejected with a clear message, not written.
 """
 
@@ -14,6 +16,7 @@ from functools import partial
 from pathlib import Path
 
 import httpx
+import litellm
 import pytest
 import yaml
 from a2a.types import (
@@ -85,7 +88,9 @@ def test_fetched_card_name_and_skills_are_shown(
 ) -> None:
     monkeypatch.chdir(tmp_path)
 
-    result = runner.invoke(app, ["agent", "add", CARD_URL], input="remote-researcher\n\n\n")
+    result = runner.invoke(
+        app, ["agent", "add", CARD_URL], input="remote-researcher\nunknown\n\n\n"
+    )
 
     assert result.exit_code == 0
     assert "remote-researcher" in result.output
@@ -101,7 +106,7 @@ def test_entered_labels_are_validated_and_written(
     result = runner.invoke(
         app,
         ["agent", "add", CARD_URL],
-        input="remote-researcher\nrole:researcher, tier:standard\nMY_TOKEN\n",
+        input="remote-researcher\nunknown\nrole:researcher, tier:standard\nMY_TOKEN\n",
     )
 
     assert result.exit_code == 0
@@ -113,13 +118,75 @@ def test_entered_labels_are_validated_and_written(
     assert entry["labels_add"] == ["role:researcher", "tier:standard"]
 
 
+@pytest.fixture
+def _price_map(monkeypatch: pytest.MonkeyPatch) -> None:
+    listed = {"acme/strong": {"input_cost_per_token": 2e-6, "output_cost_per_token": 10e-6}}
+
+    def get_model_info(model: str, **_: object) -> dict[str, object]:
+        if model not in listed:
+            raise litellm.exceptions.ModelNotMappedError(f"not mapped: {model}")
+        return {**listed[model], "litellm_provider": "acme"}
+
+    monkeypatch.setattr(litellm, "model_cost", listed)
+    monkeypatch.setattr(litellm, "get_model_info", get_model_info)
+
+
+LISTED = {"input_per_mtok": 2, "output_per_mtok": 10}
+
+
+@pytest.mark.usefixtures("_price_map")
+@pytest.mark.parametrize(
+    ("answers", "saved"),
+    [
+        (["acme/strong", ""], ("acme/strong", LISTED, ["provider:acme"])),
+        (["acme/strong", "provider:x"], ("acme/strong", LISTED, ["provider:x"])),
+        (["", "acme/strnog", "acme/strong", ""], ("acme/strong", LISTED, ["provider:acme"])),
+        (["acme/new", "", "2 10", ""], ("acme/new", LISTED, None)),
+        (["acme/new", "", "", ""], ("acme/new", None, None)),
+        (["acme/new", "unknown", ""], ("unknown", None, None)),
+    ],
+    ids=["listed", "own-provider-label", "empty-then-typo", "own-price", "no-price", "gives-up"],
+)
+def test_model_is_asked_and_priced(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, answers: list[str], saved: tuple[object, ...]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+
+    result = runner.invoke(
+        app, ["agent", "add", CARD_URL], input="\n".join(["remote", *answers, "", ""])
+    )
+
+    assert result.exit_code == 0, result.output
+    not_listed = {"acme/strnog", "acme/new"} & set(answers)
+    assert ("Did you mean: acme/strong" in result.output) == bool(not_listed)
+    registry = yaml.safe_load((tmp_path / "config" / "registry.yaml").read_text())
+    [entry] = registry["external_agents"]
+    assert (entry["model"], entry.get("pricing"), entry.get("labels_add")) == saved
+
+
+@pytest.mark.usefixtures("_price_map")
+@pytest.mark.parametrize("price", ["cheap", "2", "-1 2", "nan 1"])
+def test_price_that_is_not_two_amounts_is_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, price: str
+) -> None:
+    monkeypatch.chdir(tmp_path)
+
+    result = runner.invoke(
+        app, ["agent", "add", CARD_URL], input=f"remote\nacme/new\n\n{price}\n\n\n"
+    )
+
+    assert result.exit_code == 1
+    assert "not two prices" in result.output
+    assert not (tmp_path / "config" / "registry.yaml").exists()
+
+
 def test_invalid_label_is_rejected_and_nothing_is_written(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.chdir(tmp_path)
 
     result = runner.invoke(
-        app, ["agent", "add", CARD_URL], input="remote-researcher\nnot-a-label\n"
+        app, ["agent", "add", CARD_URL], input="remote-researcher\nunknown\nnot-a-label\n"
     )
 
     assert result.exit_code == 1
@@ -211,7 +278,7 @@ def _add_from(
 def test_card_behind_a_token(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     server = _CardBehindToken(card_json())
 
-    result = _add_from(server, monkeypatch, tmp_path, "REMOTE_TOKEN\nr\n\n")
+    result = _add_from(server, monkeypatch, tmp_path, "REMOTE_TOKEN\nr\nunknown\n\n")
 
     assert result.exit_code == 0, result.output
     registry = yaml.safe_load((tmp_path / "config" / "registry.yaml").read_text())

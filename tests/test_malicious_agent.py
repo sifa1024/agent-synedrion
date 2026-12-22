@@ -210,7 +210,7 @@ def _chat(monkeypatch: pytest.MonkeyPatch, settings: Settings) -> str:
 def test_refused_by_agent_add(network: _Network, response: httpx.Response, reason: str) -> None:
     network.card = response
 
-    result = _agent_add("theirs\n\n\n")
+    result = _agent_add("theirs\nunknown\n\n\n")
 
     assert result.exit_code == 1
     assert reason in result.output
@@ -227,7 +227,7 @@ def test_cannot_take_the_id_of_an_own_model(network: _Network) -> None:
 
 
 def _add(agent_id: str = "theirs", labels: Sequence[str] = ()) -> None:
-    result = _agent_add(f"{agent_id}\n{','.join(labels)}\nITS_TOKEN\n")
+    result = _agent_add(f"{agent_id}\nunknown\n{','.join(labels)}\nITS_TOKEN\n")
     assert result.exit_code == 0
     assert "[/nope]List<String>" in result.output  # shown, so the user can judge it
     [entry] = yaml.safe_load(Path("config/registry.yaml").read_text())["external_agents"]

@@ -113,7 +113,7 @@ def test_card_text_in_agent_add(monkeypatch: pytest.MonkeyPatch, tmp_path: Path)
     monkeypatch.setattr(cli, "fetch_card", fake_fetch_card)
     monkeypatch.chdir(tmp_path)
 
-    result = CliRunner().invoke(cli.app, ["agent", "add", CARD_URL], input="r\n\n\n")
+    result = CliRunner().invoke(cli.app, ["agent", "add", CARD_URL], input="r\nunknown\n\n\n")
 
     assert result.exit_code == 0
     assert result.output.count("[/nope]List<String>") == 4

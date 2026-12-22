@@ -14,7 +14,7 @@ and they may not report cost (shown as unknown).
 import asyncio
 import os
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 import httpx
@@ -23,22 +23,32 @@ from pydantic import ValidationError
 
 from agent_synedrion.common.metadata import PRICING_EXTENSION_URI
 from agent_synedrion.common.schemas import Price
-from agent_synedrion.config import ExternalAgentEntry, ModelEntry, require_unique_ids
+from agent_synedrion.config import (
+    UNKNOWN_MODEL,
+    ExternalAgentEntry,
+    ModelEntry,
+    require_unique_ids,
+)
 from agent_synedrion.leader.card_import import CardImportError, fetch_card
+from agent_synedrion.tiers import tier_by_price
 
 
 @dataclass(frozen=True)
 class RegistryEntry:
-    """What the leader knows about one agent it may call."""
+    """What the leader knows about one agent it may call. `named_model` and `named_price` are
+    what the user said about an external agent; None is unknown.
+    """
 
     id: str
     base_url: str
     trust: Literal["internal", "external"]
-    token_env: str | None
-    labels_add: tuple[str, ...]
-    available: bool
-    unavailable_reason: str | None
-    card: AgentCard | None
+    token_env: str | None = None
+    labels_add: tuple[str, ...] = ()
+    available: bool = False
+    unavailable_reason: str | None = None
+    card: AgentCard | None = None
+    named_model: str | None = None
+    named_price: Price | None = None
 
     def tags(self) -> frozenset[str]:
         """Every label on this agent: its card's skill tags, plus any `labels_add`.
@@ -72,9 +82,12 @@ class RegistryEntry:
     @property
     def price(self) -> Price | None:
         """The price on this agent's card, or None if it has none or an invalid one. An
-        external agent's is unknown whatever it claims: "free" would get it picked first.
+        external agent's is the one the user named, whatever its card claims: "free" would
+        get it picked first.
         """
-        if self.card is None or self.trust == "external":
+        if self.trust == "external":
+            return self.named_price
+        if self.card is None:
             return None
         for extension in self.card.capabilities.extensions:
             if extension.uri == PRICING_EXTENSION_URI:
@@ -83,6 +96,13 @@ class RegistryEntry:
                 except ValidationError:
                     return None
         return None
+
+    @property
+    def can_lead(self) -> bool:
+        """Whether it may plan, merge or answer alone: not if nobody knows what it is
+        (ADR-0001, M4 amendment).
+        """
+        return self.trust == "internal" or self.named_model is not None
 
 
 class Registry:
@@ -106,23 +126,17 @@ class Registry:
         return [entry for entry in self.available() if needed <= entry.tags()]
 
 
-async def _fetch_entry(
+async def _with_card(
+    entry: RegistryEntry,
     *,
-    agent_id: str,
-    base_url: str,
     card_url: str,
-    trust: Literal["internal", "external"],
-    token_env: str | None,
-    labels_add: tuple[str, ...],
     bearer_token: str | None,
     transport: httpx.AsyncBaseTransport | None,
 ) -> RegistryEntry:
-    """Fetches one agent's card. A failure never raises -- it comes back `available=False`.
+    """`entry` with its card, or with the reason why it is not available. Never raises.
 
-    `base_url` (stored on the entry) is the agent's bare A2A endpoint; `card_url` (used
-    only for this fetch) is where its card actually lives -- for an internal agent that's
-    `{base_url}.well-known/agent-card.json`, for an external one it's whatever
-    `registry.yaml` was given directly, which may not follow that convention at all.
+    `card_url` is where the card lives, `entry.base_url` the agent's bare A2A endpoint. For an
+    external agent both are whatever `registry.yaml` was given.
 
     `bearer_token` goes to this agent only: an internal agent's shared token, or an external
     agent's own `token_env` value, read at call time (ADR-0008 §6).
@@ -130,26 +144,19 @@ async def _fetch_entry(
     try:
         card = await fetch_card(card_url, bearer_token=bearer_token, transport=transport)
     except CardImportError as error:
-        return RegistryEntry(
-            id=agent_id,
-            base_url=base_url,
-            trust=trust,
-            token_env=token_env,
-            labels_add=labels_add,
-            available=False,
-            unavailable_reason=str(error),
-            card=None,
-        )
-    return RegistryEntry(
-        id=agent_id,
-        base_url=base_url,
-        trust=trust,
-        token_env=token_env,
-        labels_add=labels_add,
-        available=True,
-        unavailable_reason=None,
-        card=card,
-    )
+        return replace(entry, unavailable_reason=str(error))
+    return replace(entry, available=True, card=card)
+
+
+def _external_labels(entry: ExternalAgentEntry, *, highest: float) -> tuple[str, ...]:
+    """What the user added, plus the tier its price gives it next to `highest`, the price of
+    the user's own most expensive model. The user's own models keep their tiers.
+    """
+    labels = tuple(entry.labels_add)
+    if entry.pricing is None or any(label.startswith("tier:") for label in labels):
+        return labels
+    price = entry.pricing.blended_per_mtok
+    return (*labels, f"tier:{tier_by_price(price, highest=max(highest, price))}")
 
 
 async def build_registry(
@@ -168,31 +175,36 @@ async def build_registry(
     Raises `ConfigError` if two agents have the same id.
     """
     require_unique_ids(models, external_agents)
-    internal = (
-        _fetch_entry(
-            agent_id=entry.id,
-            base_url=(base_url := f"{agent_host_base_url}/agents/{entry.id}/"),
-            card_url=f"{base_url}.well-known/agent-card.json",
-            trust="internal",
-            token_env=None,
-            labels_add=(),
-            bearer_token=internal_token,
-            transport=transport,
+    internal = await asyncio.gather(
+        *(
+            _with_card(
+                RegistryEntry(id=model.id, base_url=base_url, trust="internal"),
+                card_url=f"{base_url}.well-known/agent-card.json",
+                bearer_token=internal_token,
+                transport=transport,
+            )
+            for model in models
+            for base_url in [f"{agent_host_base_url}/agents/{model.id}/"]
         )
-        for entry in models
     )
-    external = (
-        _fetch_entry(
-            agent_id=entry.id,
-            base_url=entry.card_url,
-            card_url=entry.card_url,
-            trust="external",
-            token_env=entry.token_env,
-            labels_add=tuple(entry.labels_add),
-            bearer_token=os.environ.get(entry.token_env) if entry.token_env else None,
-            transport=transport,
+    highest = max((entry.price.blended_per_mtok for entry in internal if entry.price), default=0)
+    external = await asyncio.gather(
+        *(
+            _with_card(
+                RegistryEntry(
+                    id=agent.id,
+                    base_url=agent.card_url,
+                    trust="external",
+                    token_env=agent.token_env,
+                    labels_add=_external_labels(agent, highest=highest),
+                    named_model=None if agent.model == UNKNOWN_MODEL else agent.model,
+                    named_price=agent.pricing,
+                ),
+                card_url=agent.card_url,
+                bearer_token=os.environ.get(agent.token_env) if agent.token_env else None,
+                transport=transport,
+            )
+            for agent in external_agents
         )
-        for entry in external_agents
     )
-    entries = await asyncio.gather(*internal, *external)
-    return Registry(list(entries))
+    return Registry([*internal, *external])

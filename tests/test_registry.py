@@ -6,6 +6,8 @@
   own `token_env` value if set -- never the internal token.
 - a card that fails to fetch marks that agent unavailable, without affecting the rest.
 - `candidates()` filters by label correctly.
+- an external agent's tier compares the price of the model the user named with their own most
+  expensive model, and never changes the tier of theirs.
 """
 
 import httpx
@@ -21,6 +23,7 @@ from agent_synedrion.agent.card import build_agent_card
 from agent_synedrion.agent.host import build_host_app
 from agent_synedrion.agent.profile import build_profiles
 from agent_synedrion.common.metadata import PRICING_EXTENSION_URI
+from agent_synedrion.common.schemas import Price
 from agent_synedrion.config import ConfigError, ExternalAgentEntry, ModelEntry
 from agent_synedrion.leader.registry import RegistryEntry, build_registry
 
@@ -245,3 +248,40 @@ async def test_two_agents_with_one_id_are_refused() -> None:
             internal_token=TOKEN,
             transport=httpx.MockTransport(lambda _request: httpx.Response(404)),
         )
+
+
+@pytest.mark.parametrize(
+    ("price", "labels", "tier"),
+    [
+        (150, [], "frontier"),  # dearer than the user's own model
+        (15, [], "frontier"),
+        (6, [], "standard"),
+        (1, [], "fast"),
+        (0, [], "fast"),
+        (1, ["tier:frontier"], "frontier"),
+        (None, [], "unclassified"),
+    ],
+)
+async def test_tier_of_an_external_agent(price: float | None, labels: list[str], tier: str) -> None:
+    """The user's own model costs 15 per million tokens, blended."""
+    app = _combined_app(
+        internal_card=_internal_card("frontier-model"), external_card=_external_card("remote-agent")
+    )
+    external = ExternalAgentEntry(
+        id="remote-agent",
+        card_url="http://127.0.0.1/external/.well-known/agent-card.json",
+        model="acme/x",
+        pricing=None if price is None else Price(input_per_mtok=price, output_per_mtok=price),
+        labels_add=labels,
+    )
+
+    registry = await build_registry(
+        models=MODELS,
+        external_agents=[external],
+        agent_host_base_url="http://127.0.0.1/host",
+        internal_token=TOKEN,
+        transport=httpx.ASGITransport(app=app),
+    )
+
+    tiers = {entry.id: entry.tier for entry in registry.available()}
+    assert tiers == {"frontier-model": "frontier", "remote-agent": tier}

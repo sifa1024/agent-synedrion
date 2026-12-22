@@ -80,6 +80,13 @@ def _candidates(slot: Slot, registry: Registry, pinned: str | None) -> list[Regi
                 f"you chose {pinned!r} as {slot.role} (`--main` or assignment.pins), but it is "
                 "not available or lacks a required label"
             )
+    elif slot.leads and candidates:
+        candidates = [entry for entry in candidates if entry.can_lead]
+        if not candidates:
+            raise AssignmentError(
+                f"nobody can be {slot.role}: no agent's model is known. Say which one yours "
+                "runs (`model:` in config/registry.yaml), or choose it anyway with `--main`"
+            )
     if not candidates:
         raise AssignmentError(
             f"the {slot.role} slot needs an agent labelled {', '.join(slot.requires)}, and no "

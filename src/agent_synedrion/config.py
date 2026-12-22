@@ -249,10 +249,14 @@ def load_model_entries(path: Path) -> list[ModelEntry]:
     return _load(path, _ModelsFile).models or [] if path.exists() else []
 
 
+UNKNOWN_MODEL = "unknown"  # what the user types if they can't find out (ADR-0008, M4)
+
+
 class ExternalAgentEntry(BaseModel):
     """One line of `config/registry.yaml`: an external A2A agent added by `agent add`
     (ADR-0008). `token_env` names the env var holding that agent's own bearer token,
-    never the value.
+    never the value. `model` and `pricing` are what the user said: its card could claim
+    anything.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -261,6 +265,8 @@ class ExternalAgentEntry(BaseModel):
     card_url: str
     token_env: str | None = None
     trust: Literal["external"] = "external"
+    model: str = UNKNOWN_MODEL
+    pricing: Price | None = None  # None: unknown
     labels_add: list[Label] = []
 
 

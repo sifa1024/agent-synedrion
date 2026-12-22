@@ -4,6 +4,8 @@
 - a cost that isn't a usable amount (negative, not finite, not a number) is unknown.
 - all text of all artifacts is the answer, in order.
 - an external agent can't say which model it is: nobody could check that.
+- an external agent that reports tokens but no cost gets one from the price the user named,
+  marked as not billed. Without tokens, or without that price, it stays unknown.
 - broken usage data means the usage is unknown; the answer and its cost are kept.
 - the HTTP client has no timeout of its own: its default would cut off any answer that
   takes more than 5 seconds.
@@ -28,13 +30,15 @@ from agent_synedrion.agent.card import build_agent_card
 from agent_synedrion.agent.host import build_host_app
 from agent_synedrion.agent.profile import build_profiles
 from agent_synedrion.common.metadata import COST_USD, MODEL, USAGE
-from agent_synedrion.common.schemas import Usage
+from agent_synedrion.common.schemas import Price, Usage
 from agent_synedrion.config import ModelEntry
 from agent_synedrion.leader.client_pool import ClientPool, ClientReply
 from agent_synedrion.leader.registry import Registry, RegistryEntry
 
 TOKEN = "internal-test-token"  # noqa: S105 -- not a real secret, test fixture only
 AGENT_ID = "frontier-model"
+PRICE = Price(input_per_mtok=2, output_per_mtok=10)
+USED = {"prompt_tokens": 1000, "completion_tokens": 500}
 
 
 @pytest.fixture(autouse=True)
@@ -56,7 +60,11 @@ def _card() -> object:
 
 
 def _registry(
-    card: object, *, available: bool = True, trust: Literal["internal", "external"] = "internal"
+    card: object,
+    *,
+    available: bool = True,
+    trust: Literal["internal", "external"] = "internal",
+    price: Price | None = None,
 ) -> Registry:
     return Registry(
         [
@@ -64,8 +72,7 @@ def _registry(
                 id=AGENT_ID,
                 base_url=f"http://127.0.0.1/agents/{AGENT_ID}/",
                 trust=trust,
-                token_env=None,
-                labels_add=(),
+                named_price=price,
                 available=available,
                 unavailable_reason=None if available else "simulated unavailable",
                 card=card if available else None,
@@ -80,8 +87,9 @@ def _pool(
     transport: httpx.ASGITransport,
     max_concurrent: int = 2,
     trust: Literal["internal", "external"] = "internal",
+    price: Price | None = None,
 ) -> ClientPool:
-    registry = _registry(card, trust=trust)
+    registry = _registry(card, trust=trust, price=price)
     return ClientPool(
         registry, internal_token=TOKEN, max_concurrent_per_agent=max_concurrent, transport=transport
     )
@@ -191,11 +199,13 @@ async def test_concurrent_sends_are_capped_per_agent() -> None:
 
 
 async def _reply_from(
-    agent: AnswersWith, trust: Literal["internal", "external"] = "internal"
+    agent: AnswersWith,
+    trust: Literal["internal", "external"] = "internal",
+    price: Price | None = None,
 ) -> ClientReply:
     card = _card()
     app = Starlette(routes=[Mount(f"/agents/{AGENT_ID}", app=build_a2a_app(card, agent))])
-    pool = _pool(card, transport=httpx.ASGITransport(app=app), trust=trust)
+    pool = _pool(card, transport=httpx.ASGITransport(app=app), trust=trust, price=price)
     return await pool.send(AGENT_ID, role="worker", role_prompt="p", text="?", timeout=5.0)
 
 
@@ -257,3 +267,22 @@ async def test_only_our_own_agents_say_which_model_answered(
     reply = await _reply_from(AnswersWith((["the answer"], {MODEL: reported})), trust)
 
     assert (reply.output_text, reply.model) == ("the answer", model)
+
+
+@pytest.mark.parametrize(
+    ("price", "metadata", "expected"),
+    [
+        (PRICE, {USAGE: USED}, (0.007, False)),
+        (PRICE, {USAGE: USED, COST_USD: 0.5}, (0.5, True)),
+        (PRICE, {}, (None, False)),
+        (None, {USAGE: USED}, (None, True)),
+    ],
+    ids=["from-tokens", "reported", "no-tokens", "no-price"],
+)
+async def test_cost_of_an_external_agent(
+    price: Price | None, metadata: dict[str, Any], expected: tuple[float | None, bool]
+) -> None:
+    reply = await _reply_from(AnswersWith((["ok"], metadata)), trust="external", price=price)
+
+    assert reply.succeeded, reply.error
+    assert (reply.cost_usd, reply.billed) == expected

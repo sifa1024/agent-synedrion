@@ -7,4 +7,6 @@ external_agents: []
 #   card_url: https://example.internal/.well-known/agent-card.json
 #   token_env: MY_REMOTE_AGENT_TOKEN    # optional
 #   trust: external
+#   model: claude-sonnet-5-5             # what it runs, or `unknown`: then it only works on subtasks
+#   pricing: { input_per_mtok: 2, output_per_mtok: 10 }   # `agent add` looks this up
 #   labels_add: [role:researcher]
