@@ -111,22 +111,20 @@ What this does not do:
   can cost money where the first one didn't. `chat --budget` and `limits.budget_cap_usd` limit
   the second; not adding a model is the way to prevent the first.
 
-## Amendment (2026-12-22, M4, the leader keeps the conversations)
+## Amendment (2026-12-22, M4, joining a conversation)
 
-**The leader keeps every conversation, not the agent host** (replaces the first point of the
-amendment above, and its "we can't hand those to another agent"). An external agent that took
-over could not see what was said before: it runs somewhere else, and the agent host only shares
-with its own agents. In the other direction, its answers were missing for whoever came next.
+**An agent that joins a conversation is told once what it missed** (replaces "We can't hand
+those to another agent" above). Agents keep their conversations themselves; that doesn't change,
+and the leader sends only what is new. But an external agent that took over had not heard what
+was said before, and its answers were missing for whoever came next.
 
-- With each message, the leader sends everything said in that conversation before, marked as
-  data (ADR-0006 §1). That is the same for every agent, whoever runs it, and there is one copy.
-- Between `chat` and the leader, an A2A `contextId` names the conversation. Between the leader
-  and an agent every call gets a new one: the message is complete, so an agent that also
-  remembers by `contextId` must not see everything twice.
-- Results that could not be merged are kept too, so a follow-up question can be about them.
+- The leader notes each turn of a conversation, and which of them each place that keeps
+  conversations has: the agent host is one place, every external agent is its own.
+- If the next agent's place misses some turns, they are sent along with the message, marked as
+  data (ADR-0006 §1). From then on that place has them too. Among the user's own agents nothing
+  is ever missing, so nothing is sent twice.
+- Results that could not be merged are handed on in the same way: no agent has them.
 
-An external agent that plans, merges or answers alone therefore reads the whole conversation,
-and so does whoever runs it. One that works on one of several subtasks doesn't.
-
-The rest of the amendment above stands: who takes over, which conversations there are, that
-the answer says so, and that everything is in memory only.
+An external agent that plans, merges or answers alone therefore gets to read the conversation,
+and so does whoever runs it. It has to remember it by `contextId`, which A2A allows but doesn't
+require: one that doesn't knows only the last message.

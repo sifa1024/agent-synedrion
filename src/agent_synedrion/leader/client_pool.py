@@ -16,7 +16,6 @@ import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
-from uuid import uuid4
 
 import httpx
 from a2a.types import Artifact, TaskState
@@ -152,6 +151,7 @@ class ClientPool:
         self,
         agent_id: str,
         *,
+        context_id: str,
         role: str,
         role_prompt: str,
         text: str,
@@ -159,9 +159,9 @@ class ClientPool:
         question_deadline: float = math.inf,
         on_turn: Callable[[], Awaitable[None]] = _nothing,
     ) -> ClientReply:
-        """`question_deadline` is a Unix time: when the whole question is stopped, which can be
-        before `timeout` is over. `on_turn` runs right before the call is sent; if it raises,
-        nothing is sent and the error is the caller's.
+        """`context_id` is the conversation to go on with. `question_deadline` is a Unix time: when
+        the whole question is stopped, which can be before `timeout` is over. `on_turn` runs right
+        before the call is sent; if it raises, nothing is sent and the error is the caller's.
         """
         entry = self._registry.by_id(agent_id)
         if entry is None or not entry.available or entry.card is None:
@@ -175,6 +175,7 @@ class ClientPool:
                     return await self._send_once(
                         entry,
                         text=text,
+                        context_id=context_id,
                         metadata={ROLE: role, ROLE_PROMPT: role_prompt, DEADLINE: deadline},
                     )
             except TimeoutError:
@@ -183,13 +184,18 @@ class ClientPool:
                 return _unavailable(f"{agent_id}: {error}")
 
     async def _send_once(
-        self, entry: RegistryEntry, *, text: str, metadata: Mapping[str, str | float]
+        self,
+        entry: RegistryEntry,
+        *,
+        text: str,
+        context_id: str,
+        metadata: Mapping[str, str | float],
     ) -> ClientReply:
         assert entry.card is not None  # noqa: S101 -- checked by the caller just above
         task = await run_task(
             entry.card,
             text,
-            context_id=str(uuid4()),  # the message is complete: nothing to remember (ADR-0001)
+            context_id=context_id,
             metadata=metadata,
             httpx_client=self._httpx_client(entry),
             cancel_timeout_s=_CANCEL_TIMEOUT_S,

@@ -110,6 +110,13 @@ class RegistryEntry:
         return not free and PAID_BY_SUBSCRIPTION not in self.tags()
 
     @property
+    def memory(self) -> str:
+        """Where this agent keeps its conversations. The user's own agents share one place, the
+        agent host, so any of them can go on where another one stopped (ADR-0001).
+        """
+        return self.id if self.trust == "external" else "agent host"
+
+    @property
     def can_lead(self) -> bool:
         """Whether it may plan, merge or answer alone: not if nobody knows what it is
         (ADR-0001, M4 amendment).

@@ -11,8 +11,9 @@
   per conversation if they agree. Without that, only agents that cost nothing take over
 - a subtask nobody can do leaves a gap the synthesizer and the user are told about; if that
   happens to all of them, the question fails
-- a follow-up question comes with the earlier ones and their answers, whoever gave those and
-  whoever gets it, external agents included; parallel workers see only their own part
+- agents remember: a follow-up question is sent alone, and is seen with what came before it. An
+  agent that joins, an external one too, is told once what it missed; parallel workers see only
+  their own part
 - subtasks stop before the budget cap, so that merging can still happen; if results can't be
   merged, the user gets each one in full
 - the user sees each step when it starts and when it ends
@@ -98,6 +99,7 @@ class _Agents:
         self.cost_usd = cost_usd
         self.billed = billed
         self.calls: list[tuple[str, str, str]] = []  # agent, role, text
+        self.sent: list[str] = []  # the message of each call, without what was said before
         self.running = self.most_at_once = 0
 
     def backend(self, agent_id: str) -> Backend:
@@ -105,7 +107,8 @@ class _Agents:
 
         class _Scripted(Backend):
             async def complete(self, *, role: str, messages: list[BackendMessage]) -> BackendReply:
-                text = messages[-1].content
+                text = "\n".join(message.content for message in messages[1:])  # all it sees
+                agents.sent.append(messages[-1].content)
                 agents.calls.append((agent_id, role, text))
                 agents.running += 1
                 agents.most_at_once = max(agents.most_at_once, agents.running)
@@ -236,8 +239,7 @@ async def test_everyone_sees_the_question_and_others_text_is_marked(settings: Se
 
     assert all("why?" in text for _agent, _role, text in agents.calls)
     assert sorted("Do 1." in text for text in agents.texts("worker")) == [False, True]
-    [merging] = agents.texts("synthesizer")
-    merging = merging.split("What comes next in it:")[1]
+    merging = agents.sent[-1]
     marker = merging.split("<<<")[1].split(" ")[0]
     assert len(marker) >= 8
     assert marker not in fake_end
@@ -327,7 +329,7 @@ async def test_another_model_takes_over_the_conversation(
 
     assert _answer(task) == "merged"
     assert agents.by_role("synthesizer") == ["strong", "cheap"]
-    assert json.dumps(plan)[1:-1] in agents.texts("synthesizer")[-1]  # what `strong` planned
+    assert plan in agents.texts("synthesizer")[-1]  # what `strong` planned
     assert _notes(task) == "cheap took over as synthesizer. strong: limit reached"
 
 
@@ -362,7 +364,8 @@ async def test_follow_up_question_knows_the_answer_before_it(
 
     assert _answer(task) == "more about it"
     for text in (agents.texts("planner")[-1], agents.texts("worker")[-1]):
-        assert text.index("first?") < text.index('"the answer"') < text.index("and then?")
+        assert text.index("first?") < text.index("the answer") < text.index("and then?")
+    assert "first?" not in agents.sent[-1]  # the agents remember it, the leader didn't say it again
 
 
 async def test_parallel_workers_only_see_their_own_part(settings: Settings) -> None:
@@ -370,8 +373,8 @@ async def test_parallel_workers_only_see_their_own_part(settings: Settings) -> N
 
     await _ask(settings, agents)
 
-    assert not any("conversation so far" in text for text in agents.texts("worker"))
-    assert "conversation so far" in agents.texts("synthesizer")[0]
+    assert not any("subtasks" in text for text in agents.texts("worker"))  # the plan
+    assert "subtasks" in agents.texts("synthesizer")[0]
 
 
 async def test_follow_up_question_knows_results_that_were_not_merged(settings: Settings) -> None:
@@ -388,7 +391,8 @@ async def test_follow_up_question_knows_results_that_were_not_merged(settings: S
 
 async def test_conversation_goes_on_with_an_external_agent_and_back(settings: Settings) -> None:
     theirs = AnswersWith((["their answer"], {}))
-    agents = _Agents(answerer=["our answer", RuntimeError("limit reached"), "ours again"])
+    outage = RuntimeError("limit reached")
+    agents = _Agents(answerer=["our answer", outage, outage, "ours again"])
     user = _User("yes")
 
     task = await _ask(
@@ -397,15 +401,18 @@ async def test_conversation_goes_on_with_an_external_agent_and_back(settings: Se
         models=[SUBSCRIPTION],
         external=theirs,
         on_ask=user,
-        questions=["one?", "two?", "three?"],
+        questions=["one?", "two?", "three?", "four?"],
         **{MODE: "single", MAIN_AGENT: "strong"},
     )
 
     assert _answer(task) == "ours again"
-    [asked] = theirs.questions
-    assert asked.index("one?") < asked.index("our answer") < asked.index("two?")
-    last = agents.texts("answerer")[-1]
-    assert last.index("our answer") < last.index("their answer") < last.index("three?")
+    joining, staying = theirs.questions
+    assert joining.index("one?") < joining.index("our answer") < joining.index("two?")
+    assert staying == "three?"  # it keeps the rest itself
+    [*_, last] = agents.sent
+    assert last.index("two?") < last.index("their answer") < last.index("four?")
+    assert "one?" not in last
+    assert "our answer" in agents.texts("answerer")[-1]
     assert len(user.asked) == 1
 
 

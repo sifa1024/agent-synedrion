@@ -4,12 +4,11 @@ Receives a user question, runs the injected `Mode`, and returns the final answer
 artifact, with its cost report and team in `agent_synedrion.*` metadata. Every step on the
 way is a status update. Whoever builds this executor picks the mode (`leader/__main__.py`).
 
-It keeps the conversations, by A2A `contextId`: what `chat` sends again with every question of
-one session (ADR-0001, M4 amendments).
+The questions of one `chat` session have the same A2A `contextId`, so they are one conversation
+(ADR-0001, M4 amendments).
 """
 
 import asyncio
-from collections import defaultdict
 from collections.abc import Mapping
 from typing import Any
 
@@ -114,7 +113,7 @@ class LeaderAgentExecutor(AgentExecutor):
         self._settings = settings
         self._usage_log = usage_log
         self._questions: dict[str, _Question] = {}  # by task id
-        self._conversations: defaultdict[str, Conversation] = defaultdict(Conversation)
+        self._conversations: dict[str, Conversation] = {}  # with the user, by context id
 
     def _updater(self, context: RequestContext, event_queue: EventQueue) -> TaskUpdater:
         task_id, context_id = context.task_id, context.context_id
@@ -150,7 +149,9 @@ class LeaderAgentExecutor(AgentExecutor):
         if BUDGET in asked_for:
             settings = with_budget(settings, asked_for[BUDGET])
         question = self._questions[updater.task_id] = _Question(updater)
-        conversation = self._conversations[updater.context_id]
+        conversation = self._conversations.setdefault(
+            updater.context_id, Conversation(updater.context_id)
+        )
         question.run = QuestionRun(
             registry=self._registry,
             client_pool=self._client_pool,
@@ -175,8 +176,7 @@ class LeaderAgentExecutor(AgentExecutor):
         finally:
             if self._usage_log is not None:
                 self._usage_log.write(task_id, run)
-        if not conversation.turns or conversation.turns[-1]["answered"] != answer:
-            conversation.add(text, answer)  # results that no agent merged
+        conversation.end_question(text, answer)
         return answer
 
     async def _follow(self, question: _Question, updater: TaskUpdater) -> None:

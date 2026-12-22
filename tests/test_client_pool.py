@@ -103,7 +103,12 @@ async def test_successful_send_maps_usage_and_cost() -> None:
     pool = _pool(card, transport=transport)
 
     reply = await pool.send(
-        AGENT_ID, role="worker", role_prompt="Complete the subtask.", text="?", timeout=5.0
+        AGENT_ID,
+        context_id="c",
+        role="worker",
+        role_prompt="Complete the subtask.",
+        text="?",
+        timeout=5.0,
     )
 
     assert reply.succeeded
@@ -118,7 +123,9 @@ async def test_unusable_reported_cost_is_unknown(reported: Any) -> None:
     app = build_host_app({AGENT_ID: (card, FakeBackend(cost_usd=reported))}, token=TOKEN)
     pool = _pool(card, transport=httpx.ASGITransport(app=app))
 
-    reply = await pool.send(AGENT_ID, role="worker", role_prompt="p", text="?", timeout=5.0)
+    reply = await pool.send(
+        AGENT_ID, context_id="c", role="worker", role_prompt="p", text="?", timeout=5.0
+    )
 
     assert reply.cost_usd is None
 
@@ -134,7 +141,7 @@ async def test_http_client_does_not_cut_off_slow_answers() -> None:
             return await super().handle_async_request(request)
 
     pool = _pool(card, transport=_RecordingTransport(app=app))
-    await pool.send(AGENT_ID, role="worker", role_prompt="p", text="?", timeout=5.0)
+    await pool.send(AGENT_ID, context_id="c", role="worker", role_prompt="p", text="?", timeout=5.0)
 
     assert {timeout["read"] for timeout in seen} == {None}
 
@@ -145,7 +152,9 @@ async def test_send_to_unregistered_agent_fails_without_raising() -> None:
     transport = httpx.ASGITransport(app=app)
     pool = _pool(card, transport=transport)
 
-    reply = await pool.send("no-such-agent", role="worker", role_prompt="p", text="?", timeout=5.0)
+    reply = await pool.send(
+        "no-such-agent", context_id="c", role="worker", role_prompt="p", text="?", timeout=5.0
+    )
 
     assert not reply.succeeded
     assert reply.error is not None
@@ -158,7 +167,9 @@ async def test_send_to_unavailable_agent_fails_without_raising() -> None:
     registry = _registry(card, available=False)
     pool = ClientPool(registry, internal_token=TOKEN, transport=transport)
 
-    reply = await pool.send(AGENT_ID, role="worker", role_prompt="p", text="?", timeout=5.0)
+    reply = await pool.send(
+        AGENT_ID, context_id="c", role="worker", role_prompt="p", text="?", timeout=5.0
+    )
 
     assert not reply.succeeded
     assert reply.error is not None
@@ -189,7 +200,9 @@ async def test_concurrent_sends_are_capped_per_agent() -> None:
 
     await asyncio.gather(
         *(
-            pool.send(AGENT_ID, role="worker", role_prompt="p", text="?", timeout=5.0)
+            pool.send(
+                AGENT_ID, context_id="c", role="worker", role_prompt="p", text="?", timeout=5.0
+            )
             for _ in range(5)
         )
     )
@@ -205,7 +218,9 @@ async def _reply_from(
     card = _card()
     app = Starlette(routes=[Mount(f"/agents/{AGENT_ID}", app=build_a2a_app(card, agent))])
     pool = _pool(card, transport=httpx.ASGITransport(app=app), trust=trust, price=price)
-    return await pool.send(AGENT_ID, role="worker", role_prompt="p", text="?", timeout=5.0)
+    return await pool.send(
+        AGENT_ID, context_id="c", role="worker", role_prompt="p", text="?", timeout=5.0
+    )
 
 
 @pytest.mark.parametrize(

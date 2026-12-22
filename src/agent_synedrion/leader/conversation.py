@@ -1,7 +1,9 @@
-"""What was said in a conversation, so that any agent can go on with it (ADR-0001, M4 amendments).
+"""What an agent has missed when it joins a conversation (ADR-0001, M4 amendments).
 
-Agents remember nothing themselves. Whoever is next gets everything said before with the
-message: another model, another provider's, or somebody else's agent.
+Agents keep their conversations themselves, by A2A `contextId`: the user's own agents share them
+in the agent host, an external agent has its own. So the leader only sends what is new. It notes
+what was said for one case: whoever is next keeps its conversations somewhere else, and was not
+there for all of this one.
 """
 
 import json
@@ -12,18 +14,33 @@ from agent_synedrion.leader.handoff import marked, new_marker
 
 @dataclass
 class Conversation:
-    """`may_cost`: the user agreed that agents that cost money may take over in it."""
+    """`id` is its A2A `contextId`. `may_cost`: the user agreed that agents that cost money may
+    take over in it. A `memory` is where an agent keeps its conversations
+    (`RegistryEntry.memory`).
+    """
 
-    turns: list[dict[str, str]] = field(default_factory=list)
+    id: str
     may_cost: bool = False
+    _turns: list[dict[str, str]] = field(default_factory=list)
+    _heard: dict[str, int] = field(default_factory=dict)  # by memory: how many turns it has
 
-    def add(self, asked: str, answered: str) -> None:
-        self.turns.append({"asked": asked, "answered": answered})
-
-    def next_message(self, text: str) -> str:
-        """`text`, after everything said before. As JSON, so that no turn can fake another one."""
-        if not self.turns:
+    def message_for(self, memory: str, text: str) -> str:
+        """`text`, after the turns that are not in `memory` yet. Those as JSON, so that no turn
+        can fake another one.
+        """
+        missed = self._turns[self._heard.get(memory, 0) :]
+        if not missed:
             return text
-        turns = json.dumps(self.turns, ensure_ascii=False)
-        so_far = marked("the conversation so far, as JSON", turns, marker=new_marker())
-        return f"{so_far}\n\nWhat comes next in it:\n\n{text}"
+        turns = json.dumps(missed, ensure_ascii=False)
+        block = marked("what was said while you were not here, as JSON", turns, marker=new_marker())
+        return f"{block}\n\nWhat comes next:\n\n{text}"
+
+    def add(self, asked: str, answered: str, *, memory: str) -> None:
+        """A turn by an agent, which now has everything so far in its `memory`."""
+        self._turns.append({"asked": asked, "answered": answered})
+        self._heard[memory] = len(self._turns)
+
+    def end_question(self, question: str, answer: str) -> None:
+        """Notes an answer that no agent gave: results that could not be merged."""
+        if not self._turns or self._turns[-1]["answered"] != answer:
+            self._turns.append({"asked": question, "answered": answer})

@@ -11,6 +11,7 @@ import asyncio
 import time
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, replace
+from uuid import uuid4
 
 from agent_synedrion.common.schemas import Assignment, CallCost, CostReport
 from agent_synedrion.config import RoleConfig, Settings
@@ -78,7 +79,7 @@ class QuestionRun:
         assignments = self._pick(slots, failed)
         self.team.extend(assignments)
         for slot, not_again, assignment in zip(slots, failed, assignments, strict=True):
-            conversation = self._conversation if slot.with_user else Conversation()
+            conversation = self._conversation if slot.with_user else Conversation(str(uuid4()))
             self._seats[slot.id] = _Seat(slot, conversation, not_again, assignment)
         return assignments
 
@@ -166,7 +167,9 @@ class QuestionRun:
         self, seat: _Seat, role: RoleConfig, *, text: str, step: str, keep_reserve: bool
     ) -> ClientReply:
         """One call to the agent in `seat`, within the limits and in the cost report."""
-        agent_id = seat.assignment.agent_id
+        agent_id, conversation = seat.assignment.agent_id, seat.conversation
+        entry = self._registry.by_id(agent_id)
+        memory = entry.memory if entry is not None else agent_id
         started_at: float | None = None
         counts_towards_cap = True
 
@@ -180,16 +183,17 @@ class QuestionRun:
         try:
             reply = await self._client_pool.send(
                 agent_id,
+                context_id=conversation.id,
                 role=role.id,
                 role_prompt=role.prompt,
-                text=seat.conversation.next_message(text),
+                text=conversation.message_for(memory, text),
                 timeout=self._settings.limits.subtask_timeout_s,
                 question_deadline=self._deadline,
                 on_turn=start,
             )
             counts_towards_cap = reply.counts_towards_cap
             if reply.succeeded:
-                seat.conversation.add(text, reply.output_text)
+                conversation.add(text, reply.output_text, memory=memory)
             cost = cost.model_copy(
                 update={
                     "usage": reply.usage,
