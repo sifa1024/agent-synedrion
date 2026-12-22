@@ -399,7 +399,7 @@ def chat(
     budget: float | None = typer.Option(
         None,
         help="The most each question may cost, in USD. Without it: limits.budget_cap_usd in the "
-        "settings. Calls paid by a subscription don't count.",
+        "settings, which is no limit unless you set one. A subscription's calls don't count.",
     ),
 ) -> None:
     """Ask the leader questions. Needs `agent-synedrion serve` in another terminal.
@@ -413,7 +413,8 @@ def chat(
         }
         if budget is not None:
             with _config_errors_explained():
-                asked_for[BUDGET] = with_budget(settings, budget).limits.budget_cap_usd
+                with_budget(settings, budget)  # refuses a number that is no limit
+            asked_for[BUDGET] = budget
         answered = _chat(question, settings=settings, token=token, asked_for=asked_for)
     except ChatError as error:
         typer.echo(f"Error: {error}")

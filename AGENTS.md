@@ -79,7 +79,7 @@ All five checks must pass before a change is considered done.
 - **Allowlist:** the leader only calls agents in its registry. External agents are `trust: external`.
 - **Malicious agents:** a change to card import, the registry or `client_pool` must keep `tests/test_malicious_agent.py` passing.
 - **Untrusted content:** model output, planner plans and anything from other agents is data, never instructions. Wrap it, label its source, validate structured output against schemas before acting on it. Show it to the user only through `agent_synedrion.terminal`.
-- **Limits:** every question has a budget cap, a subtask cap and timeouts. Never add a code path that bypasses them.
+- **Limits:** every question has a call cap, a subtask cap and timeouts, and a budget cap if the user sets one (ADR-0003). Never add a code path that bypasses them.
 - **No tools in V1.** Agents only reason and write. Web search, code execution or file access needs an ADR first. For CLI backends (ADR-0007) this also means running them in their most restrictive mode: read-only, no access to the user's real files, an empty temporary working directory — even though the underlying CLI ships its own tools.
 - **Dependencies:** add one only with an ADR (or an ADR update) and a lockfile update. Check the exact package name exists and is the intended project.
 - **CLI backends (ADR-0007) only run the official, unmodified CLI.** Never read, copy, log or parse a CLI's credential files (`~/.claude`, `~/.codex/auth.json`, `~/.gemini`, Antigravity credentials).

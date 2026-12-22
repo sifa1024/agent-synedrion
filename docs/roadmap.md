@@ -16,7 +16,7 @@ Each branch builds on the one listed before it here, which is the order they wer
 | **M2.5** ✅ | `feat/claude-print-backend` | CLI backend `claude_print` (ADR-0007) | Subscription-based backends, provider terms |
 | **M3.5** ✅ | `feat/single-mode-and-chat` | First usable version: single mode (ADR-0005), assignment, price on the card, budget cap and call limit, `agent-synedrion serve`, `agent-synedrion chat` | Running the pieces together, limits, cost reporting |
 | **M4** ✅ | `feat/delegate-mode` | Delegate mode: a planner that judges how hard a question is and splits it, parallel workers, synthesizer (ADR-0004, 0005, 0006 amendments), `auto` as the default mode, choosing the main agent (`chat --main`), external agents in any role once their model is named, streaming progress, cancellation, per-task usage log | Task lifecycle, streaming, cancellation |
-| **M4.5** | `feat/interactive-cli` | `chat` as a full interactive CLI: follow-up questions that remember the conversation, input history, multi-line input, slash commands (`/cost`, `/agents`, `/mode`), and `/model`: choose the main agent, or add models by picking from the list your key or Claude Code login offers | Conversations across tasks (`contextId`), terminal UI |
+| **M4.5** | `feat/interactive-cli` | `chat` as a full interactive CLI: follow-up questions that remember the conversation, input history, multi-line input, slash commands (`/cost`, `/usage`: how much of your subscription is used, `/agents`, `/mode`), and `/model`: choose the main agent, or add models by picking from the list your key or Claude Code login offers | Conversations across tasks (`contextId`), terminal UI |
 | **M5** | `feat/init-and-first-run` | `agent-synedrion init`: guided first setup, using M4.5's model list; end-to-end with one real key | Onboarding |
 | **M6** | `feat/more-cli-backends` | CLI backends `codex_exec` and `acp` (ADR-0007). Antigravity works on subtasks only; as the main agent only behind an experimental flag, off by default | Other CLIs behind the same interface |
 
@@ -35,7 +35,7 @@ stay in V2.
 2. A question is split into at most N subtasks, assigned, run, and merged into one answer.
 3. Every answer shows its cost with a per-agent breakdown; unknown prices show as "unknown".
 4. An external agent added by card URL works on subtasks, and can plan and merge if you name its model.
-5. Exceeding the budget cap stops the run and marks the answer budget-limited.
+5. Exceeding the budget cap, if you set one, stops the run and marks the answer budget-limited.
 6. In `agent-synedrion chat`, a follow-up question can refer to an earlier answer.
 7. All of the above is covered by tests that use the fake backend.
 

@@ -64,7 +64,10 @@ sequenceDiagram
   answer, which is less than asking the best model directly (ADR-0005 amendment).
 - **Nothing is shortened.** If results can't be merged, you get all of them in full, with the
   reason. Paid work is never thrown away (ADR-0006 amendment).
-- **30% of the budget is kept for merging.** Otherwise workers could use it up, and leave you
+- **You decide whether there is a budget.** By default there is none: a cap that suits every
+  question doesn't exist, and a low one throws away paid work. The number of calls, subtasks
+  and seconds is always limited (ADR-0003 amendment).
+- **If you set one, 30% of it is kept for merging.** Otherwise workers could use it up, and leave you
   with parts and no answer (ADR-0003 amendment).
 - **The budget limits your bill, so a subscription doesn't use it up.** Its calls are limited by
   their number and by the timeouts instead. An external agent always counts, whatever it says
@@ -105,7 +108,7 @@ Then try:
 ```bash
 uv run agent-synedrion chat --main my-haiku "..."    # this agent plans and merges
 uv run agent-synedrion chat --mode single "..."      # one agent, no plan
-uv run agent-synedrion chat --budget 3 "..."         # may cost up to $3 instead of $1
+uv run agent-synedrion chat --budget 3 "..."         # stops at $3; without it: no limit on money
 ```
 
 To always use the same main agent, set `assignment.pins` in `config/agent_synedrion.yaml`.

@@ -217,3 +217,19 @@ cap is there to limit a bill, and this is not one.
   the timeouts. The remaining quota is still unknown to us.
 - The equivalent cost is still shown, and still labelled as not billed.
 - A Fable call counts, because it may be paid with usage credits (see above).
+
+## Amendment (2026-12-22, how much of a subscription is used)
+
+**The used share of a Claude subscription can be read** (corrects §3 and the table: "remaining
+quota is unknown", "not knowable"). `claude -p "/usage" --output-format json` prints it. Checked
+with `claude` 2.1.355 and the flags `claude_print` uses: it took 2 seconds, no tokens and no cost.
+
+- It gives the percentage used of the 5-hour session and of the week, and when each resets. Not
+  how many tokens are left.
+- It is text for people, inside the JSON, and the documentation doesn't say that `/usage` works
+  with `-p`. So it can change: show it as it is, and never fail a question because of it.
+- The official CLI does it with its own login. We still read no credential file.
+- According to the documentation these limits are shared by all Claude models, so another Claude
+  model on the same login is no way out when one is reached.
+
+`/usage` in our own CLI comes with M4.5. Codex and Antigravity have not been checked (M6).

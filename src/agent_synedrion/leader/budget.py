@@ -1,10 +1,10 @@
 """Cost ledger and per-question limits (ADR-0003, 2026-12-22 amendment).
 
 - Sums `agent_synedrion.cost_usd` per answer; unknown stays unknown (ADR-0002 §5).
-- Before each call, refuses it if the money spent has reached `limits.budget_cap_usd`, or if
-  `limits.max_calls_per_question` calls were already made. The second limit is what still
-  holds for calls that can't count towards the first: those with an unknown cost, and those
-  the user's own subscription pays for.
+- Before each call, refuses it if the money spent has reached `limits.budget_cap_usd` (when the
+  user set one), or if `limits.max_calls_per_question` calls were already made. The second
+  limit always holds: also without a budget, and for calls that can't count towards it, which
+  are those with an unknown cost and those the user's own subscription pays for.
 """
 
 from agent_synedrion.common.schemas import CallCost, CostReport
@@ -32,12 +32,12 @@ class Ledger:
         cap, max_calls = self._limits.budget_cap_usd, self._limits.max_calls_per_question
         if keep_reserve:
             max_calls -= 1
-            if self._spent_usd >= cap * self._limits.worker_budget_share:
+            if cap is not None and self._spent_usd >= cap * self._limits.worker_budget_share:
                 raise LimitReached(
                     f"stopped to keep money for merging: ${self._spent_usd:.4f} spent of "
                     f"${cap:g} (limits.worker_budget_share; `chat --budget` allows more)"
                 )
-        if self._spent_usd >= cap:
+        if cap is not None and self._spent_usd >= cap:
             raise LimitReached(
                 f"stopped at the budget cap: ${self._spent_usd:.4f} spent of ${cap:g} "
                 "(limits.budget_cap_usd; `chat --budget` allows more)"

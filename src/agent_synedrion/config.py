@@ -21,6 +21,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    TypeAdapter,
     ValidationError,
     model_validator,
 )
@@ -83,12 +84,15 @@ class AuthSettings(BaseModel):
     token_env: str
 
 
+_Budget = Annotated[float, Field(gt=0, allow_inf_nan=False)]
+
+
 class Limits(BaseModel):
     """Hard stops for one question (AGENTS.md §7, ADR-0003)."""
 
     model_config = ConfigDict(extra="forbid")
 
-    budget_cap_usd: float = Field(gt=0, allow_inf_nan=False)
+    budget_cap_usd: _Budget | None = None  # None: the user sets no limit on money
     worker_budget_share: float = Field(gt=0, le=1)  # the rest is kept for merging
     max_calls_per_question: int = Field(ge=1)
     max_subtasks: int = Field(ge=1)
@@ -171,14 +175,15 @@ def load_settings(path: Path) -> Settings:
 
 
 def with_budget(settings: Settings, budget_usd: object) -> Settings:
-    """`settings` with another budget cap, for one question. It has to pass the same check as
-    the one in the file, so that it can't switch the cap off. Raises `ConfigError`.
+    """`settings` with a budget cap for one question. It can't switch off the one in the
+    settings: only an amount will do. Raises `ConfigError`.
     """
-    changed = {**settings.limits.model_dump(), "budget_cap_usd": budget_usd}
     try:
-        return settings.model_copy(update={"limits": Limits.model_validate(changed)})
+        cap = TypeAdapter(_Budget).validate_python(budget_usd)
     except ValidationError as error:
         raise ConfigError(f"the budget of a question: {error.errors()[0]['msg']}") from None
+    limits = settings.limits.model_copy(update={"budget_cap_usd": cap})
+    return settings.model_copy(update={"limits": limits})
 
 
 class SlotConfig(BaseModel):

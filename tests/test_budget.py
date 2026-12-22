@@ -2,6 +2,7 @@
 
 - costs add up exactly; one unknown cost makes the total unknown, never a smaller number.
 - no call starts once the money spent reaches the budget cap.
+- without a budget cap only the number of calls is limited.
 - what the user's own subscription pays for doesn't count towards the cap, only as a call.
 - the call limit holds even when every cost is unknown, and counts calls still running.
 """
@@ -47,6 +48,18 @@ def test_no_call_starts_once_the_cap_is_reached(settings: Settings) -> None:
 
     with pytest.raises(LimitReached, match="budget_cap_usd"):
         ledger.start_call()
+
+
+def test_without_a_cap_only_the_number_of_calls_is_limited(settings: Settings) -> None:
+    settings.limits.budget_cap_usd = None
+    ledger = Ledger(settings.limits)
+    for _ in range(2):
+        ledger.start_call(keep_reserve=True)
+        ledger.record(_call(100.0), counts_towards_cap=True)
+
+    with pytest.raises(LimitReached, match="max_calls_per_question"):
+        ledger.start_call(keep_reserve=True)
+    ledger.start_call()  # the call kept for merging
 
 
 def test_subscription_calls_only_count_as_calls(settings: Settings) -> None:

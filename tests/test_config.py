@@ -34,6 +34,7 @@ from agent_synedrion.config import (
     load_role,
     load_settings,
     read_dotenv,
+    with_budget,
 )
 
 CONFIG = Path(__file__).resolve().parents[1] / "config"
@@ -98,6 +99,17 @@ def test_limits_cannot_be_switched_off(settings: Settings, limit: str, value: An
     raw["limits"][limit] = value
     with pytest.raises(ValidationError):
         Settings.model_validate(raw)
+
+
+def test_a_budget_is_the_users_choice(settings: Settings) -> None:
+    assert load_settings(CONFIG / "agent_synedrion.yaml").limits.budget_cap_usd is None
+    assert with_budget(settings, 3).limits.budget_cap_usd == 3
+
+
+@pytest.mark.parametrize("budget", [None, 0, float("nan"), float("inf"), "a lot"])
+def test_one_question_cannot_switch_the_budget_off(settings: Settings, budget: object) -> None:
+    with pytest.raises(ConfigError, match="the budget of a question"):
+        with_budget(settings, budget)
 
 
 SECRET = "sk-secret-value"  # noqa: S105 -- not a real key

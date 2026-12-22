@@ -137,3 +137,15 @@ it can't switch the cap off. A value that fails the check fails the question.
 (ADR-0007 amendment of the same date). They are still in the cost report, and still limited by
 `max_calls_per_question`, `max_subtasks` and the timeouts. Every call to an external agent
 counts, also if it says "not billed": otherwise that claim would get it around the cap.
+
+## Amendment (2026-12-22, M4, the budget is the user's choice)
+
+**There is no default budget cap** (replaces the $1.00 above, and "never by default" in §4). It
+is the user's money, and no single number suits every question. `limits.budget_cap_usd` sets one
+for every question, `chat --budget` for one.
+
+Without it a question still ends: at most `max_calls_per_question` calls, `max_subtasks`
+subtasks, 120 seconds per call and 600 per question. That is what stops a runaway loop or an
+injected instruction, the reason §4 gives for having limits. Every answer still shows its cost.
+
+`chat --budget` can only set an amount. It can't switch off a cap that is in the settings.
