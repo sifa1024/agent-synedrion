@@ -115,3 +115,34 @@ harness exists (V1.1).
 
 **An invalid plan is retried once**, with what was wrong. If the second is invalid too, the
 question fails and says so. Nothing from an invalid plan ever runs.
+
+## Amendment (2026-12-22, M4, the main agent decides)
+
+**The main agent decides whether workers are needed at all.** Until now `auto` only counted the
+agents: with two or more, every question was planned and then given to at least one worker, so
+"what is 1 + 1?" took two calls. Now the main agent gets the question and either
+
+- **answers it itself**: one call, and that is the answer; or
+- **hands out work**: it returns subtasks as JSON, and the workers' results come back to it.
+
+**It sees the results before the user does, and can ask for more.** It writes the answer in the
+same call in which it reads the results, so checking them costs nothing extra if they are good.
+If something is missing or wrong, it hands out work again instead: to a new worker, or to one
+that already worked on it (`continues`: the number of that subtask). That worker keeps its
+conversation, so it knows what it did. `limits.max_rounds` says how often work can be handed
+out for one question: 2, so once more after the first time. The call limit and the budget hold as
+before, and a round is only offered if there is room for a worker and for the answer.
+
+**One role, `main`, replaces `planner` and `synthesizer`.** It is one agent with one
+conversation from the question to the answer. Before, the two were chosen separately. They came
+out the same in every combination we tried, but nothing guaranteed it. Another agent only gets
+the role by taking over (ADR-0001).
+
+This replaces "One subtask: that worker's result is the answer" above: every result goes to the
+main agent. `auto` still means single mode when only one agent is available.
+
+This is close to §2's auto-escalate, with the same weakness: a model judges its own need for
+help, which is known to be unreliable. We accept it because a wrong "I can do this" gives what
+single mode gives, the best model's own answer, and a wrong "I need help" costs money but stays
+within the limits. `--mode single` still forces one answer. How often it decides well is for the
+eval harness (V1.1) to measure.

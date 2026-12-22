@@ -318,3 +318,12 @@ workers after it, and the second pick used to start again without knowing the fi
   subscription and don't cost extra. What it is for: ADR-0003's amendment of the same date.
 - **A single paid model is `frontier`**, not `standard` as in §2. It follows from comparing with
   the highest price, but was not written down.
+
+## Amendment (2026-12-22, M4, the main agent decides)
+
+The main agent now answers easy questions itself (ADR-0005, amendment of the same date). In the
+cost table above, "Easy" and "Hard, not worth splitting" become one call to the main agent, about
+the $0.040 of one Opus answer. Easy questions with long answers cost more than with a cheap
+worker ($0.021), hard ones less ($0.053). It is one call instead of two, so it is also faster.
+Someone who wants the cheap way chooses a cheaper main agent. Within a question that is split,
+easy subtasks still go to cheap models.

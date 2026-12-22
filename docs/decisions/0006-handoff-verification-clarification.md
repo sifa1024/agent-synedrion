@@ -93,3 +93,16 @@ worker. Dependencies can come back when a real question needs them.
 
 **A failed worker doesn't fail the question.** The synthesizer gets the other results and is
 told which part is missing. Only if every worker fails does the question fail.
+
+## Amendment (2026-12-22, M4, the main agent decides)
+
+**Results can be sent back** (answers the open question above for the main agent; the separate
+verifier stays in V1.1). The main agent reads every result, in full, and can hand out work once
+more before it answers: see ADR-0005, amendment of the same date. What the synthesizer does in
+this ADR, the main agent now does.
+
+If it can't answer after that, for any reason, the user still gets every result in full.
+
+**If every worker fails, the main agent still gets to answer** (replaces "Only if every worker
+fails does the question fail" above). It is told that there are no results, and can do the work
+itself. The user is told which parts had no result, and why.
