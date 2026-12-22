@@ -3,6 +3,9 @@
 config/models.yaml
 config/registry.yaml
 
+# what every call cost (leader/usage_log.py)
+data/
+
 # python
 __pycache__/
 *.py[cod]

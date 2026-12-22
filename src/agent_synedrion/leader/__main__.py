@@ -16,6 +16,7 @@ from agent_synedrion.config import (
     REGISTRY_PATH,
     ROLES_DIR,
     SETTINGS_PATH,
+    USAGE_LOG_PATH,
     ConfigError,
     load_external_agents,
     load_mode,
@@ -30,6 +31,7 @@ from agent_synedrion.leader.modes.delegate import DelegateMode
 from agent_synedrion.leader.modes.single import SingleMode
 from agent_synedrion.leader.registry import Registry, build_registry
 from agent_synedrion.leader.server import build_leader_app
+from agent_synedrion.leader.usage_log import UsageLog
 from agent_synedrion.terminal import printable
 
 
@@ -67,7 +69,13 @@ async def serve() -> None:
 
     client_pool = ClientPool(registry, internal_token=token)
     app = build_leader_app(
-        mode, registry, client_pool, settings, base_url=settings.leader.base_url, token=token
+        mode,
+        registry,
+        client_pool,
+        settings,
+        base_url=settings.leader.base_url,
+        token=token,
+        usage_log=UsageLog(USAGE_LOG_PATH),
     )
     config = uvicorn.Config(
         app,

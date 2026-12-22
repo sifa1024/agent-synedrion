@@ -61,7 +61,7 @@ class Price(BaseModel):
 
 
 class CallCost(BaseModel):
-    """What one call to one agent cost."""
+    """What one call to one agent cost, and how it went. `stopped`: nobody waited for the end."""
 
     agent_id: str
     role: str
@@ -70,6 +70,8 @@ class CallCost(BaseModel):
     billed: bool = True  # False: an equivalent API cost, paid by a subscription (ADR-0007 §3)
     model: str | None = None  # the model that answered; None if the agent didn't say
     instead_of: str | None = None  # the configured model, if another one answered
+    seconds: float = 0
+    outcome: Literal["done", "failed", "stopped"] = "stopped"
 
 
 class CostReport(BaseModel):

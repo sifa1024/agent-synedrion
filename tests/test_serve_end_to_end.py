@@ -7,12 +7,14 @@ The one test that starts real processes, because these can only go wrong there:
 - the leader process has no model key in its environment, from `.env` or from the shell.
 - a proxy set in the shell is not used between our own processes.
 - Ctrl-C in `chat` stops the `claude` that was answering, and `serve` goes on.
+- every call is in the usage log, without the question.
 - stopping `serve` leaves nothing running, not even a `claude` in the middle of a call.
 
 `claude` is a stand-in script: no real model, no subscription used.
 """
 
 import asyncio
+import json
 import os
 import shutil
 import signal
@@ -186,6 +188,14 @@ async def test_serve_answers_isolates_keys_and_leaves_nothing_running(
         output, _ = await asyncio.to_thread(chat.communicate, timeout=20)
         assert (chat.returncode, b"No answer: stopped" in output) == (130, True), output
         assert not is_running(stopped_pid)
+        usage_log = (project / "data" / "usage.jsonl").read_text()
+        calls = [json.loads(line) for line in usage_log.splitlines()]
+        assert [(call["mode"], call["outcome"]) for call in calls] == [
+            ("single", "done"),
+            ("single", "failed"),
+            ("single", "stopped"),
+        ]
+        assert "hello" not in usage_log
 
         hanging = asyncio.create_task(ask_leader("hang"))
         claude_pid = await _claude_pid(project)

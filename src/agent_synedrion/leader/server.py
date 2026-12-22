@@ -18,6 +18,7 @@ from agent_synedrion.leader.client_pool import ClientPool
 from agent_synedrion.leader.executor import LeaderAgentExecutor
 from agent_synedrion.leader.modes.base import Mode
 from agent_synedrion.leader.registry import Registry
+from agent_synedrion.leader.usage_log import UsageLog
 from agent_synedrion.middleware.loopback_auth import LoopbackAndAuthMiddleware
 
 
@@ -41,10 +42,13 @@ def build_leader_app(
     *,
     base_url: str,
     token: str,
+    usage_log: UsageLog | None = None,
 ) -> Starlette:
-    """The leader's A2A app: its card, plus a JSON-RPC endpoint backed by `mode`."""
+    """The leader's A2A app: its card, plus a JSON-RPC endpoint backed by `mode`. Without a
+    `usage_log`, what calls cost is only in the answers.
+    """
     return build_a2a_app(
         build_leader_card(base_url=base_url),
-        LeaderAgentExecutor(mode, registry, client_pool, settings),
+        LeaderAgentExecutor(mode, registry, client_pool, settings, usage_log),
         middleware=[Middleware(LoopbackAndAuthMiddleware, token=token)],
     )

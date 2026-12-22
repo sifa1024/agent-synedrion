@@ -17,7 +17,8 @@ from agent_synedrion.leader.registry import Registry, RegistryEntry
 
 class QuestionRun:
     """The team, the limits and the spending of one question, and what the user asked for:
-    a mode, or an agent to lead it. `notes` is what the user should know about the answer.
+    a mode, or an agent to lead it. `mode` is the one that answers it, `notes` what the user
+    should know about the answer.
     """
 
     def __init__(
@@ -38,6 +39,7 @@ class QuestionRun:
         self._main_agent = main_agent
         self._on_progress = on_progress
         self.requested_mode = requested_mode
+        self.mode = requested_mode
         self.limits = settings.limits
         self.team: list[Assignment] = []
         self.notes: list[str] = []
@@ -96,16 +98,17 @@ class QuestionRun:
                     "billed": reply.billed,
                     "model": reply.model,
                     "instead_of": reply.instead_of,
+                    "outcome": "done" if reply.succeeded else "failed",
                 }
             )
         finally:
             # Also when the question is stopped during the call: it may have been paid for, so
             # it is reported, with an unknown cost.
             if started_at is not None:
+                cost.seconds = round(time.monotonic() - started_at, 1)
                 self._ledger.record(cost)
         if started_at is not None:
-            outcome = "done" if reply.succeeded else "failed"
-            await self._on_progress(f"{step}: {outcome} ({time.monotonic() - started_at:.0f}s)")
+            await self._on_progress(f"{step}: {cost.outcome} ({cost.seconds:.0f}s)")
         return reply
 
     def cost_report(self) -> CostReport:

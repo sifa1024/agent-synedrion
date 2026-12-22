@@ -22,6 +22,7 @@ from agent_synedrion.leader.errors import QuestionError
 from agent_synedrion.leader.modes.base import Mode
 from agent_synedrion.leader.registry import Registry
 from agent_synedrion.leader.run import QuestionRun
+from agent_synedrion.leader.usage_log import UsageLog
 
 
 def _run_metadata(run: QuestionRun) -> dict[str, Any]:
@@ -56,12 +57,18 @@ class LeaderAgentExecutor(AgentExecutor):
     """Runs the leader's `Mode` for each question it receives."""
 
     def __init__(
-        self, mode: Mode, registry: Registry, client_pool: ClientPool, settings: Settings
+        self,
+        mode: Mode,
+        registry: Registry,
+        client_pool: ClientPool,
+        settings: Settings,
+        usage_log: UsageLog | None,
     ) -> None:
         self._mode = mode
         self._registry = registry
         self._client_pool = client_pool
         self._settings = settings
+        self._usage_log = usage_log
         self._questions: dict[str, _Question] = {}  # by task id
 
     def _updater(self, context: RequestContext, event_queue: EventQueue) -> TaskUpdater:
@@ -102,6 +109,8 @@ class LeaderAgentExecutor(AgentExecutor):
         try:
             await self._finish(question, updater, run)
         finally:
+            if self._usage_log is not None:
+                self._usage_log.write(updater.task_id, run)
             del self._questions[updater.task_id]
             question.ended.set()
 

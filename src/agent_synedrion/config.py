@@ -35,6 +35,7 @@ MODELS_PATH = Path("config/models.yaml")
 REGISTRY_PATH = Path("config/registry.yaml")
 MODES_DIR = Path("config/modes")
 ROLES_DIR = Path("config/roles")
+USAGE_LOG_PATH = Path("data/usage.jsonl")
 
 
 class ConfigError(Exception):

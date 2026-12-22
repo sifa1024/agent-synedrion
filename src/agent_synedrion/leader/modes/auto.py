@@ -23,4 +23,5 @@ class AutoMode(Mode):
         if mode_id not in self._modes:
             known = ", ".join(["auto", *self._modes])
             raise QuestionError(f"there is no mode {mode_id!r}; choose one of: {known}")
+        run.mode = mode_id
         return await self._modes[mode_id].run(question=question, run=run)

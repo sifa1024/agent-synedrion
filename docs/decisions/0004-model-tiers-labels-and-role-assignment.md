@@ -304,5 +304,10 @@ regions..." is in its hardest class in English and in its easiest in Chinese, an
 question without technical words is easiest in both. Its other classifiers cost a model call,
 which the planner already is.
 
+**The usage log is `data/usage.jsonl`, one line per call.** It has everything the 2026-12-21
+amendment lists except the backend: the leader writes it, and doesn't know which backend an
+agent uses. `agent_id` says which entry of `models.yaml` it was, and `billed` whether a
+subscription paid. Reasons for failures are left out: they can repeat what the user wrote.
+
 **`diversity` counts the whole team.** The planner is picked before the plan exists and the
 workers after it, and the second pick used to start again without knowing the first.

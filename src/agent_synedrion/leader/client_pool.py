@@ -61,9 +61,8 @@ def _reported_cost(value: object) -> float | None:
     return float(value) if math.isfinite(value) and value >= 0 else None
 
 
-def _reported_model(value: object, entry: RegistryEntry) -> str | None:
-    """The model name one of our own agents reported. An external agent could claim any."""
-    return value if isinstance(value, str) and entry.trust == "internal" else None
+def _reported_model(value: object) -> str | None:
+    return value if isinstance(value, str) else None
 
 
 def _reported_usage(value: Any) -> Usage | None:
@@ -207,6 +206,7 @@ class ClientPool:
         billed = reported.get(COST_BILLED) is not False
         if cost_usd is None and entry.named_price is not None:
             cost_usd, billed = _equivalent_cost(usage, entry.named_price), False
+        own = entry.trust == "internal"  # an external agent could claim to be any model
         return ClientReply(
             output_text=_answer_text(task.artifacts),
             usage=usage,
@@ -214,8 +214,8 @@ class ClientPool:
             succeeded=True,
             error=None,
             billed=billed,
-            model=_reported_model(reported.get(MODEL), entry),
-            instead_of=_reported_model(reported.get(INSTEAD_OF), entry),
+            model=_reported_model(reported.get(MODEL)) if own else entry.named_model,
+            instead_of=_reported_model(reported.get(INSTEAD_OF)) if own else None,
         )
 
     async def aclose(self) -> None:

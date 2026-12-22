@@ -21,6 +21,7 @@ from agent_synedrion.leader.client_pool import ClientPool
 from agent_synedrion.leader.modes.base import Mode
 from agent_synedrion.leader.registry import build_registry
 from agent_synedrion.leader.server import build_leader_app, build_leader_card
+from agent_synedrion.leader.usage_log import UsageLog
 
 TOKEN = "test-token"  # noqa: S105 -- not a real secret, just the tests' fixed bearer token
 LEADER_URL = "http://127.0.0.1:8700"
@@ -34,6 +35,7 @@ async def ask_leader(
     *,
     metadata: Mapping[str, str] | None = None,
     on_progress: Callable[[str], None] = lambda _step: None,
+    usage_log: UsageLog | None = None,
 ) -> Task:
     """Asks the leader "why?", with an agent host serving `models` behind it."""
     agents = {
@@ -60,6 +62,7 @@ async def ask_leader(
         settings,
         base_url=LEADER_URL,
         token=TOKEN,
+        usage_log=usage_log,
     )
 
     def show(status: TaskStatus) -> None:

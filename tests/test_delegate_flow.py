@@ -10,6 +10,8 @@
 - subtasks stop before the budget cap, so that merging can still happen; if results can't be
   merged, the user gets each one in full
 - the user sees each step when it starts and when it ends
+- every call is logged with what it cost and how it went, and without a word of the question,
+  the plan or an answer; if that fails, the user still gets the answer
 - `auto` uses the team only if there is more than one agent; the user can choose the mode and
   the main agent for one question
 """
@@ -33,6 +35,7 @@ from agent_synedrion.config import ModelEntry, Settings, load_mode, load_role
 from agent_synedrion.leader.modes.auto import AutoMode
 from agent_synedrion.leader.modes.delegate import DelegateMode
 from agent_synedrion.leader.modes.single import SingleMode
+from agent_synedrion.leader.usage_log import UsageLog
 
 CONFIG = Path(__file__).resolve().parents[1] / "config"
 MODELS = [
@@ -109,6 +112,7 @@ async def _ask(
     models: list[ModelEntry] = MODELS,
     default_mode: str = "auto",
     on_progress: Callable[[str], None] = lambda _step: None,
+    usage_log: UsageLog | None = None,
     **metadata: str,
 ) -> Task:
     modes, roles = CONFIG / "modes", CONFIG / "roles"
@@ -124,7 +128,13 @@ async def _ask(
     )
     backends = {model.id: agents.backend(model.id) for model in models}
     return await ask_leader(
-        settings, models, backends, mode, metadata=metadata, on_progress=on_progress
+        settings,
+        models,
+        backends,
+        mode,
+        metadata=metadata,
+        on_progress=on_progress,
+        usage_log=usage_log,
     )
 
 
@@ -197,6 +207,45 @@ async def test_every_step_is_shown(settings: Settings) -> None:
     assert {"Working on: Part 1 (cheap) ...", "Working on: Part 2 (strong) ..."} <= set(steps)
     ended = [step.rsplit(": ", 1)[1] for step in steps if step.endswith("s)")]
     assert sorted(ended) == ["done (0s)", "done (0s)", "done (0s)", "failed (0s)"]
+
+
+async def test_every_call_is_logged_without_its_text(settings: Settings, tmp_path: Path) -> None:
+    path = tmp_path / "data" / "usage.jsonl"
+    agents = _Agents(
+        planner=[_plan("easy", "hard")],
+        worker=["secret one", RuntimeError("secret two")],
+        synthesizer=["secret three"],
+    )
+
+    await _ask(settings, agents, usage_log=UsageLog(path))
+    await _ask(settings, _Agents(), usage_log=UsageLog(path), **{MODE: "single"})
+
+    text = path.read_text()
+    assert not any(word in text for word in ("why?", "secret", "Part 1", "Do 1"))
+    calls = [json.loads(line) for line in text.splitlines()]
+    assert [(call["mode"], call["role"]) for call in calls] == [
+        ("delegate", "planner"),
+        ("delegate", "worker"),
+        ("delegate", "worker"),
+        ("delegate", "synthesizer"),
+        ("single", "answerer"),
+    ]
+    assert len({call["question_id"] for call in calls}) == 2
+    assert sorted(call["outcome"] for call in calls) == ["done"] * 4 + ["failed"]
+    assert calls[0]["agent_id"] == "strong"
+    assert calls[0]["cost_usd"] == 0.001
+    assert calls[0]["usage"] == DEFAULT_USAGE.model_dump()
+
+
+async def test_answer_arrives_even_if_the_log_cannot_be_written(
+    settings: Settings, tmp_path: Path
+) -> None:
+    (tmp_path / "data").write_text("a file, where the folder should be")
+    agents = _Agents(planner=[_plan("easy")], worker=["because"])
+
+    task = await _ask(settings, agents, usage_log=UsageLog(tmp_path / "data" / "usage.jsonl"))
+
+    assert _answer(task) == "because"
 
 
 async def test_unusable_plan_is_sent_back_once(settings: Settings) -> None:

@@ -72,6 +72,7 @@ def _registry(
                 id=AGENT_ID,
                 base_url=f"http://127.0.0.1/agents/{AGENT_ID}/",
                 trust=trust,
+                named_model="acme/named-by-the-user" if trust == "external" else None,
                 named_price=price,
                 available=available,
                 unavailable_reason=None if available else "simulated unavailable",
@@ -255,7 +256,7 @@ async def test_broken_usage_data_does_not_lose_the_answer(usage: object) -> None
     [
         ("internal", "acme/frontier", "acme/frontier"),
         ("internal", 7, None),
-        ("external", "claude-opus-5-6", None),
+        ("external", "claude-opus-5-6", "acme/named-by-the-user"),
     ],
 )
 async def test_only_our_own_agents_say_which_model_answered(
