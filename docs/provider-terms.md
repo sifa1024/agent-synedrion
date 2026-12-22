@@ -101,9 +101,11 @@ real installation (2.1.355); the other two are from their documentation only.
 |---|---|---|---|
 | List the models | the `initialize` request the Agent SDK sends; no model call | `codex debug models` (JSON) | `agy models` (plain text) |
 | Is the user signed in? | `claude auth status` | `codex login status` | `agy login --status` |
-| Model that answered | yes, `modelUsage` | not documented | not documented |
+| Model that answered | yes, `modelUsage` | not documented | only the one asked for with `--model`; an unknown one is an error |
 | Tokens / cost | both | tokens only | tokens only |
-| A way to turn all tools off | yes, `--tools ""` | not documented | not documented |
+| A way to turn all tools off | yes, `--tools ""` | no single switch: `web_search = "disabled"`, and probably `features.shell_tool = false`; none found for `apply_patch` | no switch: `deny` rules, for one run with `--settings` |
+| One prompt, JSON result | `-p --output-format json` | `exec --json --ephemeral --ignore-user-config` | `-p --output-format json` |
+| Paid extra after the plan's limit | Fable only, if you have usage credits | uses credits you already have | only if you turn on `useG1Credits` |
 
 - **A list is not proof of access.** `claude` lists five models without any login. What a plan
   includes is on [claude.com/pricing](https://claude.com/pricing): Pro includes Opus, Sonnet
@@ -114,8 +116,16 @@ real installation (2.1.355); the other two are from their documentation only.
   account details: take the model list, never store or log the rest.
 - **Codex** retires models often, and what an account sees depends on its plan
   ([models](https://learn.chatgpt.com/docs/models.md)).
-- **Antigravity stays worker-only** (ADR-0007 §5): the terms still ban using it as "a raw model
-  proxy for an external agent loop", so it can't be chosen as planner or synthesizer.
+- **Antigravity is worker-only by our own choice** (ADR-0007 §5), not because of a rule. The
+  terms allow "calling it as a tool or subagent from another harness" and headless mode, and
+  don't mention roles. They ban using it as "a raw model proxy for an external agent loop",
+  and don't say where that starts. That is a gray area for every role, workers included.
+- **Codex: use an API key for automation**, its docs recommend. A ChatGPT login also works
+  with `codex exec`; nothing found forbids it for one's own scripts
+  ([authentication](https://learn.chatgpt.com/docs/auth)).
+- **To try before building either backend** (M6): whether every tool is really off, and whether
+  Codex's read-only sandbox can still read files outside its working directory. The docs don't
+  say, and AGENTS.md §7 requires both.
 - **Gemini CLI is not worth a backend.** It stopped serving personal Google logins on
   2026-06-18 ([announcement](https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/)).
   It still works with a paid API key, which LiteLLM already covers.
