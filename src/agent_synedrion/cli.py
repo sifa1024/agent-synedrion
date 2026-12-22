@@ -19,6 +19,7 @@ import os
 import re
 from collections.abc import Iterator, Mapping
 from typing import TYPE_CHECKING
+from uuid import uuid4
 
 import httpx
 import typer
@@ -456,10 +457,12 @@ def _chat(
                     question,
                     card=card,
                     httpx_client=httpx_client,
+                    context_id=conversation,
                     asked_for=asked_for,
                     on_progress=lambda step: progress.print(literal(step), style="dim"),
                 )
 
+    conversation = str(uuid4())
     card = asyncio.run(fetch_card_of_leader())
     if question:
         answer = asyncio.run(ask_leader(question))
@@ -468,7 +471,7 @@ def _chat(
             raise KeyboardInterrupt  # there is no other question to go on with
         return answered
 
-    console.print("Each question is answered on its own. An empty line quits.")
+    console.print("Your next question can refer to earlier answers. An empty line quits.")
     while question := _next_question(console):
         _show(asyncio.run(ask_leader(question)), console)
     return True

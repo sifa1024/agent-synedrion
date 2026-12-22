@@ -33,11 +33,14 @@ async def ask_leader(
     backends: Mapping[str, Backend],
     mode: Mode,
     *,
+    questions: Sequence[str] = ("why?",),
     metadata: Mapping[str, str | float] | None = None,
     on_progress: Callable[[str], None] = lambda _step: None,
     usage_log: UsageLog | None = None,
 ) -> Task:
-    """Asks the leader "why?", with an agent host serving `models` behind it."""
+    """Asks the leader the questions, one after the other in one conversation, with an agent host
+    serving `models` behind it. Returns the last task.
+    """
     agents = {
         profile.id: (
             build_agent_card(
@@ -72,14 +75,17 @@ async def ask_leader(
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=leader), headers={"authorization": f"Bearer {TOKEN}"}
     ) as httpx_client:
-        return await run_task(
-            build_leader_card(base_url=LEADER_URL),
-            "why?",
-            metadata=metadata or {},
-            httpx_client=httpx_client,
-            cancel_timeout_s=1,
-            on_status=show,
-        )
+        for question in questions:
+            task = await run_task(
+                build_leader_card(base_url=LEADER_URL),
+                question,
+                context_id="with-the-user",
+                metadata=metadata or {},
+                httpx_client=httpx_client,
+                cancel_timeout_s=1,
+                on_status=show,
+            )
+        return task
 
 
 def free_port() -> int:

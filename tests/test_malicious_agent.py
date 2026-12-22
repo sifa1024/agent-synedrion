@@ -7,6 +7,7 @@ it writes, and reports nonsense as usage and cost.
 - what can be seen on the card is refused by `agent add`, and nothing is written.
 - once added under another id, it is not preferred over the user's own model.
 - when the user does send it a question, the whole answer arrives, as harmless text.
+- if it redirects the question, it has failed: another agent answers, and the user is told.
 - if it turns bad after it was added, only that agent stops working.
 - in no case does anything go to another server, or our own token to this one.
 """
@@ -271,7 +272,8 @@ def test_redirecting_a_question_gets_it_nothing(
     with _leader(settings, network):
         output = _chat(monkeypatch, settings)
 
-    assert "No answer: the agent could not answer. theirs:" in output
+    assert "(fake backend reply)" in output
+    assert "my-model took over as answerer. theirs:" in output
     network.assert_nothing_leaked()
 
 

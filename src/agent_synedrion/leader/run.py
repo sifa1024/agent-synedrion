@@ -2,17 +2,32 @@
 
 A mode gets a `QuestionRun` rather than the raw `ClientPool`, so that no mode can make a
 call that skips the limits or goes missing from the cost report (AGENTS.md §7).
+
+If an agent fails, another one takes over its conversation (ADR-0001, M4 amendment).
 """
 
 import time
+from collections import defaultdict
 from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass, replace
+from uuid import uuid4
 
 from agent_synedrion.common.schemas import Assignment, CallCost, CostReport
 from agent_synedrion.config import RoleConfig, Settings
 from agent_synedrion.leader.assignment import Slot, assign
 from agent_synedrion.leader.budget import Ledger
 from agent_synedrion.leader.client_pool import ClientPool, ClientReply
+from agent_synedrion.leader.errors import AssignmentError
 from agent_synedrion.leader.registry import Registry, RegistryEntry
+
+
+@dataclass
+class _Seat:
+    """A filled slot. The agent in it can change; its conversation (contextId) stays."""
+
+    slot: Slot
+    conversation: str
+    assignment: Assignment
 
 
 class QuestionRun:
@@ -27,6 +42,7 @@ class QuestionRun:
         registry: Registry,
         client_pool: ClientPool,
         settings: Settings,
+        conversation: str,
         requested_mode: str | None = None,
         main_agent: str | None = None,
         on_progress: Callable[[str], Awaitable[None]],
@@ -36,7 +52,10 @@ class QuestionRun:
         self._settings = settings
         self._ledger = Ledger(settings.limits)
         self._deadline = time.time() + settings.limits.question_timeout_s
+        self._conversation = conversation  # the one with the user, which may have begun earlier
         self._main_agent = main_agent
+        self._seats: dict[str, _Seat] = {}  # by slot id
+        self._failed: defaultdict[str, set[str]] = defaultdict(set)  # agents, by conversation
         self._on_progress = on_progress
         self.requested_mode = requested_mode
         self.mode = requested_mode
@@ -49,8 +68,19 @@ class QuestionRun:
 
     def assign(self, slots: Sequence[Slot]) -> list[Assignment]:
         """Picks an agent for each slot and adds them to the team."""
+        conversations = [self._conversation if slot.with_user else str(uuid4()) for slot in slots]
+        assignments = self._pick(slots, conversations)
+        for slot, conversation, assignment in zip(slots, conversations, assignments, strict=True):
+            self._seats[slot.id] = _Seat(slot, conversation, assignment)
+        return assignments
+
+    def _pick(self, slots: Sequence[Slot], conversations: Sequence[str]) -> list[Assignment]:
+        """One agent per slot, none that already failed in the slot's conversation."""
         assignments = assign(
-            slots,
+            [
+                replace(slot, failed=frozenset(self._failed[conversation]))
+                for slot, conversation in zip(slots, conversations, strict=True)
+            ],
             self._registry,
             self._settings.assignment,
             team=self.team,
@@ -58,6 +88,16 @@ class QuestionRun:
         )
         self.team.extend(assignments)
         return assignments
+
+    def _take_over(self, seat: _Seat, reason: str | None) -> bool:
+        """Puts another agent in `seat`, and tells the user. False if there is nobody left."""
+        self._failed[seat.conversation].add(seat.assignment.agent_id)
+        try:
+            [seat.assignment] = self._pick([seat.slot], [seat.conversation])
+        except AssignmentError:
+            return False
+        self.notes.append(f"{seat.assignment.agent_id} took over as {seat.slot.role}. {reason}")
+        return True
 
     async def call(
         self,
@@ -68,10 +108,25 @@ class QuestionRun:
         step: str,
         keep_reserve: bool = False,
     ) -> ClientReply:
-        """Sends `text` to the assigned agent. Raises `LimitReached` instead of sending when
-        a limit is reached; a failed call comes back as a reply with `succeeded=False`.
-        `step` is what the user sees this call as. `keep_reserve`: see `Ledger.start_call`.
+        """Sends `text` to whoever has the assigned slot now. If that agent fails, the next one
+        gets it, until one answers or nobody is left: then the last failure comes back, as a
+        reply with `succeeded=False`. Raises `LimitReached` instead of sending when a limit is
+        reached. `step` is what the user sees this call as. `keep_reserve`: see
+        `Ledger.start_call`.
         """
+        seat = self._seats[assignment.slot_id]
+        while True:
+            reply = await self._call_once(
+                seat, role, text=text, step=step, keep_reserve=keep_reserve
+            )
+            if reply.succeeded or not self._take_over(seat, reply.error):
+                return reply
+
+    async def _call_once(
+        self, seat: _Seat, role: RoleConfig, *, text: str, step: str, keep_reserve: bool
+    ) -> ClientReply:
+        """One call to the agent in `seat`, within the limits and in the cost report."""
+        agent_id = seat.assignment.agent_id
         started_at: float | None = None
         counts_towards_cap = True
 
@@ -79,12 +134,13 @@ class QuestionRun:
             nonlocal started_at
             self._ledger.start_call(keep_reserve=keep_reserve)
             started_at = time.monotonic()
-            await self._on_progress(f"{step} ({assignment.agent_id}) ...")
+            await self._on_progress(f"{step} ({agent_id}) ...")
 
-        cost = CallCost(agent_id=assignment.agent_id, role=role.id, usage=None, cost_usd=None)
+        cost = CallCost(agent_id=agent_id, role=role.id, usage=None, cost_usd=None)
         try:
             reply = await self._client_pool.send(
-                assignment.agent_id,
+                agent_id,
+                context_id=seat.conversation,
                 role=role.id,
                 role_prompt=role.prompt,
                 text=text,

@@ -18,8 +18,9 @@ from agent_synedrion.agent.backends.fake import DEFAULT_USAGE
 from agent_synedrion.agent.card import build_agent_card
 from agent_synedrion.agent.host import build_host_app
 from agent_synedrion.agent.profile import build_profiles
-from agent_synedrion.common.schemas import Assignment, Price
+from agent_synedrion.common.schemas import Price
 from agent_synedrion.config import ModelEntry, RoleConfig, Settings
+from agent_synedrion.leader.assignment import Slot
 from agent_synedrion.leader.client_pool import ClientPool
 from agent_synedrion.leader.registry import Registry, RegistryEntry
 from agent_synedrion.leader.run import QuestionRun
@@ -89,7 +90,7 @@ async def test_retries_stop_when_the_leader_gives_up() -> None:
     backend = _KeepsRetrying()
     _registry, pool = _agent(backend)
 
-    reply = await pool.send("a", role="r", role_prompt="p", text="?", timeout=1)
+    reply = await pool.send("a", context_id="c", role="r", role_prompt="p", text="?", timeout=1)
 
     assert not reply.succeeded
     assert backend.paid_requests > 1
@@ -100,10 +101,12 @@ async def test_queued_call_never_starts_after_the_leader_gave_up() -> None:
     backend = _OneAtATime()
     _registry, pool = _agent(backend)
 
-    running = asyncio.create_task(pool.send("a", role="r", role_prompt="p", text="?", timeout=5))
+    running = asyncio.create_task(
+        pool.send("a", context_id="c", role="r", role_prompt="p", text="?", timeout=5)
+    )
     await backend.started.wait()
     # Its time is over long before the first call ends and makes room.
-    await pool.send("a", role="r", role_prompt="p", text="?", timeout=0.1)
+    await pool.send("a", context_id="c", role="r", role_prompt="p", text="?", timeout=0.1)
 
     assert (await running).succeeded
     assert await _requests_after(lambda: backend.paid_requests) == 0
@@ -114,7 +117,10 @@ async def test_waiting_for_a_turn_does_not_count() -> None:
     backend = _OneAtATime()
     _registry, pool = _agent(backend, max_concurrent=1)
 
-    calls = [pool.send("a", role="r", role_prompt="p", text="?", timeout=1) for _ in range(3)]
+    calls = [
+        pool.send("a", context_id="c", role="r", role_prompt="p", text="?", timeout=1)
+        for _ in range(3)
+    ]
     replies = await asyncio.gather(*calls)  # 0.6s each, so 1.8s together
 
     assert [reply.error for reply in replies] == [None, None, None]
@@ -124,8 +130,14 @@ async def test_question_timeout_also_stops_the_agent(settings: Settings) -> None
     settings.limits.question_timeout_s = 0.3  # much less than the 5s a call may take
     backend = _KeepsRetrying()
     registry, pool = _agent(backend)
-    run = QuestionRun(registry=registry, client_pool=pool, settings=settings, on_progress=_ignore)
-    assignment = Assignment(slot_id="s", role="r", agent_id="a", pinned=False, score=0, terms={})
+    run = QuestionRun(
+        registry=registry,
+        client_pool=pool,
+        settings=settings,
+        conversation="c",
+        on_progress=_ignore,
+    )
+    [assignment] = run.assign([Slot(id="s", role="r")])
     role = RoleConfig(id="r", function="f", description="d", prompt="p")
 
     with pytest.raises(TimeoutError):  # as `leader/executor.py` stops a question

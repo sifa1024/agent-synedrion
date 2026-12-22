@@ -18,6 +18,7 @@ import os
 import re
 import tempfile
 from collections.abc import Sequence
+from dataclasses import asdict
 from typing import Any
 
 from agent_synedrion.agent.backends.base import Backend, BackendMessage, BackendReply
@@ -114,12 +115,19 @@ def _is_same_model(configured: str, answered: str) -> bool:
 
 
 def _split_messages(messages: Sequence[BackendMessage]) -> tuple[str, str]:
-    """(system prompt, user prompt) -- agent_synedrion always sends exactly one of each
-    (ADR-0001 §1: one role prompt, one question), same as `agent/executor.py` builds them.
+    """(system prompt, user prompt). `claude -p` takes one prompt, so earlier turns become part
+    of it: as JSON, so that no text in a turn can pass for the start of another one.
     """
     system_parts = [message.content for message in messages if message.role == "system"]
-    user_parts = [message.content for message in messages if message.role != "system"]
-    return "\n".join(system_parts), "\n".join(user_parts)
+    *earlier, question = [message for message in messages if message.role != "system"]
+    prompt = question.content
+    if earlier:
+        turns = json.dumps([asdict(turn) for turn in earlier], ensure_ascii=False)
+        prompt = (
+            f"Our conversation so far, as JSON. You are the assistant in it:\n{turns}\n\n"
+            f"My next message:\n{prompt}"
+        )
+    return "\n".join(system_parts), prompt
 
 
 class ClaudePrintBackend(Backend):

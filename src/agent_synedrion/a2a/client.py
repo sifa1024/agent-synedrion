@@ -38,14 +38,15 @@ async def run_task(
     card: AgentCard,
     text: str,
     *,
+    context_id: str,
     metadata: Mapping[str, str | float],
     httpx_client: httpx.AsyncClient,
     cancel_timeout_s: float,
     on_status: Callable[[TaskStatus], None] = _ignore,
 ) -> Task:
     """Sends `text` as a new task (one piece of work with its own id and state) to the server
-    `card` describes, and returns the task when it has ended. `on_status` gets every status
-    update on the way.
+    `card` describes, and returns the task when it has ended. `context_id` names the conversation
+    it belongs to: a new one, or one to continue. `on_status` gets every status update on the way.
 
     If the caller stops waiting (it is cancelled, or its `asyncio.timeout` ends), the server is
     told to cancel the task, for at most `cancel_timeout_s`: otherwise it would go on, and cost
@@ -54,7 +55,7 @@ async def run_task(
     """
     message = Message(
         message_id=str(uuid4()),
-        context_id=str(uuid4()),  # a conversation of its own (ADR-0001 §2)
+        context_id=context_id,
         role=Role.ROLE_USER,
         parts=[Part(text=text)],
         metadata=metadata,

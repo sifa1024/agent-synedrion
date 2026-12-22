@@ -168,7 +168,12 @@ async def test_serve_answers_isolates_keys_and_leaves_nothing_running(
     async with httpx.AsyncClient(headers=headers, timeout=30) as httpx_client:
         card = await fetch_leader_card(httpx_client, leader_url=leader_url)
         ask_leader = partial(
-            ask, card=card, httpx_client=httpx_client, asked_for={}, on_progress=print
+            ask,
+            card=card,
+            httpx_client=httpx_client,
+            context_id="c",
+            asked_for={},
+            on_progress=print,
         )
         answer = await ask_leader("- hello")
         assert (answer.failed, answer.text) == (False, "echo - hello")

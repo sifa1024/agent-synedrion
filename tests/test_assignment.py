@@ -3,6 +3,7 @@
 - a required label with no candidate stops with an actionable message
 - scarce slots are filled first
 - pins override scoring, but not a required label
+- an agent that failed in a slot isn't chosen for it again, pinned or not
 - the same inputs always produce the same team (determinism)
 - with models from two providers, the team uses both (diversity)
 - price counts: relative to the dearest agent, 0 for local, highest for unknown
@@ -91,6 +92,17 @@ def test_pin_overrides_score(settings: Settings) -> None:
 
     assert assignment.agent_id == "weak"
     assert assignment.pinned
+
+
+@pytest.mark.parametrize("pinned", [True, False])
+def test_failed_agent_is_not_chosen_again(settings: Settings, pinned: bool) -> None:
+    settings.assignment.pins = {"worker": "strong"} if pinned else {}
+    agents = [_agent("strong", "tier:frontier", price=1), _agent("weak", "tier:fast", price=1)]
+    slot = Slot(id="w", role="worker", failed=frozenset({"strong"}))
+
+    [assignment] = assign([slot], Registry(agents), settings.assignment)
+
+    assert (assignment.agent_id, assignment.pinned) == ("weak", False)
 
 
 def test_pin_does_not_override_a_required_label(settings: Settings) -> None:

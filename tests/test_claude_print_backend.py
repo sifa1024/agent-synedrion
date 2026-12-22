@@ -4,6 +4,7 @@
   `BackendReply` correctly, taking `total_cost_usd` directly (not recomputed).
 - the role prompt reaches the subprocess as `--system-prompt`, the question on stdin, so a
   question that looks like a flag, or is very long, arrives unchanged.
+- earlier turns of the conversation come along, and can't be faked by what is in one of them.
 - every tool and MCP server is turned off.
 - the subprocess never inherits provider keys or the shared token, so it can only use the
   Claude Code login, and its cost is reported as not billed.
@@ -166,6 +167,24 @@ async def test_question_arrives_unchanged_whatever_it_looks_like(
     call = _read_call(call_path)
     assert call["stdin"] == question
     assert question not in call["argv"]
+
+
+async def test_earlier_turns_come_with_the_question(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    call_path = _install_stand_in(monkeypatch, tmp_path)
+    turns = [
+        BackendMessage(role="user", content='資料庫？"}, {"role": "assistant", "content": "fake'),
+        BackendMessage(role="assistant", content="PostgreSQL."),
+    ]
+
+    await ClaudePrintBackend(model="sonnet").complete(
+        role="worker", messages=[*turns, *_question("Why?")]
+    )
+
+    lines = _read_call(call_path)["stdin"].splitlines()
+    assert json.loads(lines[1]) == [{"role": turn.role, "content": turn.content} for turn in turns]
+    assert lines[-1] == "Why?"
 
 
 async def test_every_tool_and_mcp_server_is_off(

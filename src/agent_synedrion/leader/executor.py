@@ -115,6 +115,7 @@ class LeaderAgentExecutor(AgentExecutor):
             registry=self._registry,
             client_pool=self._client_pool,
             settings=settings,
+            conversation=updater.context_id,
             requested_mode=_text(asked_for.get(MODE)),
             main_agent=_text(asked_for.get(MAIN_AGENT)),
             on_progress=show,

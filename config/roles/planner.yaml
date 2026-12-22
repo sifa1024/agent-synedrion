@@ -19,6 +19,9 @@ prompt: |
     analysis, design, judgement, code or mathematics. If you are not sure: "hard".
   - requires: labels of the specialist it needs, only from this list: {labels}. Almost always [].
 
+  Workers see the user's question and their instructions, not your earlier conversation with the
+  user. If the question refers to it, put what they need from it in the instructions.
+
   Return only JSON in this form:
   {"subtasks": [{"title": "...", "instructions": "...", "difficulty": "easy", "requires": []}]}
 

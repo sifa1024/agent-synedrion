@@ -22,8 +22,9 @@ from agent_synedrion.agent.backends.base import Backend, BackendMessage, Backend
 from agent_synedrion.agent.backends.fake import DEFAULT_USAGE, FakeBackend
 from agent_synedrion.chat import cost_lines
 from agent_synedrion.common.metadata import COST_REPORT, COST_USD, TEAM
-from agent_synedrion.common.schemas import Assignment, CostReport, Price
+from agent_synedrion.common.schemas import CostReport, Price
 from agent_synedrion.config import ModelEntry, Settings, load_mode, load_role
+from agent_synedrion.leader.assignment import Slot
 from agent_synedrion.leader.modes.base import Mode
 from agent_synedrion.leader.modes.single import SingleMode
 from agent_synedrion.leader.run import QuestionRun
@@ -68,15 +69,13 @@ class _SubscriptionBackend(Backend):
 
 
 class _EveryAgentInTurn(Mode):
-    """Asks every agent the question, one after the other."""
+    """Asks the cheap agent, then the strong one."""
 
     async def run(self, *, question: str, run: QuestionRun) -> str:
         role = load_role(CONFIG / "roles", "answerer")
-        for agent_id in ("cheap", "strong"):
-            assignment = Assignment(
-                slot_id=agent_id, role=role.id, agent_id=agent_id, pinned=False, score=0, terms={}
-            )
-            await run.call(assignment, role, text=question, step=agent_id)
+        slots = [Slot(id="one", role=role.id, easy=True), Slot(id="two", role=role.id)]
+        for assignment in run.assign(slots):
+            await run.call(assignment, role, text=question, step=assignment.agent_id)
         return "done"
 
 

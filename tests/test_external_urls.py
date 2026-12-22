@@ -99,7 +99,9 @@ async def test_card_with_an_unsafe_url_is_refused(
     assert entry.unavailable_reason is not None
     assert "https" in entry.unavailable_reason or "another server" in entry.unavailable_reason
     pool = ClientPool(registry, internal_token="internal-test-token", transport=server)  # noqa: S106
-    reply = await pool.send("r", role="answerer", role_prompt="p", text="?", timeout=5)
+    reply = await pool.send(
+        "r", context_id="c", role="answerer", role_prompt="p", text="?", timeout=5
+    )
     assert not reply.succeeded
     assert server.asked == [("agent.example", f"Bearer {TOKEN}")]  # the card, nothing else
 
@@ -152,7 +154,9 @@ async def test_redirected_question_is_not_followed(monkeypatch: pytest.MonkeyPat
     server = _Server(httpx.Response(307, headers={"location": f"{ELSEWHERE}/a2a"}))
     pool = ClientPool(registry, internal_token="internal-test-token", transport=server)  # noqa: S106
 
-    reply = await pool.send("r", role="answerer", role_prompt="p", text="?", timeout=5)
+    reply = await pool.send(
+        "r", context_id="c", role="answerer", role_prompt="p", text="?", timeout=5
+    )
 
     assert not reply.succeeded
     assert [host for host, _token in server.asked] == ["agent.example"]

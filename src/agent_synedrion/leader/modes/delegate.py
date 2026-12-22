@@ -47,6 +47,7 @@ class DelegateMode(Mode):
                 number,
                 easy=subtask.difficulty == "easy",
                 requires=subtask.requires,
+                with_user=not needs_merging,  # its result is the answer: the next question needs it
             )
             for number, subtask in enumerate(plan.subtasks, start=1)
         ]
@@ -96,7 +97,7 @@ class DelegateMode(Mode):
                 reason = str(error)
                 text = f"{asked}\n\nYour last plan was not usable: {reason}. Return only the JSON."
         raise AgentCallFailed(
-            f"the planner ({planner.agent_id}) returned two unusable plans. The last one: "
+            f"the planner ({run.team[-1].agent_id}) returned two unusable plans. The last one: "
             f"{reason}. `--mode single` answers without a plan; `--main` chooses another planner."
         )
 

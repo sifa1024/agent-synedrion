@@ -96,7 +96,14 @@ async def test_stopping_a_question_stops_every_agent(settings: Settings) -> None
             async with httpx.AsyncClient(headers=headers) as client:
                 leader_card = await fetch_leader_card(client, leader_url=settings.leader.base_url)
                 asking = asyncio.create_task(
-                    ask("?", card=leader_card, httpx_client=client, asked_for={}, on_progress=print)
+                    ask(
+                        "?",
+                        card=leader_card,
+                        httpx_client=client,
+                        context_id="c",
+                        asked_for={},
+                        on_progress=print,
+                    )
                 )
                 assert await asyncio.to_thread(backend.two_are_working.wait, 10)
                 asking.cancel()  # what Ctrl-C does
@@ -138,7 +145,9 @@ async def test_giving_up_on_a_call_cancels_it() -> None:
 
     with serving(build_a2a_app(card, agent), port=port):
         pool = ClientPool(Registry([entry]), internal_token=TOKEN)
-        reply = await pool.send("theirs", role="r", role_prompt="p", text="?", timeout=0.5)
+        reply = await pool.send(
+            "theirs", context_id="c", role="r", role_prompt="p", text="?", timeout=0.5
+        )
         await pool.aclose()
 
         assert reply.error == "theirs did not respond within 0.5s"

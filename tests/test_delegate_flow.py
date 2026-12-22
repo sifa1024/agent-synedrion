@@ -5,8 +5,12 @@
 - one subtask: its result is the answer, and nothing is merged
 - every worker and the synthesizer see the question itself; text from others is marked as data
 - an invalid plan is sent back once; after a second one the question fails and nothing ran
-- a failed worker leaves a gap the synthesizer and the user are told about; if all fail, the
-  question fails
+- if an agent fails, another one takes over in the same conversation, and the user is told; the
+  one that failed isn't asked again there, not even if the user chose it
+- a subtask nobody can do leaves a gap the synthesizer and the user are told about; if that
+  happens to all of them, the question fails
+- a follow-up question comes with the earlier ones and their answers; parallel workers see only
+  their own part
 - subtasks stop before the budget cap, so that merging can still happen; if results can't be
   merged, the user gets each one in full
 - the user sees each step when it starts and when it ends
@@ -18,7 +22,7 @@
 
 import asyncio
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import litellm
@@ -64,6 +68,7 @@ class _Agents:
         self.cost_usd = cost_usd
         self.billed = billed
         self.calls: list[tuple[str, str, str]] = []  # agent, role, text
+        self.histories: list[list[str]] = []  # per call: every turn before that text
         self.running = self.most_at_once = 0
 
     def backend(self, agent_id: str) -> Backend:
@@ -73,6 +78,7 @@ class _Agents:
             async def complete(self, *, role: str, messages: list[BackendMessage]) -> BackendReply:
                 text = messages[-1].content
                 agents.calls.append((agent_id, role, text))
+                agents.histories.append([message.content for message in messages[1:-1]])
                 agents.running += 1
                 agents.most_at_once = max(agents.most_at_once, agents.running)
                 await asyncio.sleep(0.05)
@@ -117,6 +123,7 @@ async def _ask(
     *,
     models: list[ModelEntry] = MODELS,
     default_mode: str = "auto",
+    questions: Sequence[str] = ("why?",),
     on_progress: Callable[[str], None] = lambda _step: None,
     usage_log: UsageLog | None = None,
     **metadata: str | float,
@@ -138,6 +145,7 @@ async def _ask(
         models,
         backends,
         mode,
+        questions=questions,
         metadata=metadata,
         on_progress=on_progress,
         usage_log=usage_log,
@@ -212,7 +220,7 @@ async def test_every_step_is_shown(settings: Settings) -> None:
     assert (steps[0], steps[-1]) == ("Planning (strong) ...", "Merging: done (0s)")
     assert {"Working on: Part 1 (cheap) ...", "Working on: Part 2 (strong) ..."} <= set(steps)
     ended = [step.rsplit(": ", 1)[1] for step in steps if step.endswith("s)")]
-    assert sorted(ended) == ["done (0s)", "done (0s)", "done (0s)", "failed (0s)"]
+    assert sorted(ended) == ["done (0s)"] * 4 + ["failed (0s)"]
 
 
 async def test_every_call_is_logged_without_its_text(settings: Settings, tmp_path: Path) -> None:
@@ -233,11 +241,12 @@ async def test_every_call_is_logged_without_its_text(settings: Settings, tmp_pat
         ("delegate", "planner"),
         ("delegate", "worker"),
         ("delegate", "worker"),
+        ("delegate", "worker"),  # another agent took over
         ("delegate", "synthesizer"),
         ("single", "answerer"),
     ]
     assert len({call["question_id"] for call in calls}) == 2
-    assert sorted(call["outcome"] for call in calls) == ["done"] * 4 + ["failed"]
+    assert sorted(call["outcome"] for call in calls) == ["done"] * 5 + ["failed"]
     assert calls[0]["agent_id"] == "strong"
     assert calls[0]["cost_usd"] == 0.001
     assert calls[0]["usage"] == DEFAULT_USAGE.model_dump()
@@ -273,9 +282,73 @@ async def test_second_unusable_plan_fails_the_question(settings: Settings) -> No
     assert agents.by_role("worker") == []
 
 
-async def test_failed_worker_leaves_a_named_gap(settings: Settings) -> None:
+@pytest.mark.parametrize("chosen", [{}, {MAIN_AGENT: "strong"}], ids=["assigned", "chosen"])
+async def test_another_model_takes_over_the_conversation(
+    settings: Settings, chosen: dict[str, str]
+) -> None:
+    """The main agent runs out of quota after it made the plan."""
+    plan = _plan("easy", "easy")
+    agents = _Agents(planner=[plan], synthesizer=[RuntimeError("limit reached"), "merged"])
+
+    task = await _ask(settings, agents, **chosen)
+
+    assert _answer(task) == "merged"
+    assert agents.by_role("synthesizer") == ["strong", "cheap"]
+    [_question, its_plan] = agents.histories[-1]  # what `strong` was asked, and answered
+    assert its_plan == plan
+    assert _notes(task) == "cheap took over as synthesizer. strong: limit reached"
+
+
+async def test_agent_that_failed_is_not_asked_again(settings: Settings) -> None:
+    agents = _Agents(planner=[RuntimeError("limit reached"), _plan("easy", "easy")])
+
+    await _ask(settings, agents, **{MAIN_AGENT: "strong"})
+
+    assert agents.by_role("planner") == ["strong", "cheap"]
+    assert agents.by_role("synthesizer") == ["cheap"]
+
+
+async def test_taking_over_counts_towards_the_call_limit(settings: Settings) -> None:
+    settings.limits.max_calls_per_question = 1
+    agents = _Agents(planner=[RuntimeError("limit reached")])
+
+    assert "max_calls_per_question" in _failure(await _ask(settings, agents))
+    assert len(agents.calls) == 1
+
+
+@pytest.mark.parametrize("difficulties", [["easy"], ["easy", "easy"]], ids=["one-part", "merged"])
+async def test_follow_up_question_knows_the_answer_before_it(
+    settings: Settings, difficulties: list[str]
+) -> None:
     agents = _Agents(
-        planner=[_plan("easy", "hard")], worker=["fine", RuntimeError("outage")], synthesizer=["ok"]
+        planner=[_plan(*difficulties), _plan("easy")],
+        worker=[*["the answer"] * len(difficulties), "more about it"],
+        synthesizer=["the answer"],
+    )
+
+    task = await _ask(settings, agents, questions=["first?", "and then?"])
+
+    assert _answer(task) == "more about it"
+    planning = [call[1] for call in agents.calls].index("planner", 1)
+    assert "first?" in agents.histories[planning][0]
+    assert agents.histories[planning][-1] == "the answer"
+    assert "and then?" in agents.calls[planning][2]
+
+
+async def test_parallel_workers_only_see_their_own_part(settings: Settings) -> None:
+    agents = _Agents(planner=[_plan("easy", "easy")])
+
+    await _ask(settings, agents)
+
+    histories = zip(agents.calls, agents.histories, strict=True)
+    assert [history for (_, role, _), history in histories if role == "worker"] == [[], []]
+
+
+async def test_subtask_nobody_can_do_leaves_a_named_gap(settings: Settings) -> None:
+    agents = _Agents(
+        planner=[_plan("easy", "hard")],
+        worker=["fine", RuntimeError("outage"), RuntimeError("outage")],
+        synthesizer=["ok"],
     )
 
     task = await _ask(settings, agents)
@@ -286,19 +359,17 @@ async def test_failed_worker_leaves_a_named_gap(settings: Settings) -> None:
 
 
 async def test_question_fails_if_every_worker_fails(settings: Settings) -> None:
-    agents = _Agents(
-        planner=[_plan("easy", "hard")], worker=[RuntimeError("one"), RuntimeError("two")]
-    )
+    agents = _Agents(planner=[_plan("easy", "hard")], worker=[RuntimeError("no")] * 4)
 
     reason = _failure(await _ask(settings, agents))
 
-    assert "one" in reason
-    assert "two" in reason
+    assert "Part 1: " in reason
+    assert "Part 2: " in reason
     assert agents.by_role("synthesizer") == []
 
 
 async def test_failing_planner_fails_the_question(settings: Settings) -> None:
-    agents = _Agents(planner=[RuntimeError("outage")])
+    agents = _Agents(planner=[RuntimeError("outage")] * 2)
 
     assert "outage" in _failure(await _ask(settings, agents))
 
@@ -379,7 +450,7 @@ async def test_results_that_cannot_be_merged_are_shown_in_full(
         cost_usd=0.1 if why == "budget" else 0.001,
         planner=[_plan("easy", "hard")],
         worker=[f"{long} end-a", f"{long} end-b"],
-        synthesizer=[RuntimeError("prompt is too long")],
+        synthesizer=[RuntimeError("prompt is too long")] * 2,
     )
 
     task = await _ask(settings, agents)

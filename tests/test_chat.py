@@ -3,6 +3,7 @@
 - an answer arrives with its cost report; a failure arrives with its reason.
 - a leader that is down, or that rejects the token, gives a clear next step.
 - every call says which model answered, and which one was configured if that differs.
+- the questions of one session are one conversation, and the next session starts a new one.
 - `--budget` goes with the question, and can't be a number that is no limit.
 - cost is always labelled: unknown as unknown, equivalent as not billed.
 - the first Ctrl-C at the prompt exits.
@@ -59,7 +60,12 @@ async def _ask(settings: Settings, question: str, *, token: str = TOKEN) -> Answ
     ) as httpx_client:
         card = await fetch_leader_card(httpx_client, leader_url=LEADER_URL)
         return await ask(
-            question, card=card, httpx_client=httpx_client, asked_for={}, on_progress=print
+            question,
+            card=card,
+            httpx_client=httpx_client,
+            context_id="c",
+            asked_for={},
+            on_progress=print,
         )
 
 
@@ -222,6 +228,29 @@ def test_stopped_question_shows_its_cost(
     assert "$0.0020" in result.output
     assert ("the next answer" in result.output) == (not one_shot)
     assert result.exit_code == (130 if one_shot else 0)
+
+
+def test_one_session_is_one_conversation(
+    monkeypatch: pytest.MonkeyPatch, settings: Settings
+) -> None:
+    conversations: list[str] = []
+
+    async def fake_card(*_: object, **__: object) -> None:
+        return None
+
+    async def fake_ask(*_: object, context_id: str, **__: object) -> Answer:
+        conversations.append(context_id)
+        return Answer(text="ok", failed=False, cost=None)
+
+    monkeypatch.setattr(cli, "_load_settings_and_token", lambda: (settings, TOKEN))
+    monkeypatch.setattr(cli, "fetch_leader_card", fake_card)
+    monkeypatch.setattr(cli, "ask", fake_ask)
+
+    CliRunner().invoke(app, ["chat"], input="why?\nand then?\n\n")
+    CliRunner().invoke(app, ["chat"], input="something else?\n\n")
+
+    first, second, other = conversations
+    assert first == second != other
 
 
 def test_first_ctrl_c_at_the_prompt_exits(settings: Settings) -> None:

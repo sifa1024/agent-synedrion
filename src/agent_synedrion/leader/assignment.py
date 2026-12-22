@@ -30,6 +30,8 @@ class Slot:
     prefers: tuple[str, ...] = ()
     easy: bool = False  # quality doesn't count, so a cheap agent wins (ADR-0004, M4)
     leads: bool = False  # plans, merges or answers alone: what the main agent does (ADR-0001)
+    with_user: bool = False  # works in the conversation with the user, not in one of its own
+    failed: frozenset[str] = frozenset()  # agents that could not do it
 
 
 def build_slot(
@@ -38,9 +40,12 @@ def build_slot(
     *,
     easy: bool = False,
     leads: bool = False,
+    with_user: bool = False,
     requires: Sequence[str] = (),
 ) -> Slot:
-    """The `number`th place for `config`'s role."""
+    """The `number`th place for `config`'s role. Whoever leads works in the conversation with
+    the user.
+    """
     return Slot(
         id=f"{config.role}-{number}",
         role=config.role,
@@ -48,6 +53,7 @@ def build_slot(
         prefers=tuple(config.prefers),
         easy=easy,
         leads=leads,
+        with_user=with_user or leads,
     )
 
 
@@ -72,7 +78,7 @@ def _candidates(slot: Slot, registry: Registry, pinned: str | None) -> list[Regi
         reasons = "; ".join(f"{e.id}: {e.unavailable_reason}" for e in registry.all())
         raise AssignmentError(f"no agent is available ({reasons or 'none are configured'})")
 
-    candidates = registry.candidates(list(slot.requires))
+    candidates = [e for e in registry.candidates(list(slot.requires)) if e.id not in slot.failed]
     if pinned is not None:
         candidates = [entry for entry in candidates if entry.id == pinned]
         if not candidates:
@@ -104,12 +110,13 @@ def assign(
     main_agent: str | None = None,
 ) -> list[Assignment]:
     """One agent per slot, in the order `slots` were given. `team` is who was picked for this
-    question before; `main_agent` fills every slot that leads, whatever the settings say.
+    question before; `main_agent` fills every slot that leads, whatever the settings say. An
+    agent that failed in a slot isn't chosen for it again, not even if the user chose it.
     """
-    pins = {
-        slot.id: main_agent if slot.leads and main_agent else settings.pins.get(slot.role)
-        for slot in slots
-    }
+    pins: dict[str, str | None] = {}
+    for slot in slots:
+        pin = main_agent if slot.leads and main_agent else settings.pins.get(slot.role)
+        pins[slot.id] = None if pin in slot.failed else pin
     candidates = {slot.id: _candidates(slot, registry, pins[slot.id]) for slot in slots}
     costs = _relative_costs(registry.available())
     providers_used = {
