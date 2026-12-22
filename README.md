@@ -10,7 +10,7 @@ A self-hosted chat where several AI agents work on your question together, conne
 
 - **Model**: what thinks. You add your own (any provider LiteLLM supports, or a local model). agent-synedrion ships with none.
 - **Mode**: how the team works. **delegate**: a planner splits the question if that helps, cheap models take the easy parts and strong ones the hard parts, and the results are merged. **single**: the best agent answers alone. By default agent-synedrion picks: delegate as soon as you have two agents.
-- **Context**: agents remember the conversation, so you can ask follow-up questions. If a model fails or runs out of quota, another one goes on with the same conversation, and you are told.
+- **Context**: agents remember the conversation, so you can ask follow-up questions. If a model fails or runs out of quota, another one goes on with the same conversation, and you are told. If that could cost you money and the first one didn't, you are asked first.
 - **Cost**: every answer shows what it cost, broken down by agent.
 
 ## Quick start

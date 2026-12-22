@@ -48,10 +48,10 @@ sequenceDiagram
 | `leader/usage_log.py` | One line per call in `data/usage.jsonl`: numbers and names, never text. |
 | `a2a/client.py` | Runs a task on another server: follows its updates, and cancels it if nobody waits any more. The leader and `chat` share it. |
 | `tiers.py` | The rule that turns a price into a tier. The agent host and the leader share it. |
-| `agent/host.py`, `agent/executor.py` | Keep each conversation, for all agents of the host together. |
+| `leader/conversation.py` | What was said before, sent along with every message in that conversation. |
 | `leader/assignment.py` | Leaves quality out for easy subtasks; sees the whole team; knows which slots the main agent fills. |
-| `leader/budget.py`, `leader/run.py` | Keep money and one call for merging; check limits when a call's turn comes; report each step. `run.py` also lets another agent take over when one fails. |
-| `leader/executor.py` | Streams progress. On a cancellation, waits until every agent has stopped, then says what was spent. |
+| `leader/budget.py`, `leader/run.py` | Keep money and one call for merging; check limits when a call's turn comes; report each step. `run.py` also lets another agent take over when one fails, and asks you first if that may cost money. |
+| `leader/executor.py` | Streams progress. Asks you something in the middle of a question (A2A's `input-required`). On a cancellation, waits until every agent has stopped, then says what was spent. |
 | `leader/client_pool.py` | A call's time starts when its turn comes. Works out an external agent's cost from its tokens. |
 | `leader/registry.py`, `cli.py` | `agent add` asks which model an external agent runs; its tier follows from that. |
 | `agent/backends/claude_print.py` | Reports which model really answered. Claude Code may no longer switch models by itself. |
@@ -78,7 +78,10 @@ sequenceDiagram
   (ADR-0001 and ADR-0008 amendments).
 - **An agent is a place in a conversation; the model in it can be replaced.** If one runs out of
   quota or fails, the next best one goes on where it stopped, whichever model that is. The
-  agent host keeps the conversation, so nothing has to be handed over (ADR-0001 amendment).
+  leader keeps the conversation and sends it along, so an external agent can do it too
+  (ADR-0001 amendments).
+- **A subscription never turns into a bill by itself.** Before an agent that may cost money takes
+  over from one that doesn't, `chat` asks you (ADR-0003 amendment).
 - **Your choice is never replaced silently.** If the agent you chose fails, the answer says who
   took over and why. If it wasn't available to begin with, the question fails and says so.
 
@@ -133,15 +136,15 @@ Without a question, `chat` keeps asking for the next one, which can refer to ear
 - Conversations are in memory: restarting `serve` forgets them. A long one is sent in full with
   each call, so its later questions cost more.
 - Which quota is used up isn't remembered: each new question tries that agent first again.
-- A follow-up question doesn't know what an external agent answered, or results that couldn't be
-  merged: neither is in the conversation we keep.
+- While `chat` waits for your yes or no, the time of the question (600 seconds) runs on.
 - Real models haven't been tried yet, and neither has a real "limit reached" message.
 - `agent list` still shows only your own models, not external agents.
 
 ## Tests that show it
 
 - `tests/test_delegate_flow.py`: the whole flow, difficulty, bad plans, failed workers, both
-  limits, unmerged results, taking over, follow-up questions, `auto`, `--mode`, `--main`, `--budget`, progress and the usage log.
+  limits, unmerged results, taking over, asking before it costs
+  money, follow-up questions, `auto`, `--mode`, `--main`, `--budget`, progress and the usage log.
 - `tests/test_budget.py`, `tests/test_client_pool.py`: what counts towards the budget.
 - `tests/test_plan.py`: which plans are refused, and what the planner may be told.
 - `tests/test_stopping.py`: stopping a question stops every agent, through real servers.
