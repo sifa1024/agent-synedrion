@@ -83,7 +83,7 @@ def test_card_generated_per_model() -> None:
 def test_labels_derived_correctly() -> None:
     profiles = {p.id: p for p in build_profiles(_entries())}
 
-    # Only one priced model -> tier:standard (ADR-0004 §2).
+    # Only one priced model, so it is the most expensive one (ADR-0004 §2).
     frontier = profiles["frontier-model"]
     assert frontier.labels() == [
         "cap:json",
@@ -91,7 +91,7 @@ def test_labels_derived_correctly() -> None:
         "cap:reasoning",
         "cap:tools",
         "provider:acme",
-        "tier:standard",
+        "tier:frontier",
     ]
 
     local = profiles["local-model"]

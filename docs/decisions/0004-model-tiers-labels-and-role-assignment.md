@@ -55,6 +55,9 @@ two runs because a remote fetch happened to succeed or fail."
 
 ### 2. Tier: a relative ranking by price
 
+> The split into thirds below was replaced on 2026-12-22 by a share of the highest price;
+> see "Tiers follow the price gap" at the end. The rest of this section still applies.
+
 ```
 blended_price = (3 × input_price + 1 × output_price) / 4      # USD per 1M tokens
 ```
@@ -224,3 +227,29 @@ unknown cost turned into 0. §1a's precedence becomes `pricing`, `pricing_ref`,
 `tier: local`, then the `litellm` lookup. It comes before the lookup because a local copy
 of an open model can share its id with a hosted, paid one. A local server the user has not
 declared stays unknown, and `doctor` suggests `tier: local`.
+
+**Tiers follow the price gap, not the position in a list** (replaces §2's split into
+thirds). Each model's blended price is compared with the highest one:
+
+| Price, as a share of the highest | Tier |
+|---|---|
+| 60% or more | `frontier` |
+| 30% to 60% | `standard` |
+| under 30% | `fast` |
+
+Splitting a sorted list into thirds always produced a spread, whether or not there was one:
+
+- Two models at the same price became `frontier` and `fast`, decided by their order in
+  `models.yaml`. So did three: one of each.
+- A single paid model was `standard`, so next to a local model it lost: `Q` 0.6 minus its
+  cost 0.5 is below the local model's 0.4. The leader sent questions to the local model.
+
+Now the same price always means the same tier, and adding a cheaper model never changes
+the others. It is still relative, so §2's reason for not using fixed prices holds. The two
+cutoffs are a judgement: with LiteLLM's prices they split today's large / medium / small
+line-ups (Opus 5, Sonnet 5.5, Haiku 4.5; Gemini 3.1 Pro, 3.6 Flash, 3.1 Flash-Lite) into
+three tiers, and avoid the common price ratios 1/2, 1/3 and 1/4.
+
+Known limitation: one extremely expensive model pushes all the others down to `fast`. A
+model with its own `tier:` in `models.yaml` is left out of the comparison, so setting one on
+the expensive model restores the others.

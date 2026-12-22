@@ -83,7 +83,8 @@ All in `tests/test_agent_card.py`:
 
 - `test_card_generated_per_model` — one Agent Card per configured model.
 - `test_labels_derived_correctly` — cap/tier/provider labels match ADR-0004 §2-§3, including the
-  single-priced-model → `tier:standard` and zero-priced → `tier:local` cases.
+  single-priced-model → `tier:standard` (`tier:frontier` since M3.5) and zero-priced →
+  `tier:local` cases.
 - `test_card_never_contains_a_secret` — an env var's value, and its name, never appear in a card
   even when the key is set in the environment while the card is built.
 - `test_host_card_route_auth` (parametrized) — missing/wrong bearer token → 401; non-loopback

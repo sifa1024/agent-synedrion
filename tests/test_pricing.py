@@ -9,6 +9,8 @@
   (not just tiering).
 - `tier: local` prices a model at 0, below an explicit price but above the lookup, all the
   way to the backend's own cost (ADR-0004, 2026-12-22 amendment).
+- a tier depends on how far a model's price is from the most expensive one's, never on how
+  many models there are; a model with its own `tier:` doesn't affect the others.
 - `build_profiles` never lets LiteLLM print its "Provider List" banner to the console.
 
 Monkeypatches `litellm.get_model_info`/`get_llm_provider`: no network call, no key needed.
@@ -194,6 +196,49 @@ async def test_declared_local_model_reports_zero_cost_per_call(
     )
 
     assert reply.cost_usd == 0
+
+
+def _priced(model_id: str, blended: float, *, tier: str | None = None) -> ModelEntry:
+    price = Price(input_per_mtok=blended, output_per_mtok=blended)
+    return ModelEntry(id=model_id, litellm="acme/x", pricing=price, tier=tier)
+
+
+@pytest.mark.parametrize(
+    ("prices", "expected"),
+    [
+        ([4], ["frontier"]),
+        ([4, 4], ["frontier", "frontier"]),
+        ([10, 8], ["frontier", "frontier"]),
+        ([10, 4], ["frontier", "standard"]),
+        ([10, 0.2], ["frontier", "fast"]),
+        ([0.2, 4, 10], ["fast", "standard", "frontier"]),
+        ([10, 10, 10, 0.2], ["frontier", "frontier", "frontier", "fast"]),
+    ],
+)
+def test_tier_follows_the_price_gap_not_the_number_of_models(
+    monkeypatch: pytest.MonkeyPatch, prices: list[float], expected: list[str]
+) -> None:
+    monkeypatch.setattr(litellm, "get_model_info", _fake_get_model_info({}))
+
+    profiles = build_profiles([_priced(f"m{i}", price) for i, price in enumerate(prices)])
+
+    assert [profile.tier_label for profile in profiles] == [f"tier:{tier}" for tier in expected]
+
+
+def test_model_with_its_own_tier_does_not_affect_the_others(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(litellm, "get_model_info", _fake_get_model_info({}))
+
+    profiles = build_profiles(
+        [_priced("very-expensive", 67.5, tier="standard"), _priced("a", 10), _priced("b", 4)]
+    )
+
+    assert [profile.tier_label for profile in profiles] == [
+        "tier:standard",
+        "tier:frontier",
+        "tier:standard",
+    ]
 
 
 def test_claude_print_entry_tiers_via_pricing_ref(monkeypatch: pytest.MonkeyPatch) -> None:
