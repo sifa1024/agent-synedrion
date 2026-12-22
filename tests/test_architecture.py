@@ -65,6 +65,17 @@ def test_code_used_by_both_sides_imports_neither(name: str) -> None:
     assert not offenders, f"{name} must not depend on either side, found: {offenders}"
 
 
+def test_only_entry_points_read_config_files() -> None:
+    readers = {
+        str(path.relative_to(SRC))
+        for path in SRC.rglob("*.py")
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, ast.ImportFrom) and node.module == "agent_synedrion.config"
+        if any(alias.name.startswith(("load_", "read_")) for alias in node.names)
+    }
+    assert readers == {"cli.py", "agent/__main__.py", "leader/__main__.py"}
+
+
 def test_cli_and_leader_start_without_litellm() -> None:
     """LiteLLM is slow to import, and only the agent host has any use for it."""
     code = (

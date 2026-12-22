@@ -4,9 +4,9 @@ No planner and no synthesizer. It is the cheap path for questions that don't nee
 and the baseline that any claim about delegate mode has to beat.
 """
 
-from pathlib import Path
+from collections.abc import Mapping
 
-from agent_synedrion.config import load_mode, load_role
+from agent_synedrion.config import ModeConfig, RoleConfig
 from agent_synedrion.leader.assignment import Slot
 from agent_synedrion.leader.errors import AgentCallFailed
 from agent_synedrion.leader.modes.base import Mode
@@ -16,15 +16,15 @@ from agent_synedrion.leader.run import QuestionRun
 class SingleMode(Mode):
     """Picks the best agent for one slot and returns its answer."""
 
-    def __init__(self, *, modes_dir: Path, roles_dir: Path) -> None:
-        [slot] = load_mode(modes_dir, "single").slots
+    def __init__(self, config: ModeConfig, roles: Mapping[str, RoleConfig]) -> None:
+        [slot] = config.slots
         self._slot = Slot(
             id=f"{slot.role}-1",
             role=slot.role,
             requires=tuple(slot.requires),
             prefers=tuple(slot.prefers),
         )
-        self._role = load_role(roles_dir, slot.role)
+        self._role = roles[slot.role]
 
     async def run(self, *, question: str, run: QuestionRun) -> str:
         [assignment] = run.assign([self._slot])

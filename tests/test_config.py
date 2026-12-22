@@ -1,6 +1,7 @@
 """Config files: the committed defaults load, and unsafe values are refused.
 
 - `config/agent_synedrion.yaml`, every mode and every role it ships with are valid.
+- models.yaml and registry.yaml may be missing or list nothing.
 - a server can't be configured to listen beyond this machine (AGENTS.md §7).
 - a limit can't be zero, negative or infinite, which would switch it off.
 """
@@ -11,7 +12,14 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from agent_synedrion.config import Settings, load_mode, load_role, load_settings
+from agent_synedrion.config import (
+    Settings,
+    load_external_agents,
+    load_mode,
+    load_model_entries,
+    load_role,
+    load_settings,
+)
 
 CONFIG = Path(__file__).resolve().parents[1] / "config"
 
@@ -23,6 +31,16 @@ def test_committed_config_is_valid() -> None:
     for path in (CONFIG / "modes").glob("*.yaml"):
         for slot in load_mode(CONFIG / "modes", path.stem).slots:
             assert load_role(CONFIG / "roles", slot.role).prompt
+
+
+@pytest.mark.parametrize("content", [None, "", "models:\nexternal_agents:\n"])
+def test_no_models_and_no_external_agents_is_valid(tmp_path: Path, content: str | None) -> None:
+    path = tmp_path / "some.yaml"
+    if content is not None:
+        path.write_text(content, encoding="utf-8")
+
+    assert load_model_entries(path) == []
+    assert load_external_agents(path) == []
 
 
 @pytest.mark.parametrize("address", ["0.0.0.0", "192.168.1.10", "::"])  # noqa: S104

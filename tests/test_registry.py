@@ -8,8 +8,6 @@
 - `candidates()` filters by label correctly.
 """
 
-from pathlib import Path
-
 import httpx
 import litellm
 import pytest
@@ -21,7 +19,7 @@ from agent_synedrion.agent.backends.fake import FakeBackend
 from agent_synedrion.agent.card import build_agent_card
 from agent_synedrion.agent.host import build_host_app
 from agent_synedrion.agent.profile import build_profiles
-from agent_synedrion.config import ModelEntry
+from agent_synedrion.config import ExternalAgentEntry, ModelEntry
 from agent_synedrion.leader.registry import build_registry
 
 TOKEN = "internal-test-token"  # noqa: S105 -- not a real secret, test fixture only
@@ -71,37 +69,23 @@ def _combined_app(
     )
 
 
-def _write_models_yaml(tmp_path: Path, agent_id: str = "frontier-model") -> Path:
-    path = tmp_path / "models.yaml"
-    path.write_text(f"models:\n  - id: {agent_id}\n    litellm: acme/frontier\n", encoding="utf-8")
-    return path
+MODELS = [ModelEntry(id="frontier-model", litellm="acme/frontier")]
 
 
-def _write_registry_yaml(tmp_path: Path, *, card_url: str, token_env: str | None = None) -> Path:
-    path = tmp_path / "registry.yaml"
-    token_line = f"    token_env: {token_env}\n" if token_env else ""
-    path.write_text(
-        f"external_agents:\n  - id: remote-agent\n    card_url: {card_url}\n{token_line}",
-        encoding="utf-8",
-    )
-    return path
-
-
-async def test_internal_and_external_agents_both_discovered(tmp_path: Path) -> None:
+async def test_internal_and_external_agents_both_discovered() -> None:
     internal_card = _internal_card("frontier-model")
     external_card = _external_card("remote-agent")
     app = _combined_app(internal_card=internal_card, external_card=external_card)
     transport = httpx.ASGITransport(app=app)
 
-    models_path = _write_models_yaml(tmp_path)
-    registry_path = _write_registry_yaml(
-        tmp_path, card_url="http://127.0.0.1/external/.well-known/agent-card.json"
+    external = ExternalAgentEntry(
+        id="remote-agent", card_url="http://127.0.0.1/external/.well-known/agent-card.json"
     )
 
     async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1") as httpx_client:
         registry = await build_registry(
-            models_path=models_path,
-            registry_path=registry_path,
+            models=MODELS,
+            external_agents=[external],
             agent_host_base_url="http://127.0.0.1/host",
             internal_token=TOKEN,
             httpx_client=httpx_client,
@@ -120,7 +104,7 @@ async def test_internal_and_external_agents_both_discovered(tmp_path: Path) -> N
 
 
 async def test_external_agent_uses_its_own_token_not_the_internal_one(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("REMOTE_AGENT_TOKEN", EXTERNAL_TOKEN)
     internal_card = _internal_card("frontier-model")
@@ -130,9 +114,8 @@ async def test_external_agent_uses_its_own_token_not_the_internal_one(
     )
     transport = httpx.ASGITransport(app=app)
 
-    models_path = _write_models_yaml(tmp_path)
-    registry_path = _write_registry_yaml(
-        tmp_path,
+    external = ExternalAgentEntry(
+        id="remote-agent",
         card_url=(
             "http://127.0.0.1/external/remote-agent/agents/remote-agent/.well-known/agent-card.json"
         ),
@@ -141,8 +124,8 @@ async def test_external_agent_uses_its_own_token_not_the_internal_one(
 
     async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1") as httpx_client:
         registry = await build_registry(
-            models_path=models_path,
-            registry_path=registry_path,
+            models=MODELS,
+            external_agents=[external],
             agent_host_base_url="http://127.0.0.1/host",
             internal_token=TOKEN,
             httpx_client=httpx_client,
@@ -153,21 +136,20 @@ async def test_external_agent_uses_its_own_token_not_the_internal_one(
     assert entry.available
 
 
-async def test_one_failing_card_does_not_stop_the_rest(tmp_path: Path) -> None:
+async def test_one_failing_card_does_not_stop_the_rest() -> None:
     internal_card = _internal_card("frontier-model")
     app = _combined_app(internal_card=internal_card, external_card=_external_card("remote-agent"))
     transport = httpx.ASGITransport(app=app)
 
-    models_path = _write_models_yaml(tmp_path)
     # Points at a path that serves no card at all -- the external agent is unreachable.
-    registry_path = _write_registry_yaml(
-        tmp_path, card_url="http://127.0.0.1/nowhere/.well-known/agent-card.json"
+    external = ExternalAgentEntry(
+        id="remote-agent", card_url="http://127.0.0.1/nowhere/.well-known/agent-card.json"
     )
 
     async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1") as httpx_client:
         registry = await build_registry(
-            models_path=models_path,
-            registry_path=registry_path,
+            models=MODELS,
+            external_agents=[external],
             agent_host_base_url="http://127.0.0.1/host",
             internal_token=TOKEN,
             httpx_client=httpx_client,
@@ -182,21 +164,20 @@ async def test_one_failing_card_does_not_stop_the_rest(tmp_path: Path) -> None:
     assert broken.unavailable_reason
 
 
-async def test_candidates_filters_by_label(tmp_path: Path) -> None:
+async def test_candidates_filters_by_label() -> None:
     internal_card = _internal_card("frontier-model")
     external_card = _external_card("remote-agent")
     app = _combined_app(internal_card=internal_card, external_card=external_card)
     transport = httpx.ASGITransport(app=app)
 
-    models_path = _write_models_yaml(tmp_path)
-    registry_path = _write_registry_yaml(
-        tmp_path, card_url="http://127.0.0.1/external/.well-known/agent-card.json"
+    external = ExternalAgentEntry(
+        id="remote-agent", card_url="http://127.0.0.1/external/.well-known/agent-card.json"
     )
 
     async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1") as httpx_client:
         registry = await build_registry(
-            models_path=models_path,
-            registry_path=registry_path,
+            models=MODELS,
+            external_agents=[external],
             agent_host_base_url="http://127.0.0.1/host",
             internal_token=TOKEN,
             httpx_client=httpx_client,

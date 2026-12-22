@@ -60,6 +60,7 @@ All five checks must pass before a change is considered done.
 - **Share code instead of copying it.** Before writing a helper, look for one that already does the job. Keep separate copies only when sharing would couple parts that must stay independent, and say so in a comment.
 - The first time an A2A concept appears in a file (Agent Card, task, contextId, artifact, status update), add a one-line comment explaining it. The maintainer learns by reading this code.
 - Config is YAML in `config/`; never hard-code model ids, ports or limits.
+- Only the entry points (`cli.py` and the two `__main__.py`) read config files. Everything else is given the values it needs as arguments.
 
 ## 6. Tests
 

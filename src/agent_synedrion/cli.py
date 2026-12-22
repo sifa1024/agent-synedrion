@@ -251,7 +251,7 @@ def _load_settings_and_token() -> tuple[Settings, str]:
 def serve() -> None:
     """Start the agent host and the leader on this machine. Ctrl-C stops both."""
     settings, token = _load_settings_and_token()
-    models = _load_models() if MODELS_PATH.exists() else []
+    models = _load_models()
     external_agents = load_external_agents(REGISTRY_PATH)
     if not models and not external_agents:
         typer.echo(f"No models yet. Add one to {MODELS_PATH} (see config/models.yaml.example).")

@@ -26,7 +26,7 @@ from agent_synedrion.agent.host import build_host_app
 from agent_synedrion.agent.profile import build_profiles
 from agent_synedrion.common.metadata import COST_REPORT, COST_USD, TEAM
 from agent_synedrion.common.schemas import CostReport, Price
-from agent_synedrion.config import ModelEntry, Settings
+from agent_synedrion.config import ModelEntry, Settings, load_mode, load_role
 from agent_synedrion.leader.client_pool import ClientPool
 from agent_synedrion.leader.modes.single import SingleMode
 from agent_synedrion.leader.registry import Registry, RegistryEntry
@@ -91,7 +91,10 @@ async def _ask(settings: Settings, backends: dict[str, Backend]) -> Task:
         ]
     )
     leader = build_leader_app(
-        SingleMode(modes_dir=CONFIG / "modes", roles_dir=CONFIG / "roles"),
+        SingleMode(
+            load_mode(CONFIG / "modes", "single"),
+            {"answerer": load_role(CONFIG / "roles", "answerer")},
+        ),
         registry,
         ClientPool(registry, internal_token=TOKEN, transport=httpx.ASGITransport(app=host)),
         settings,

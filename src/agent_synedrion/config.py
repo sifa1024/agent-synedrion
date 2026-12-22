@@ -1,4 +1,7 @@
-"""Load and validate config files (config/*.yaml) and the environment.
+"""Config files (config/*.yaml and .env): their shapes and how to read them.
+
+Only the entry points read them: `cli.py` and the two `__main__.py`. Everything else is
+given the values it needs as arguments, so it works the same wherever they came from.
 
 Secrets: config files hold env var NAMES only. Values are read from the environment at the
 moment a backend needs them (ADR-0002 §4). Nothing in this module may log a secret value.
@@ -93,6 +96,14 @@ class Settings(BaseModel):
     assignment: AssignmentSettings
 
 
+def _load_entries(path: Path, key: str) -> list[object]:
+    """The list under `key`, or [] if the file doesn't exist: both such files are optional."""
+    if not path.exists():
+        return []
+    raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    return list(raw.get(key) or [])
+
+
 def load_settings(path: Path) -> Settings:
     return Settings.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
 
@@ -171,8 +182,7 @@ class ModelEntry(BaseModel):
 
 def load_model_entries(path: Path) -> list[ModelEntry]:
     """Parses `models.yaml`. Reads structure only: never touches an env var's value."""
-    raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    return [ModelEntry.model_validate(item) for item in raw.get("models", [])]
+    return [ModelEntry.model_validate(item) for item in _load_entries(path, "models")]
 
 
 class ExternalAgentEntry(BaseModel):
@@ -191,11 +201,9 @@ class ExternalAgentEntry(BaseModel):
 
 
 def load_external_agents(path: Path) -> list[ExternalAgentEntry]:
-    """Parses `registry.yaml`. Returns [] if it doesn't exist yet (created by `agent add`)."""
-    if not path.exists():
-        return []
-    raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    return [ExternalAgentEntry.model_validate(item) for item in raw.get("external_agents", [])]
+    """Parses `registry.yaml`, which `agent add` creates."""
+    entries = _load_entries(path, "external_agents")
+    return [ExternalAgentEntry.model_validate(item) for item in entries]
 
 
 def read_dotenv(path: Path) -> dict[str, str]:

@@ -17,6 +17,10 @@ from agent_synedrion.config import (
     REGISTRY_PATH,
     ROLES_DIR,
     SETTINGS_PATH,
+    load_external_agents,
+    load_mode,
+    load_model_entries,
+    load_role,
     load_settings,
 )
 from agent_synedrion.leader.client_pool import ClientPool
@@ -27,9 +31,10 @@ from agent_synedrion.leader.server import build_leader_app
 
 
 def build_mode(mode_id: str) -> Mode:
-    if mode_id == "single":
-        return SingleMode(modes_dir=MODES_DIR, roles_dir=ROLES_DIR)
-    raise SystemExit(f"leader.default_mode is {mode_id!r}, but only 'single' exists so far")
+    if mode_id != "single":
+        raise SystemExit(f"leader.default_mode is {mode_id!r}, but only 'single' exists so far")
+    config = load_mode(MODES_DIR, mode_id)
+    return SingleMode(config, {slot.role: load_role(ROLES_DIR, slot.role) for slot in config.slots})
 
 
 def _print_agents(registry: Registry) -> None:
@@ -48,8 +53,8 @@ async def serve() -> None:
     token = os.environ[settings.auth.token_env]
     async with httpx.AsyncClient() as httpx_client:
         registry = await build_registry(
-            models_path=MODELS_PATH,
-            registry_path=REGISTRY_PATH,
+            models=load_model_entries(MODELS_PATH),
+            external_agents=load_external_agents(REGISTRY_PATH),
             agent_host_base_url=settings.agent_host.base_url,
             internal_token=token,
             httpx_client=httpx_client,

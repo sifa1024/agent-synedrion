@@ -13,8 +13,8 @@ and they may not report cost (shown as unknown).
 
 import asyncio
 import os
+from collections.abc import Iterable
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Literal
 
 import httpx
@@ -24,7 +24,7 @@ from pydantic import ValidationError
 
 from agent_synedrion.common.metadata import PRICING_EXTENSION_URI
 from agent_synedrion.common.schemas import Price
-from agent_synedrion.config import load_external_agents, load_model_entries
+from agent_synedrion.config import ExternalAgentEntry, ModelEntry
 
 
 @dataclass(frozen=True)
@@ -150,8 +150,8 @@ async def _fetch_entry(
 
 async def build_registry(
     *,
-    models_path: Path,
-    registry_path: Path,
+    models: Iterable[ModelEntry],
+    external_agents: Iterable[ExternalAgentEntry],
     agent_host_base_url: str,
     internal_token: str,
     httpx_client: httpx.AsyncClient,
@@ -162,10 +162,6 @@ async def build_registry(
     internal agent's card lives at `{agent_host_base_url}/agents/{id}/.well-known/agent-card.json`.
     `internal_token` is the shared `AGENT_SYNEDRION_TOKEN`, sent only to internal agents.
     """
-    try:
-        model_entries = load_model_entries(models_path)
-    except FileNotFoundError:
-        model_entries = []
     internal = (
         _fetch_entry(
             agent_id=entry.id,
@@ -177,7 +173,7 @@ async def build_registry(
             httpx_client=httpx_client,
             bearer_token=internal_token,
         )
-        for entry in model_entries
+        for entry in models
     )
     external = (
         _fetch_entry(
@@ -190,7 +186,7 @@ async def build_registry(
             httpx_client=httpx_client,
             bearer_token=os.environ.get(entry.token_env) if entry.token_env else None,
         )
-        for entry in load_external_agents(registry_path)
+        for entry in external_agents
     )
     entries = await asyncio.gather(*internal, *external)
     return Registry(list(entries))
