@@ -10,3 +10,10 @@ models:
   #   litellm: ollama/<model-name>
   #   pricing: { input_per_mtok: 0, output_per_mtok: 0 }
   #   labels_add: [role:critic]
+
+  # Claude Code as an agent, using the login you already have in the official CLI (ADR-0007).
+  # - id: claude-worker
+  #   backend: claude_print
+  #   litellm: <model>                  # passed to `claude --model`
+  #   pricing_ref: anthropic/<model-id> # for its tier only
+  #   # key_env: ANTHROPIC_API_KEY      # only to bill an API key instead of that login

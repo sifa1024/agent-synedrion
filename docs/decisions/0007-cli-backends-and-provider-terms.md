@@ -134,11 +134,30 @@ behave like `claude_print` just because they're also "a CLI backend."
 One dispatch point (`agent/backends/factory.py`) picks the implementation from it, used
 by `doctor` and (once it exists, M5) `agent-synedrion serve`.
 
-`--restricted` (removes Bash/PowerShell/code-running tools and WebFetch unless named,
-confines file tools to the working directory, ignores project/local settings, refuses
-`bypassPermissions`) plus a fresh empty `tempfile.TemporaryDirectory()` per call turned
-out to be exactly the "most restrictive mode" AGENTS.md §7 asks for -- built into the
-CLI already, not hand-rolled. In a non-interactive `-p` call it never produced a
-permission prompt it couldn't answer (`permission_denials` came back empty on the one
-real call this was verified against); worth re-confirming if a real task ever needs a
-tool-shaped capability later.
+## Amendment (2026-12-22)
+
+How `claude_print` meets §4's "most restrictive mode". An earlier draft of the amendment
+above said `--restricted` was enough on its own. It is not; checked against `claude`
+2.1.354:
+
+- **Tools.** `--restricted` alone still offers the model about 20 tools (`WebSearch`,
+  `Write`, `SendMessage`, `Skill`, ...) and still loads MCP servers. The backend now also
+  passes `--tools ""` and `--strict-mcp-config`, which leaves none. Side effect: a
+  one-line question went from 13,341 input tokens to 648, and from $0.053 to $0.003 in
+  equivalent cost.
+- **Prompt on stdin, not as an argument.** As an argument, a question starting with `-` is
+  parsed as a flag, and one over about 128 KB can't be passed at all on Linux.
+- **Environment allowlist.** `claude` inherits only what it needs to run and find its own
+  login, not the provider keys and bearer token that `.env` puts in our environment. In
+  particular `ANTHROPIC_API_KEY`, if inherited, takes precedence over the subscription
+  login, so calls we describe as "not billed" would have been billed.
+- **`key_env` opts in to an API key.** Set on a `claude_print` entry, it is passed to
+  `claude` as `ANTHROPIC_API_KEY`, and `doctor` says those calls are billed. If the named
+  variable is unset the call fails; it does not fall back to the subscription.
+- **Cancellation kills the process**, the same as a timeout does. Otherwise a cancelled
+  question would keep using quota.
+
+`codex_exec` and `acp` need the same five checks when they are built.
+
+Still open from §2 and §3: flagging a mismatch between the configured model and the one
+that served the request, and the max-CLI-calls-per-question limit (a leader concern, M4).
