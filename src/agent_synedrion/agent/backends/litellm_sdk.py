@@ -24,8 +24,8 @@ from agent_synedrion.common.settings import ModelEntry
 _DEFAULT_REASONING_EFFORT = "medium"
 
 # Without a timeout, a misconfigured or unreachable model hangs the caller indefinitely
-# (observed via `doctor`, whose whole purpose is a fast per-model check). Not yet
-# user-configurable; a leader-level timeout (ADR-0003 §4-§5) arrives with M4.
+# (observed via `doctor`, whose whole purpose is a fast per-model check). The agent host
+# passes `limits.subtask_timeout_s` instead.
 _DEFAULT_TIMEOUT_S = 60.0
 
 # LiteLLM retries failed calls with backoff by default; one retry already multiplies the

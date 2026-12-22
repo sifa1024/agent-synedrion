@@ -24,8 +24,8 @@ from agent_synedrion.common.schemas import Usage
 from agent_synedrion.common.settings import ModelEntry
 
 # Startup (loading Claude Code itself) plus inference can take longer than a direct API
-# call; generous relative to litellm_sdk.py's 60s default, not yet user-configurable (a
-# leader-level timeout, ADR-0003 §4-§5, arrives with M4).
+# call; generous relative to litellm_sdk.py's 60s default. The agent host passes
+# `limits.subtask_timeout_s` instead.
 _DEFAULT_TIMEOUT_S = 120.0
 
 # ADR-0007 §3: a subscription CLI is a shared, rate-limited resource in a way a paid API
@@ -146,7 +146,7 @@ class ClaudePrintBackend(Backend):
 
         if process.returncode != 0:
             raise ClaudePrintError(
-                f"claude -p exited {process.returncode}: {stderr.decode(errors='replace')}"
+                f"claude -p exited {process.returncode}: {stderr.decode(errors='replace').strip()}"
             )
         return stdout
 

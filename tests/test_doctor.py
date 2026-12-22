@@ -14,7 +14,7 @@ import litellm
 import pytest
 from typer.testing import CliRunner
 
-from agent_synedrion import cli
+from agent_synedrion.agent.backends import factory
 from agent_synedrion.agent.backends.fake import FakeBackend
 from agent_synedrion.cli import app
 
@@ -74,7 +74,7 @@ def test_doctor_says_who_pays_for_claude_print(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(cli, "build_backend_for_entry", lambda *_, **__: FakeBackend())
+    monkeypatch.setattr(factory, "build_backend_for_entry", lambda *_, **__: FakeBackend())
     (tmp_path / "config").mkdir()
     (tmp_path / "config" / "models.yaml").write_text(
         "models:\n  - {id: on-login, litellm: sonnet, backend: claude_print}\n"

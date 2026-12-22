@@ -142,7 +142,9 @@ class ClientPool:
 
         task = responses[-1].task
         if task.status.state != TaskState.TASK_STATE_COMPLETED:
-            return _unavailable(f"{entry.id}: task ended in state {task.status.state}")
+            reason = "".join(part.text for part in task.status.message.parts)
+            state = TaskState.Name(task.status.state)
+            return _unavailable(f"{entry.id}: {reason or f'task ended in state {state}'}")
 
         [artifact] = task.artifacts
         metadata = dict(artifact.metadata)

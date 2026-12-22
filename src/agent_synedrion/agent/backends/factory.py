@@ -1,8 +1,7 @@
 """Picks the `Backend` implementation for one `ModelEntry` (ADR-0007 §1).
 
 One dispatch point so a caller never has to know which backend a `ModelEntry.backend`
-value maps to -- used by `doctor` today, and by the real `agent-synedrion serve` (M5)
-once it exists, so the mapping lives in exactly one place either way.
+value maps to -- used by `doctor` and by the agent host.
 """
 
 from agent_synedrion.agent.backends.base import Backend

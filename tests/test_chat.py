@@ -1,0 +1,148 @@
+"""`agent-synedrion chat`: the user's side of the A2A conversation (M3.5).
+
+- an answer arrives with its cost report; a failure arrives with its reason.
+- a leader that is down, or that rejects the token, gives a clear next step.
+- cost is always labelled: unknown as unknown, equivalent as not billed.
+- control characters in an answer never reach the terminal.
+"""
+
+import httpx
+import pytest
+from typer.testing import CliRunner
+
+from agent_synedrion import cli
+from agent_synedrion.chat import Answer, ChatError, ask, cost_lines, fetch_leader_card, printable
+from agent_synedrion.cli import app
+from agent_synedrion.common.schemas import CallCost, CostReport, Usage
+from agent_synedrion.common.settings import Settings
+from agent_synedrion.leader.client_pool import ClientPool
+from agent_synedrion.leader.errors import QuestionError
+from agent_synedrion.leader.modes.base import Mode
+from agent_synedrion.leader.registry import Registry
+from agent_synedrion.leader.run import QuestionRun
+from agent_synedrion.leader.server import build_leader_app
+
+TOKEN = "test-token"  # noqa: S105 -- not a real secret, just this test's fixed bearer token
+LEADER_URL = "http://127.0.0.1:8700"
+
+
+class _EchoMode(Mode):
+    """Test double: repeats the question, or fails if asked to."""
+
+    async def run(self, *, question: str, run: QuestionRun) -> str:
+        if question == "fail":
+            raise QuestionError("no agent is available")
+        return f"you said {question}"
+
+
+async def _ask(settings: Settings, question: str, *, token: str = TOKEN) -> Answer:
+    registry = Registry([])
+    leader = build_leader_app(
+        _EchoMode(),
+        registry,
+        ClientPool(registry, internal_token=TOKEN),
+        settings,
+        base_url=LEADER_URL,
+        token=TOKEN,
+    )
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=leader), headers={"authorization": f"Bearer {token}"}
+    ) as httpx_client:
+        card = await fetch_leader_card(httpx_client, leader_url=LEADER_URL)
+        return await ask(question, card=card, httpx_client=httpx_client)
+
+
+async def test_answer_arrives_with_its_cost_report(settings: Settings) -> None:
+    answer = await _ask(settings, "hello")
+
+    assert not answer.failed
+    assert answer.text == "you said hello"
+    assert answer.cost == CostReport(calls=[], total_usd=0, known_usd=0)
+
+
+async def test_failure_arrives_with_its_reason(settings: Settings) -> None:
+    answer = await _ask(settings, "fail")
+
+    assert answer.failed
+    assert answer.text == "no agent is available"
+    assert answer.cost is not None
+
+
+async def test_escape_sequences_never_reach_the_terminal(settings: Settings) -> None:
+    answer = await _ask(settings, "\x1b]0;owned\x07\x1b[2Jline 1\n\tline 2\r")
+
+    assert answer.text == "you said ]0;owned[2Jline 1\n\tline 2"
+    assert printable("\x9b31m") == "31m"  # the one-character form of ESC [
+
+
+async def test_wrong_token_says_so(settings: Settings) -> None:
+    with pytest.raises(ChatError, match="rejected the token"):
+        await _ask(settings, "hello", token="wrong")  # noqa: S106
+
+
+async def test_leader_not_running_says_what_to_start() -> None:
+    def refuse(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("connection refused", request=request)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(refuse)) as httpx_client:
+        with pytest.raises(ChatError, match="agent-synedrion serve"):
+            await fetch_leader_card(httpx_client, leader_url=LEADER_URL)
+
+
+def _call(cost_usd: float | None, *, billed: bool = True, agent_id: str = "a") -> CallCost:
+    usage = Usage(prompt_tokens=10, completion_tokens=5)
+    return CallCost(agent_id=agent_id, role="r", usage=usage, cost_usd=cost_usd, billed=billed)
+
+
+@pytest.mark.parametrize(
+    ("calls", "expected"),
+    [
+        ([_call(0.002)], "Cost: $0.0020"),
+        ([_call(0.0)], "Cost: $0.0000"),
+        ([_call(None)], "Cost: unknown"),
+        ([_call(0.002), _call(None)], "Cost: unknown (at least $0.0020)"),
+        ([_call(0.003, billed=False)], "Cost: $0.0030 equivalent API cost, not billed"),
+        (
+            [_call(0.002), _call(0.003, billed=False)],
+            "Cost: $0.0020 + $0.0030 equivalent API cost, not billed",
+        ),
+    ],
+    ids=["billed", "free", "unknown", "partly-unknown", "subscription", "mixed"],
+)
+def test_total_cost_line(calls: list[CallCost], expected: str) -> None:
+    known_usd = sum(call.cost_usd or 0 for call in calls)
+    total_usd = None if any(call.cost_usd is None for call in calls) else known_usd
+    report = CostReport(calls=calls, total_usd=total_usd, known_usd=known_usd)
+
+    assert cost_lines(report)[0] == expected
+
+
+def test_every_call_is_listed() -> None:
+    report = CostReport(
+        calls=[_call(0.002, agent_id="one"), _call(None, agent_id="two")],
+        total_usd=None,
+        known_usd=0.002,
+    )
+    assert cost_lines(report)[1:] == [
+        "  one as r: 10 in, 5 out, $0.0020",
+        "  two as r: 10 in, 5 out, cost unknown",
+    ]
+
+
+def test_failed_one_shot_question_exits_non_zero(
+    monkeypatch: pytest.MonkeyPatch, settings: Settings
+) -> None:
+    async def fake_card(*_: object, **__: object) -> None:
+        return None
+
+    async def fake_ask(*_: object, **__: object) -> Answer:
+        return Answer(text="[bold]no agent[/bold]", failed=True, cost=None)
+
+    monkeypatch.setattr(cli, "_load_settings_and_token", lambda: (settings, TOKEN))
+    monkeypatch.setattr(cli, "fetch_leader_card", fake_card)
+    monkeypatch.setattr(cli, "ask", fake_ask)
+
+    result = CliRunner().invoke(app, ["chat", "why?"])
+
+    assert result.exit_code == 1
+    assert "[bold]no agent[/bold]" in result.output  # shown as text, not used as styling

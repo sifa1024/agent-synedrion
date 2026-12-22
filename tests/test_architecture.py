@@ -3,6 +3,8 @@
 import ast
 import importlib
 import pkgutil
+import subprocess
+import sys
 from pathlib import Path
 
 import agent_synedrion
@@ -49,3 +51,12 @@ def test_common_imports_neither_side() -> None:
         if m.startswith(("agent_synedrion.agent", "agent_synedrion.leader"))
     }
     assert not offenders, f"common holds shared contracts only, found: {offenders}"
+
+
+def test_cli_and_leader_start_without_litellm() -> None:
+    """LiteLLM is slow to import, and only the agent host has any use for it."""
+    code = (
+        "import sys, agent_synedrion.cli, agent_synedrion.leader.__main__;"
+        "sys.exit('litellm' in sys.modules)"
+    )
+    assert subprocess.run([sys.executable, "-c", code], check=False).returncode == 0  # noqa: S603

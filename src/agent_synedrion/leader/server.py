@@ -85,7 +85,7 @@ def build_leader_card(*, base_url: str) -> AgentCard:
         id="answer",
         name="answer",
         description="Answers a question, delegating to a team of agents it assembles.",
-        tags=[],
+        tags=["question-answering"],  # the A2A spec requires at least one
         input_modes=[DEFAULT_MODE],
         output_modes=[DEFAULT_MODE],
     )

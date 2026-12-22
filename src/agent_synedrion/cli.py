@@ -8,47 +8,58 @@ V1 commands (docs/roadmap.md):
     agent-synedrion agent add <card-url>
                                   Import an external A2A agent into config/registry.yaml (untrusted)
     agent-synedrion serve        Start the agent host and the leader, bound to 127.0.0.1
-    agent-synedrion chat         Terminal chat: ask, watch subtasks stream, see the cost
+    agent-synedrion chat         Terminal chat: ask, get an answer, see the cost
 
 `agent-synedrion chat` talks to the leader over A2A, exactly like any other A2A client would.
 """
 
 import asyncio
+import os
 import re
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import httpx
 import typer
 from a2a.types import AgentCard
+from pydantic import ValidationError
 from rich.console import Console
+from rich.markdown import Markdown
 from rich.table import Table
 
-from agent_synedrion.agent.backends.base import BackendMessage
-from agent_synedrion.agent.backends.factory import build_backend_for_entry
-from agent_synedrion.agent.profile import ModelProfile, build_profiles, price_map_source
+from agent_synedrion.chat import ChatError, ask, cost_lines, fetch_leader_card
 from agent_synedrion.common.labels import validate_label
 from agent_synedrion.common.settings import (
+    ENV_PATH,
+    MODELS_PATH,
+    REGISTRY_PATH,
+    SETTINGS_PATH,
     ExternalAgentEntry,
     ModelEntry,
+    Settings,
     load_dotenv,
+    load_external_agents,
     load_model_entries,
+    load_settings,
+    read_dotenv,
 )
 from agent_synedrion.leader.card_import import (
     CardImportError,
     fetch_card_for_import,
     write_external_agent,
 )
+from agent_synedrion.serve import ServeError, leader_environment, run_services
 
-MODELS_PATH = Path("config/models.yaml")
-ENV_PATH = Path(".env")
-REGISTRY_PATH = Path("config/registry.yaml")
+# `agent_synedrion.agent` imports LiteLLM, which can take 20 seconds. Only `agent list` and
+# `doctor` need it, so they import it themselves and `chat` starts quickly.
+if TYPE_CHECKING:
+    from agent_synedrion.agent.profile import ModelProfile
 
 app = typer.Typer()
 agent_app = typer.Typer()
 app.add_typer(agent_app, name="agent")
 
 
-def _price_detail(profile: ModelProfile) -> str:
+def _price_detail(profile: "ModelProfile") -> str:
     """Why `profile`'s price is unknown, with close-match suggestions. "" if it's known."""
     if profile.price_reason is None:
         return ""
@@ -61,6 +72,8 @@ def _price_detail(profile: ModelProfile) -> str:
 @agent_app.command("list")
 def agent_list() -> None:
     """Every agent agent-synedrion would generate from config/models.yaml, with its labels."""
+    from agent_synedrion.agent.profile import build_profiles, price_map_source
+
     if not MODELS_PATH.exists():
         typer.echo(f"No {MODELS_PATH} yet. Copy config/models.yaml.example to get started.")
         raise typer.Exit(code=1)
@@ -149,6 +162,8 @@ def _claude_print_billing_note(entry: ModelEntry) -> str:
 @app.command("doctor")
 def doctor() -> None:
     """One minimal call per configured model: reachable? price known? labels? (ADR-0002 §2)."""
+    from agent_synedrion.agent.profile import build_profiles, price_map_source
+
     if not MODELS_PATH.exists():
         typer.echo(f"No {MODELS_PATH} yet. Copy config/models.yaml.example to get started.")
         raise typer.Exit(code=1)
@@ -186,7 +201,10 @@ def doctor() -> None:
 _DOCTOR_TIMEOUT_S = 15.0  # doctor is a fast per-model check, not a full task execution
 
 
-async def _check_reachable(entry: ModelEntry, profile: ModelProfile) -> tuple[str, str]:
+async def _check_reachable(entry: ModelEntry, profile: "ModelProfile") -> tuple[str, str]:
+    from agent_synedrion.agent.backends.base import BackendMessage
+    from agent_synedrion.agent.backends.factory import build_backend_for_entry
+
     backend = build_backend_for_entry(entry, profile, timeout=_DOCTOR_TIMEOUT_S, num_retries=0)
     try:
         await backend.complete(
@@ -196,6 +214,107 @@ async def _check_reachable(entry: ModelEntry, profile: ModelProfile) -> tuple[st
     except Exception as error:  # noqa: BLE001 -- doctor must report every failure, not crash
         return "no", str(error)
     return "yes", ""
+
+
+def _load_settings_and_token() -> tuple[Settings, str]:
+    """The settings and the shared bearer token, or a clear exit if either is missing."""
+    try:
+        settings = load_settings(SETTINGS_PATH)
+    except FileNotFoundError:
+        typer.echo(f"No {SETTINGS_PATH} here. Run this from the agent-synedrion folder.")
+        raise typer.Exit(code=1) from None
+    except ValidationError as error:
+        typer.echo(f"{SETTINGS_PATH} is not valid: {error}")
+        raise typer.Exit(code=1) from None
+
+    name = settings.auth.token_env
+    token = os.environ.get(name) or read_dotenv(ENV_PATH).get(name)
+    if not token:
+        typer.echo(
+            f"{name} is not set. Put a long random string in {ENV_PATH}; this prints one:\n"
+            '  python -c "import secrets; print(secrets.token_urlsafe(32))"'
+        )
+        raise typer.Exit(code=1)
+    return settings, token
+
+
+@app.command("serve")
+def serve() -> None:
+    """Start the agent host and the leader on this machine. Ctrl-C stops both."""
+    settings, token = _load_settings_and_token()
+    models = load_model_entries(MODELS_PATH) if MODELS_PATH.exists() else []
+    external_agents = load_external_agents(REGISTRY_PATH)
+    if not models and not external_agents:
+        typer.echo(f"No models yet. Add one to {MODELS_PATH} (see config/models.yaml.example).")
+        raise typer.Exit(code=1)
+
+    dotenv = read_dotenv(ENV_PATH)
+    environment = {**dotenv, **os.environ, settings.auth.token_env: token}
+    try:
+        run_services(
+            settings,
+            agent_host_env=environment,
+            leader_env=leader_environment(
+                environment,
+                dotenv_names=dotenv,
+                settings=settings,
+                models=models,
+                external_agents=external_agents,
+            ),
+            say=typer.echo,
+        )
+    except ServeError as error:
+        typer.echo(f"Error: {error}")
+        raise typer.Exit(code=1) from error
+
+
+@app.command("chat")
+def chat(question: str = typer.Argument("", help="Ask this one question, then exit.")) -> None:
+    """Ask the leader questions. Needs `agent-synedrion serve` in another terminal."""
+    settings, token = _load_settings_and_token()
+    try:
+        answered = asyncio.run(_chat(question, settings=settings, token=token))
+    except ChatError as error:
+        typer.echo(f"Error: {error}")
+        raise typer.Exit(code=1) from error
+    except KeyboardInterrupt:
+        raise typer.Exit(code=130) from None
+    if not answered:
+        raise typer.Exit(code=1)
+
+
+async def _chat(question: str, *, settings: Settings, token: str) -> bool:
+    """Answers `question`, or keeps asking for one if it is empty. False if a single
+    `question` got no answer.
+    """
+    console = Console()
+    # The leader stops a question after `question_timeout_s`; waiting a little longer than
+    # that means its explanation arrives, instead of a bare timeout here.
+    timeout = httpx.Timeout(settings.limits.question_timeout_s + 30, connect=5)
+    headers = {"authorization": f"Bearer {token}"}
+    async with httpx.AsyncClient(headers=headers, timeout=timeout) as httpx_client:
+        card = await fetch_leader_card(httpx_client, leader_url=settings.leader.base_url)
+        interactive = not question
+        if interactive:
+            console.print("Each question is answered on its own. An empty line quits.")
+        while True:
+            if interactive:
+                try:
+                    question = console.input("\n[bold]You:[/bold] ").strip()
+                except EOFError:
+                    return True
+                if not question:
+                    return True
+            with console.status("Thinking ..."):
+                answer = await ask(question, card=card, httpx_client=httpx_client)
+            if answer.failed:
+                console.print(f"No answer: {answer.text}", style="red", markup=False)
+            else:
+                console.print(Markdown(answer.text))
+            if answer.cost is not None:
+                console.print("\n".join(cost_lines(answer.cost)), style="dim", markup=False)
+            if not interactive:
+                return not answer.failed
 
 
 def main() -> None:
