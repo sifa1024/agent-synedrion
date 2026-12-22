@@ -48,8 +48,9 @@ sequenceDiagram
 | `leader/usage_log.py` | One line per call in `data/usage.jsonl`: numbers and names, never text. |
 | `a2a/client.py` | Runs a task on another server: follows its updates, and cancels it if nobody waits any more. The leader and `chat` share it. |
 | `tiers.py` | The rule that turns a price into a tier. The agent host and the leader share it. |
+| `agent/host.py`, `agent/executor.py` | Keep each conversation, for all agents of the host together. |
 | `leader/assignment.py` | Leaves quality out for easy subtasks; sees the whole team; knows which slots the main agent fills. |
-| `leader/budget.py`, `leader/run.py` | Keep money and one call for merging; check limits when a call's turn comes; report each step. |
+| `leader/budget.py`, `leader/run.py` | Keep money and one call for merging; check limits when a call's turn comes; report each step. `run.py` also lets another agent take over when one fails. |
 | `leader/executor.py` | Streams progress. On a cancellation, waits until every agent has stopped, then says what was spent. |
 | `leader/client_pool.py` | A call's time starts when its turn comes. Works out an external agent's cost from its tokens. |
 | `leader/registry.py`, `cli.py` | `agent add` asks which model an external agent runs; its tier follows from that. |
@@ -75,8 +76,11 @@ sequenceDiagram
 - **What matters about an external agent is its model, not who runs it.** Once you name the
   model it can plan and merge like your own. Its card's own claims don't count
   (ADR-0001 and ADR-0008 amendments).
-- **Your choice is never replaced silently.** If the agent you chose isn't available, the
-  question fails and says so.
+- **An agent is a place in a conversation; the model in it can be replaced.** If one runs out of
+  quota or fails, the next best one goes on where it stopped, whichever model that is. The
+  agent host keeps the conversation, so nothing has to be handed over (ADR-0001 amendment).
+- **Your choice is never replaced silently.** If the agent you chose fails, the answer says who
+  took over and why. If it wasn't available to begin with, the question fails and says so.
 
 ## Try it
 
@@ -114,6 +118,9 @@ uv run agent-synedrion chat --budget 3 "..."         # stops at $3; without it: 
 To always use the same main agent, set `assignment.pins` in `config/agent_synedrion.yaml`.
 Press Ctrl-C during an answer: every agent stops, and you see what it has cost so far.
 
+Without a question, `chat` keeps asking for the next one, which can refer to earlier answers
+("say more about the second point"). Leaving `chat` starts a new conversation next time.
+
 ## Not yet
 
 - The prompts in `config/roles/` are drafts. Nobody has measured yet whether delegate mode
@@ -122,14 +129,19 @@ Press Ctrl-C during an answer: every agent stops, and you see what it has cost s
   its result. It is sent our deadline, but may ignore it.
 - Workers that start together can overshoot the budget together: none of their costs is known
   yet.
-- The answer appears all at once. Showing it word by word, `/model`, and follow-up questions
-  come with M4.5.
+- The answer appears all at once. Showing it word by word and `/model` come with M4.5.
+- Conversations are in memory: restarting `serve` forgets them. A long one is sent in full with
+  each call, so its later questions cost more.
+- Which quota is used up isn't remembered: each new question tries that agent first again.
+- A follow-up question doesn't know what an external agent answered, or results that couldn't be
+  merged: neither is in the conversation we keep.
+- Real models haven't been tried yet, and neither has a real "limit reached" message.
 - `agent list` still shows only your own models, not external agents.
 
 ## Tests that show it
 
 - `tests/test_delegate_flow.py`: the whole flow, difficulty, bad plans, failed workers, both
-  limits, unmerged results, `auto`, `--mode`, `--main`, `--budget`, progress and the usage log.
+  limits, unmerged results, taking over, follow-up questions, `auto`, `--mode`, `--main`, `--budget`, progress and the usage log.
 - `tests/test_budget.py`, `tests/test_client_pool.py`: what counts towards the budget.
 - `tests/test_plan.py`: which plans are refused, and what the planner may be told.
 - `tests/test_stopping.py`: stopping a question stops every agent, through real servers.
@@ -142,6 +154,7 @@ Press Ctrl-C during an answer: every agent stops, and you see what it has cost s
 
 1. `leader/modes/delegate.py`: `run()` is the whole flow.
 2. `leader/plan.py`: what happens to untrusted model output before it is used.
-3. `leader/assignment.py`: `assign()`, and what `easy` and `leads` change.
-4. `a2a/client.py`: a task's life, from sending it to cancelling it.
-5. `leader/executor.py`: `cancel()` and `_finish()`, for who ends a task, and when.
+3. `leader/run.py`: `call()`, for what happens when an agent fails.
+4. `leader/assignment.py`: `assign()`, and what `easy` and `leads` change.
+5. `a2a/client.py`: a task's life, from sending it to cancelling it.
+6. `leader/executor.py`: `cancel()` and `_finish()`, for who ends a task, and when.

@@ -15,19 +15,17 @@ Each branch builds on the one listed before it here, which is the order they wer
 | **M3** ✅ | `feat/leader-a2a-server` | Leader as A2A server, registry/allowlist, client pool, `agent-synedrion agent add` | A2A client side, discovery, trust |
 | **M2.5** ✅ | `feat/claude-print-backend` | CLI backend `claude_print` (ADR-0007) | Subscription-based backends, provider terms |
 | **M3.5** ✅ | `feat/single-mode-and-chat` | First usable version: single mode (ADR-0005), assignment, price on the card, budget cap and call limit, `agent-synedrion serve`, `agent-synedrion chat` | Running the pieces together, limits, cost reporting |
-| **M4** ✅ | `feat/delegate-mode` | Delegate mode: a planner that judges how hard a question is and splits it, parallel workers, synthesizer (ADR-0004, 0005, 0006 amendments), `auto` as the default mode, choosing the main agent (`chat --main`), external agents in any role once their model is named, streaming progress, cancellation, per-task usage log | Task lifecycle, streaming, cancellation |
-| **M4.5** | `feat/interactive-cli` | `chat` as a full interactive CLI: follow-up questions that remember the conversation, input history, multi-line input, slash commands (`/cost`, `/usage`: how much of your subscription is used, `/agents`, `/mode`), and `/model`: choose the main agent, or add models by picking from the list your key or Claude Code login offers | Conversations across tasks (`contextId`), terminal UI |
+| **M4** ✅ | `feat/delegate-mode` | Delegate mode: a planner that judges how hard a question is and splits it, parallel workers, synthesizer (ADR-0004, 0005, 0006 amendments), `auto` as the default mode, choosing the main agent (`chat --main`), external agents in any role once their model is named, another model taking over when one fails, follow-up questions that remember the conversation (ADR-0001 amendment), streaming progress, cancellation, per-task usage log | Task lifecycle, conversations across tasks (`contextId`), streaming, cancellation |
+| **M4.5** | `feat/interactive-cli` | `chat` as a full interactive CLI: input history, multi-line input, slash commands (`/cost`, `/usage`: how much of your subscription is used, `/agents`, `/mode`), and `/model`: choose the main agent, or add models by picking from the list your key or Claude Code login offers | Terminal UI |
 | **M5** | `feat/init-and-first-run` | `agent-synedrion init`: guided first setup, using M4.5's model list; end-to-end with one real key | Onboarding |
 | **M6** | `feat/more-cli-backends` | CLI backends `codex_exec` and `acp` (ADR-0007). Antigravity works on subtasks only; as the main agent only behind an experimental flag, off by default | Other CLIs behind the same interface |
 
 To see one stage's changes: `git diff <previous branch>..<branch>`, for example
 `git diff feat/leader-a2a-server..feat/claude-print-backend`.
 
-**M4.5 needs an ADR first**, for two decisions: how a conversation is remembered (who keeps
-it, how much is sent again with each question, and what that costs), and whether to add a
-dependency for terminal input. It comes after M4 because it shows M4's streaming progress
-and uses its cancellation. Agents still have no tools: reading files and running commands
-stay in V2.
+**M4.5 needs an ADR first**, for whether to add a dependency for terminal input. It comes after
+M4 because it shows M4's streaming progress and uses its cancellation. Agents still have no
+tools: reading files and running commands stay in V2.
 
 ### V1 is done when
 
