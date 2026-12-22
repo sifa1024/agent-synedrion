@@ -53,6 +53,8 @@ All five checks must pass before a change is considered done.
 - Python 3.12, `async` throughout for I/O, full type hints (mypy strict).
 - Pydantic models for anything crossing a process boundary; they live in `agent_synedrion.common.schemas`.
 - Small functions with one job. Names over comments; comments explain *why*.
+- **No unused code.** Every function, constant, field and parameter is used by something. When a change leaves code unused, remove it in the same change.
+- **Share code instead of copying it.** Before writing a helper, look for one that already does the job. Keep separate copies only when sharing would couple parts that must stay independent, and say so in a comment.
 - The first time an A2A concept appears in a file (Agent Card, task, contextId, artifact, status update), add a one-line comment explaining it. The maintainer learns by reading this code.
 - Config is YAML in `config/`; never hard-code model ids, ports or limits.
 
@@ -101,5 +103,6 @@ Reviewers (human or agent) check every PR against this list:
 - [ ] No red line in §3 is crossed
 - [ ] No secret anywhere in the diff, logs or fixtures
 - [ ] New behaviour has tests that use the fake backend
+- [ ] No unused code, and no copy of something that could be shared (§5)
 - [ ] The milestone doc is added or updated; ADRs updated if a decision changed
 - [ ] The diff does one thing
