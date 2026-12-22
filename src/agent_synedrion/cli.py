@@ -23,7 +23,6 @@ from typing import TYPE_CHECKING
 import httpx
 import typer
 from rich.console import Console
-from rich.markdown import Markdown
 from rich.table import Table
 
 from agent_synedrion.chat import ChatError, ask, cost_lines, fetch_leader_card
@@ -51,6 +50,7 @@ from agent_synedrion.leader.card_import import (
     write_external_agent,
 )
 from agent_synedrion.serve import ServeError, leader_environment, run_services
+from agent_synedrion.terminal import literal, markdown, printable
 
 # `agent_synedrion.agent` imports LiteLLM, which can take 20 seconds. Only `agent list` and
 # `doctor` need it, so they import it themselves and `chat` starts quickly.
@@ -127,14 +127,14 @@ def agent_add(card_url: str) -> None:
     try:
         card = asyncio.run(fetch_card(card_url))
     except CardImportError as error:
-        typer.echo(str(error))
+        typer.echo(printable(str(error)))
         raise typer.Exit(code=1) from error
 
-    typer.echo(f"Name: {card.name}")
-    typer.echo(f"Description: {card.description}")
+    typer.echo(printable(f"Name: {card.name}"))
+    typer.echo(printable(f"Description: {card.description}"))
     table = Table("skill", "tags")
     for skill in card.skills:
-        table.add_row(skill.name, ", ".join(skill.tags))
+        table.add_row(literal(skill.name), literal(", ".join(skill.tags)))
     Console().print(table)
 
     agent_id = typer.prompt("Registry id for this agent", default=_slugify(card.name))
@@ -202,7 +202,7 @@ def doctor() -> None:
             ", ".join(profile.labels()),
         )
         if detail:
-            typer.echo(f"  {entry.id}: {detail}")
+            typer.echo(printable(f"  {entry.id}: {detail}"))
         price_detail = _price_detail(profile)
         if price_detail:
             typer.echo(f"  {entry.id}: {price_detail}")
@@ -322,11 +322,11 @@ async def _chat(question: str, *, settings: Settings, token: str) -> bool:
             with console.status("Thinking ..."):
                 answer = await ask(question, card=card, httpx_client=httpx_client)
             if answer.failed:
-                console.print(f"No answer: {answer.text}", style="red", markup=False)
+                console.print(literal(f"No answer: {answer.text}"), style="red")
             else:
-                console.print(Markdown(answer.text))
+                console.print(markdown(answer.text))
             if answer.cost is not None:
-                console.print("\n".join(cost_lines(answer.cost)), style="dim", markup=False)
+                console.print(literal("\n".join(cost_lines(answer.cost))), style="dim")
             if not interactive:
                 return not answer.failed
 

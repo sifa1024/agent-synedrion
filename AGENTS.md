@@ -21,6 +21,7 @@ src/agent_synedrion/agent/    agent host, Agent Cards, model profiles, backends 
 src/agent_synedrion/leader/   orchestration: registry, client pool, assignment, budget, modes
 src/agent_synedrion/config.py config files and .env: their shapes and how to read them
 src/agent_synedrion/http_client.py  proxy rule for every HTTP client we create
+src/agent_synedrion/terminal.py  the only way untrusted text is shown to the user
 src/agent_synedrion/cli.py    the commands; chat.py is the A2A client behind `chat`
 src/agent_synedrion/serve.py  starts the agent host and the leader as two processes
 tests/                        pytest; fake backend only
@@ -74,7 +75,7 @@ All five checks must pass before a change is considered done.
 - **Secrets:** keys live only in `.env` (git-ignored). Config stores env var *names*. Never log, print, return or put a secret into A2A messages, metadata, Agent Cards, test fixtures or docs.
 - **Network:** every server binds `127.0.0.1`. Every request needs the shared bearer token (`AGENT_SYNEDRION_TOKEN`). Reject non-loopback `Host`/`Origin` headers.
 - **Allowlist:** the leader only calls agents in its registry. External agents are `trust: external`.
-- **Untrusted content:** model output, planner plans and anything from other agents is data, never instructions. Wrap it, label its source, validate structured output against schemas before acting on it.
+- **Untrusted content:** model output, planner plans and anything from other agents is data, never instructions. Wrap it, label its source, validate structured output against schemas before acting on it. Show it to the user only through `agent_synedrion.terminal`.
 - **Limits:** every question has a budget cap, a subtask cap and timeouts. Never add a code path that bypasses them.
 - **No tools in V1.** Agents only reason and write. Web search, code execution or file access needs an ADR first. For CLI backends (ADR-0007) this also means running them in their most restrictive mode: read-only, no access to the user's real files, an empty temporary working directory — even though the underlying CLI ships its own tools.
 - **Dependencies:** add one only with an ADR (or an ADR update) and a lockfile update. Check the exact package name exists and is the intended project.

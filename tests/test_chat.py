@@ -3,7 +3,6 @@
 - an answer arrives with its cost report; a failure arrives with its reason.
 - a leader that is down, or that rejects the token, gives a clear next step.
 - cost is always labelled: unknown as unknown, equivalent as not billed.
-- control characters in an answer never reach the terminal.
 """
 
 import httpx
@@ -11,7 +10,7 @@ import pytest
 from typer.testing import CliRunner
 
 from agent_synedrion import cli
-from agent_synedrion.chat import Answer, ChatError, ask, cost_lines, fetch_leader_card, printable
+from agent_synedrion.chat import Answer, ChatError, ask, cost_lines, fetch_leader_card
 from agent_synedrion.cli import app
 from agent_synedrion.common.schemas import CallCost, CostReport, Usage
 from agent_synedrion.config import Settings
@@ -66,13 +65,6 @@ async def test_failure_arrives_with_its_reason(settings: Settings) -> None:
     assert answer.failed
     assert answer.text == "no agent is available"
     assert answer.cost is not None
-
-
-async def test_escape_sequences_never_reach_the_terminal(settings: Settings) -> None:
-    answer = await _ask(settings, "\x1b]0;owned\x07\x1b[2Jline 1\n\tline 2\r")
-
-    assert answer.text == "you said ]0;owned[2Jline 1\n\tline 2"
-    assert printable("\x9b31m") == "31m"  # the one-character form of ESC [
 
 
 async def test_wrong_token_says_so(settings: Settings) -> None:

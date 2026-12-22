@@ -3,7 +3,6 @@
 It holds no state and no model keys, only the shared bearer token.
 """
 
-import unicodedata
 from dataclasses import dataclass
 from uuid import uuid4
 
@@ -23,22 +22,13 @@ class ChatError(Exception):
 
 @dataclass(frozen=True)
 class Answer:
-    """What came back for one question. `failed` means `text` is the reason."""
+    """What came back for one question. `failed` means `text` is the reason. `text` is
+    untrusted: show it with `agent_synedrion.terminal`.
+    """
 
     text: str
     failed: bool
     cost: CostReport | None
-
-
-def printable(text: str) -> str:
-    """`text` without control characters. Answers are untrusted: an escape sequence could
-    otherwise move the cursor, recolour or retitle the user's terminal.
-    """
-    return "".join(
-        character
-        for character in text
-        if character in "\n\t" or unicodedata.category(character) != "Cc"
-    )
 
 
 def _amount(calls: list[CallCost]) -> str:
@@ -105,7 +95,7 @@ async def ask(question: str, *, card: AgentCard, httpx_client: httpx.AsyncClient
     report = MessageToDict(source.metadata).get(COST_REPORT)
     text = "".join(part.text for part in source.parts)
     return Answer(
-        text=printable(text) or TaskState.Name(task.status.state),
+        text=text or TaskState.Name(task.status.state),
         failed=failed,
         cost=CostReport.model_validate(report) if report else None,
     )

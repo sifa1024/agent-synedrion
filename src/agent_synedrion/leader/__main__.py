@@ -28,6 +28,7 @@ from agent_synedrion.leader.modes.base import Mode
 from agent_synedrion.leader.modes.single import SingleMode
 from agent_synedrion.leader.registry import Registry, build_registry
 from agent_synedrion.leader.server import build_leader_app
+from agent_synedrion.terminal import printable
 
 
 def build_mode(mode_id: str) -> Mode:
@@ -44,7 +45,7 @@ def _print_agents(registry: Registry) -> None:
             if entry.available
             else f"NOT AVAILABLE: {entry.unavailable_reason}"
         )
-        print(f"  {entry.id} ({entry.trust}): {state}", flush=True)
+        print(printable(f"  {entry.id} ({entry.trust}): {state}"), flush=True)
 
 
 async def serve() -> None:
