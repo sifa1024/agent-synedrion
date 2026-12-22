@@ -2,14 +2,14 @@
 
 V1 shapes:
 
-- Plan / Subtask: how the planner role splits a question; always validated before anything runs.
+- Plan / Subtask: the work the main agent hands out; always validated before anything runs.
 - Usage: prompt / completion / reasoning tokens.
 - Price: list price per 1M tokens, carried on an Agent Card. No Price means unknown.
 - CallCost / CostReport: what each call of one answer cost. `None` means unknown and must stay
   unknown; never coerce to 0.
 - Assignment: slot (role + index) -> agent id, plus the score breakdown (ADR-0004 §6, step 5).
 
-Planner output is untrusted model output: parse it into these models or reject it.
+A plan is untrusted model output: parse it into these models or reject it.
 """
 
 from typing import Annotated, Any, Literal
@@ -30,10 +30,11 @@ class Subtask(BaseModel):
     instructions: str = Field(min_length=1)
     difficulty: Annotated[Literal["easy", "hard"], BeforeValidator(_easy_or_hard)] = "hard"
     requires: list[str] = []
+    continues: int | None = None  # the number of an earlier subtask: its worker goes on
 
 
 class Plan(BaseModel):
-    """How the planner splits a question (ADR-0005). One subtask: it is better not split."""
+    """The work the main agent hands out at one time (ADR-0005, M4 amendments)."""
 
     subtasks: list[Subtask] = Field(min_length=1)
 

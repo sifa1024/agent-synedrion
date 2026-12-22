@@ -75,7 +75,7 @@ def test_scarce_slot_is_filled_first(settings: Settings) -> None:
     """
     slots = [
         Slot(id="any", role="worker"),
-        Slot(id="strict", role="planner", requires=("cap:json",)),
+        Slot(id="strict", role="main", requires=("cap:json",)),
     ]
     agents = [
         _agent("only-json", "cap:json", "tier:standard", "provider:a", price=1),
@@ -106,8 +106,8 @@ def test_failed_agent_is_not_chosen_again(settings: Settings, pinned: bool) -> N
 
 
 def test_pin_does_not_override_a_required_label(settings: Settings) -> None:
-    settings.assignment.pins["planner"] = "plain"
-    slot = Slot(id="p", role="planner", requires=("cap:json",))
+    settings.assignment.pins["main"] = "plain"
+    slot = Slot(id="p", role="main", requires=("cap:json",))
     with pytest.raises(AssignmentError, match="plain"):
         _team([slot], [_agent("plain"), _agent("json", "cap:json")], settings)
 
@@ -158,18 +158,16 @@ def _external(agent_id: str, *, model: str | None) -> RegistryEntry:
 
 def test_external_agent_leads_once_its_model_is_named(settings: Settings) -> None:
     own = _agent("own", "tier:fast", price=1)
-    slots = [Slot(id="p", role="planner", leads=True), Slot(id="w", role="worker")]
+    slots = [Slot(id="p", role="main", leads=True), Slot(id="w", role="worker")]
 
     assert _team(slots, [own, _external("theirs", model="m")], settings)["p"] == "theirs"
     unknown = _external("theirs", model=None)
     assert _team(slots, [own, unknown], settings) == {"p": "own", "w": "theirs"}
 
-    settings.assignment.pins = {"planner": "theirs"}
+    settings.assignment.pins = {"main": "theirs"}
     assert _team(slots, [own, unknown], settings)["p"] == "theirs"
 
 
 def test_nobody_can_lead_says_what_to_do(settings: Settings) -> None:
     with pytest.raises(AssignmentError, match=r"config/registry\.yaml.*--main"):
-        _team(
-            [Slot(id="p", role="planner", leads=True)], [_external("theirs", model=None)], settings
-        )
+        _team([Slot(id="p", role="main", leads=True)], [_external("theirs", model=None)], settings)

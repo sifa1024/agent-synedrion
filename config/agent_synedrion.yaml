@@ -16,9 +16,10 @@ auth:
 limits:
   budget_cap_usd: null          # most one question may cost, e.g. 1.00; null: no limit (ADR-0003).
                                 # `chat --budget` sets it for one. A subscription's calls don't count
-  worker_budget_share: 0.7      # with a budget, subtasks stop here; the rest is kept for merging
+  worker_budget_share: 0.7      # with a budget, subtasks stop here; the rest is kept for the answer
   max_calls_per_question: 20    # always holds, also without a budget or when costs are unknown
-  max_subtasks: 5
+  max_subtasks: 5               # at one time
+  max_rounds: 2                 # the main agent can hand out work, and once more after checking it
   subtask_timeout_s: 120
   question_timeout_s: 600
 
@@ -27,5 +28,5 @@ assignment:                     # ADR-0004 §6 weights, starting values
   diversity_weight: 0.3
   prefers_weight: 0.2
   tier_quality: { frontier: 1.0, standard: 0.6, local: 0.4, fast: 0.3, unclassified: 0.3 }
-  # The main agent is the one that plans and merges. For one question: `chat --main <id>`.
-  pins: {}                      # e.g. { planner: my-opus, synthesizer: my-opus }
+  # The main agent answers, and hands out work if that helps. For one question: `chat --main <id>`.
+  pins: {}                      # e.g. { main: my-opus }

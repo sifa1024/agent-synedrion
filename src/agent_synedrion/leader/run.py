@@ -73,13 +73,16 @@ class QuestionRun:
     def available_agents(self) -> list[RegistryEntry]:
         return self._registry.available()
 
+    def has_room_for_work(self) -> bool:
+        return self._ledger.has_room_for_work()
+
     def assign(self, slots: Sequence[Slot]) -> list[Assignment]:
         """Picks an agent for each slot and adds them to the team."""
-        failed = [self._failed if slot.with_user else set() for slot in slots]
+        failed = [self._failed if slot.leads else set() for slot in slots]
         assignments = self._pick(slots, failed)
         self.team.extend(assignments)
         for slot, not_again, assignment in zip(slots, failed, assignments, strict=True):
-            conversation = self._conversation if slot.with_user else Conversation(str(uuid4()))
+            conversation = self._conversation if slot.leads else Conversation(str(uuid4()))
             self._seats[slot.id] = _Seat(slot, conversation, not_again, assignment)
         return assignments
 

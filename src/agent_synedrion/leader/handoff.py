@@ -1,7 +1,7 @@
 """How text travels from one agent to the next (ADR-0006 §1): in full, and marked as data.
 
-What a user, a planner or a worker wrote can contain instructions. The next agent is told to
-treat everything between the markers as material to work on.
+What a user or another agent wrote can contain instructions. The next agent is told to treat
+everything between the markers as material to work on.
 """
 
 import secrets

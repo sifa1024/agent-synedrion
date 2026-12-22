@@ -9,7 +9,7 @@ from agent_synedrion.leader.run import QuestionRun
 
 class AutoMode(Mode):
     """The mode the user asked for, or else `default`. `auto` is delegate mode if there is
-    more than one agent to choose from: with only one, planning would only add its own cost.
+    more than one agent, and there the main agent decides whether it needs the others.
     """
 
     def __init__(self, modes: Mapping[str, Mode], *, default: str) -> None:

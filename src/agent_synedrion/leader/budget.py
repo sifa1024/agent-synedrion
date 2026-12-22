@@ -26,15 +26,14 @@ class Ledger:
         what keeps calls that run at the same time from all slipping under the limit. A call
         that has to wait claims when its turn comes: the ones before it may have cost a lot.
 
-        `keep_reserve` is for a call whose result still has to be merged: it leaves money
-        and one call for that.
+        `keep_reserve` is for a worker's call: it leaves money and one call for the answer.
         """
         cap, max_calls = self._limits.budget_cap_usd, self._limits.max_calls_per_question
         if keep_reserve:
             max_calls -= 1
-            if cap is not None and self._spent_usd >= cap * self._limits.worker_budget_share:
+            if self._workers_share_is_spent():
                 raise LimitReached(
-                    f"stopped to keep money for merging: ${self._spent_usd:.4f} spent of "
+                    f"stopped to keep money for the answer: ${self._spent_usd:.4f} spent of "
                     f"${cap:g} (limits.worker_budget_share; `chat --budget` allows more)"
                 )
         if cap is not None and self._spent_usd >= cap:
@@ -47,6 +46,19 @@ class Ledger:
                 f"stopped after {self._started} calls (limits.max_calls_per_question)"
             )
         self._started += 1
+
+    def has_room_for_work(self) -> bool:
+        """Whether the main agent can hand out work with its next call: there must be room for
+        that call, for a worker, and for the answer.
+        """
+        return (
+            self._started + 3 <= self._limits.max_calls_per_question
+            and not self._workers_share_is_spent()
+        )
+
+    def _workers_share_is_spent(self) -> bool:
+        cap = self._limits.budget_cap_usd
+        return cap is not None and self._spent_usd >= cap * self._limits.worker_budget_share
 
     def record(self, call: CallCost, *, counts_towards_cap: bool) -> None:
         self._calls.append(call)

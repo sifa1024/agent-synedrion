@@ -93,9 +93,10 @@ class Limits(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     budget_cap_usd: _Budget | None = None  # None: the user sets no limit on money
-    worker_budget_share: float = Field(gt=0, le=1)  # the rest is kept for merging
+    worker_budget_share: float = Field(gt=0, le=1)  # the rest is kept for the answer
     max_calls_per_question: int = Field(ge=1)
-    max_subtasks: int = Field(ge=1)
+    max_subtasks: int = Field(ge=1)  # that are handed out at one time
+    max_rounds: int = Field(ge=1)  # how often work is handed out
     subtask_timeout_s: float = Field(gt=0, allow_inf_nan=False)
     question_timeout_s: float = Field(gt=0, allow_inf_nan=False)
 

@@ -29,8 +29,7 @@ class Slot:
     requires: tuple[str, ...] = ()
     prefers: tuple[str, ...] = ()
     easy: bool = False  # quality doesn't count, so a cheap agent wins (ADR-0004, M4)
-    leads: bool = False  # plans, merges or answers alone: what the main agent does (ADR-0001)
-    with_user: bool = False  # works in the conversation with the user, not in one of its own
+    leads: bool = False  # the main agent's: in the conversation with the user (ADR-0001)
     failed: frozenset[str] = frozenset()  # agents that could not do it
 
 
@@ -40,12 +39,9 @@ def build_slot(
     *,
     easy: bool = False,
     leads: bool = False,
-    with_user: bool = False,
     requires: Sequence[str] = (),
 ) -> Slot:
-    """The `number`th place for `config`'s role. Whoever leads works in the conversation with
-    the user.
-    """
+    """The `number`th place for `config`'s role."""
     return Slot(
         id=f"{config.role}-{number}",
         role=config.role,
@@ -53,7 +49,6 @@ def build_slot(
         prefers=tuple(config.prefers),
         easy=easy,
         leads=leads,
-        with_user=with_user or leads,
     )
 
 

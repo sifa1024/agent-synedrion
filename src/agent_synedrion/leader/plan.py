@@ -1,10 +1,11 @@
-"""The planner's side of delegate mode: what it is told, and whether its plan can be used.
+"""The main agent's side of delegate mode: what it is told, and whether it answered or handed out
+work.
 
 A plan is untrusted model output: nothing in it runs unless all of it is valid.
 """
 
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
 
 from pydantic import ValidationError
 
@@ -12,19 +13,22 @@ from agent_synedrion.common.schemas import Plan
 from agent_synedrion.config import RoleConfig
 
 # The labels a subtask may ask for: what an agent is specialised in. Only plain names, since
-# the planner reads them and an external agent's card may have been written to mislead it.
+# the main agent reads them and an external agent's card may have been written to mislead it.
 _PLANNABLE_LABEL = re.compile(r"(role|tool):[a-z0-9][a-z0-9_-]{0,39}")
+
+# Where a plan starts. An answer can contain JSON too, but hardly a list of subtasks.
+_PLAN_START = re.compile(r'\{[^{}\[\]]*"subtasks"\s*:')
 
 
 class PlanError(Exception):
-    """The plan can't be used. The message is meant for the planner and for the user."""
+    """The plan can't be used. The message is meant for the main agent and for the user."""
 
 
 def plannable_labels(tags: Iterable[str]) -> list[str]:
     return sorted({tag for tag in tags if _PLANNABLE_LABEL.fullmatch(tag)})
 
 
-def planner_role(role: RoleConfig, *, max_subtasks: int, labels: Sequence[str]) -> RoleConfig:
+def main_role(role: RoleConfig, *, max_subtasks: int, labels: Sequence[str]) -> RoleConfig:
     """`role` with the blanks in its prompt filled in. Not with `str.format`: the prompt
     contains JSON.
     """
@@ -33,10 +37,17 @@ def planner_role(role: RoleConfig, *, max_subtasks: int, labels: Sequence[str]) 
     return role.model_copy(update={"prompt": prompt})
 
 
-def parse_plan(text: str, *, max_subtasks: int, labels: Sequence[str]) -> Plan:
-    """The plan in the planner's answer. Models often put text or a code fence around it."""
+def parse_plan(
+    text: str, *, max_subtasks: int, labels: Sequence[str], can_continue: Collection[int]
+) -> Plan | None:
+    """The plan in the main agent's reply, or None if the reply is an answer. Models often put
+    text or a code fence around a plan. `can_continue`: the numbers of the subtasks so far.
+    """
+    start = _PLAN_START.search(text)
+    if start is None:
+        return None
     try:
-        plan = Plan.model_validate_json(text[text.find("{") : text.rfind("}") + 1])
+        plan = Plan.model_validate_json(text[start.start() : text.rfind("}") + 1])
     except ValidationError as error:
         problem = error.errors()[0]
         where = ".".join(str(part) for part in problem["loc"])
@@ -47,4 +58,10 @@ def parse_plan(text: str, *, max_subtasks: int, labels: Sequence[str]) -> Plan:
     unknown = {label for subtask in plan.subtasks for label in subtask.requires} - set(labels)
     if unknown:
         raise PlanError(f"no available agent has the label {', '.join(sorted(unknown))}")
+    continued = [subtask.continues for subtask in plan.subtasks if subtask.continues is not None]
+    for number in continued:
+        if number not in can_continue:
+            raise PlanError(f"there is no subtask {number} to continue")
+        if continued.count(number) > 1:
+            raise PlanError(f"subtask {number} is continued twice")
     return plan

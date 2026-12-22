@@ -1,8 +1,7 @@
-# Delegate (collaboration) mode: slots (ADR-0004 §5).
+# Delegate mode: the main agent, and workers if it wants them (ADR-0004 §5, ADR-0005).
 # Worker slots are created one per subtask; each subtask adds its own `requires`.
 
 id: delegate
 slots:
-  - { role: planner,     count: 1,         requires: [], prefers: [cap:reasoning, cap:json] }
-  - { role: worker,      count: per_subtask, requires: [], prefers: [] }
-  - { role: synthesizer, count: 1,         requires: [], prefers: [tier:frontier, cap:long-context] }
+  - { role: main,   count: 1,           requires: [], prefers: [tier:frontier, cap:reasoning, cap:json, cap:long-context] }
+  - { role: worker, count: per_subtask, requires: [], prefers: [] }

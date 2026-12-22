@@ -39,7 +39,7 @@ CONFIG = Path(__file__).resolve().parents[1] / "config"
 
 
 class _WorkersNeverFinish(Backend):
-    """Plans three subtasks at once. Only two workers fit at the same time."""
+    """Hands out three subtasks at once. Only two workers fit at the same time."""
 
     def __init__(self) -> None:
         self.roles: list[str] = []
@@ -48,7 +48,7 @@ class _WorkersNeverFinish(Backend):
 
     async def complete(self, *, role: str, messages: list[BackendMessage]) -> BackendReply:
         self.roles.append(role)
-        if role == "planner":
+        if role == "main":
             subtask = {"title": "t", "instructions": "i"}
             plan = json.dumps({"subtasks": [subtask] * 3})
             return BackendReply(output_text=plan, usage=DEFAULT_USAGE, cost_usd=0.002)
@@ -111,7 +111,7 @@ async def test_stopping_a_question_stops_every_agent(settings: Settings) -> None
 
     assert (answer.stopped, answer.text) == (True, "stopped")
     assert backend.stopped == 2
-    assert backend.roles == ["planner", "worker", "worker"]
+    assert backend.roles == ["main", "worker", "worker"]
     assert answer.cost is not None
     assert [call.cost_usd for call in answer.cost.calls] == [0.002, None, None]
 

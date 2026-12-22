@@ -1,6 +1,6 @@
 """Single mode (ADR-0005 §1): one agent answers the whole question.
 
-No planner and no synthesizer. It is the cheap path for questions that don't need a team,
+No main agent that could hand out work. It is the plain path for questions that don't need a team,
 and the baseline that any claim about delegate mode has to beat.
 """
 
