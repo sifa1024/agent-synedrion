@@ -18,7 +18,7 @@ Each branch builds on the one listed before it here, which is the order they wer
 | **M4** ✅ | `feat/delegate-mode` | Delegate mode: a planner that judges how hard a question is and splits it, parallel workers, synthesizer (ADR-0004, 0005, 0006 amendments), `auto` as the default mode, choosing the main agent (`chat --main`), external agents in any role once their model is named, streaming progress, cancellation, per-task usage log | Task lifecycle, streaming, cancellation |
 | **M4.5** | `feat/interactive-cli` | `chat` as a full interactive CLI: follow-up questions that remember the conversation, input history, multi-line input, slash commands (`/cost`, `/agents`, `/mode`), and `/model`: choose the main agent, or add models by picking from the list your key or Claude Code login offers | Conversations across tasks (`contextId`), terminal UI |
 | **M5** | `feat/init-and-first-run` | `agent-synedrion init`: guided first setup, using M4.5's model list; end-to-end with one real key | Onboarding |
-| **M6** | `feat/more-cli-backends` | CLI backends `codex_exec` and `acp` (ADR-0007). Antigravity works on subtasks only for now, which is our own caution: its terms don't mention roles | Other CLIs behind the same interface |
+| **M6** | `feat/more-cli-backends` | CLI backends `codex_exec` and `acp` (ADR-0007). Antigravity works on subtasks only; as the main agent only behind an experimental flag, off by default | Other CLIs behind the same interface |
 
 To see one stage's changes: `git diff <previous branch>..<branch>`, for example
 `git diff feat/leader-a2a-server..feat/claude-print-backend`.

@@ -116,10 +116,11 @@ real installation (2.1.355); the other two are from their documentation only.
   account details: take the model list, never store or log the rest.
 - **Codex** retires models often, and what an account sees depends on its plan
   ([models](https://learn.chatgpt.com/docs/models.md)).
-- **Antigravity is worker-only by our own choice** (ADR-0007 §5), not because of a rule. The
-  terms allow "calling it as a tool or subagent from another harness" and headless mode, and
-  don't mention roles. They ban using it as "a raw model proxy for an external agent loop",
-  and don't say where that starts. That is a gray area for every role, workers included.
+- **Antigravity is worker-only by our own choice**, so that nobody loses access because of this
+  project (ADR-0007, M4 amendment). The terms don't mention roles. They allow "calling it as a
+  tool or subagent from another harness", which is what a worker is. They ban using it as "a
+  raw model proxy for an external agent loop" and don't say where that starts, so planning and
+  merging are a gray area: only behind the experimental flag.
 - **Codex: use an API key for automation**, its docs recommend. A ChatGPT login also works
   with `codex exec`; nothing found forbids it for one's own scripts
   ([authentication](https://learn.chatgpt.com/docs/auth)).

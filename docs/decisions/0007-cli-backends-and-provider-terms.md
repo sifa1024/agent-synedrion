@@ -191,3 +191,18 @@ screen showed the difference, although `claude` reports the model with every ans
 which is real money, and `claude -p` spends them without asking (`docs/provider-terms.md`). The
 output doesn't say how a call was paid, so a Fable call counts as billed, and `agent list` and
 `doctor` say why. On a plan that includes Fable this overstates the bill; it never hides one.
+
+**Why `agy` is worker-only, and what would change it.** §5 set this without giving the reason.
+The terms don't mention roles, so it is our choice: if this project offered a use that got
+somebody's Antigravity access suspended, that would be our responsibility.
+
+- **A worker is on the safe side.** It gets a whole subtask and no role prompt, which is what
+  the terms allow: being called "as a tool or subagent from another harness".
+- **Planner and synthesizer are not clearly allowed.** There `agy` would be the model behind
+  our own loop, which is close to the banned "raw model proxy for an external agent loop".
+- So `agy` can only be the main agent behind the experimental flag: off by default, with a
+  warning that Antigravity access may be suspended. Without the flag, `chat --main` and
+  `assignment.pins` refuse it and say why. M4's rule that a user may choose any agent as the
+  main agent (ADR-0001 amendment) doesn't override this.
+
+This is built together with the `acp` backend (M6).
