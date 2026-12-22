@@ -7,6 +7,8 @@
 - a wrong file is explained by file, line and field, never by its content: a key pasted in
   the wrong place must not end up on screen.
 - two agents can't have the same id: one would silently answer for the other.
+- `.env` is read the way other tools read it: quotes, `export`, comments, the last line wins.
+  A value is never expanded, because a key can contain `$`; `doctor` gets the same values.
 """
 
 import subprocess
@@ -28,6 +30,7 @@ from agent_synedrion.config import (
     load_model_entries,
     load_role,
     load_settings,
+    read_dotenv,
 )
 
 CONFIG = Path(__file__).resolve().parents[1] / "config"
@@ -237,3 +240,56 @@ def test_external_agent_with_the_id_of_a_model_stops_serve(
 
     assert result.exit_code == 1
     assert "external_agents.1 in config/registry.yaml has the same id as models.0" in result.output
+
+
+@pytest.mark.parametrize(
+    ("line", "value"),
+    [
+        ("KEY=plain", "plain"),
+        ('KEY="quoted"', "quoted"),
+        ("KEY='single # quoted'", "single # quoted"),
+        ("export KEY=exported", "exported"),
+        ("KEY=value # a comment", "value"),
+        ("KEY=no#comment", "no#comment"),
+        ("KEY=\nKEY=filled in further down", "filled in further down"),
+        ("KEY=a$b${HOME}c", "a$b${HOME}c"),
+        ("KEY=", ""),
+        ("KEY", None),
+        ("# KEY=commented out", None),
+    ],
+)
+def test_dotenv_line(tmp_path: Path, line: str, value: str | None) -> None:
+    path = tmp_path / ".env"
+    path.write_text(f"BEFORE=1\n{line}\nAFTER=2\n", encoding="utf-8")
+
+    values = read_dotenv(path)
+
+    assert values.get("KEY") == value
+    assert (values["BEFORE"], values["AFTER"]) == ("1", "2")
+
+
+def test_no_dotenv_file_means_no_values(tmp_path: Path) -> None:
+    assert read_dotenv(tmp_path / ".env") == {}
+
+
+def test_doctor_reads_dotenv_before_litellm_does(tmp_path: Path) -> None:
+    """LiteLLM loads `.env` itself while being imported, and expands `${...}` in it."""
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "models.yaml").write_text("models: [{id: a, litellm: acme/x}]")
+    (tmp_path / ".env").write_text("SOME_KEY=a${HOME}b\n")
+    code = """
+import os, sys
+class StopAtLiteLLM:
+    def find_spec(self, name, *_):
+        if name == "litellm":
+            print(os.environ.get("SOME_KEY"), flush=True)
+            os._exit(0)
+sys.meta_path.insert(0, StopAtLiteLLM())
+from agent_synedrion.cli import main
+sys.argv = ["agent-synedrion", "doctor"]
+main()
+"""
+    result = subprocess.run(  # noqa: S603
+        [sys.executable, "-c", code], cwd=tmp_path, capture_output=True, text=True, check=True
+    )
+    assert result.stdout == "a${HOME}b\n"

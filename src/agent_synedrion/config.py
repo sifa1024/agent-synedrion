@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Annotated, Literal, Self
 
 import yaml
+from dotenv import dotenv_values
 from pydantic import (
     AfterValidator,
     BaseModel,
@@ -289,17 +290,11 @@ def require_unique_ids(
 
 
 def read_dotenv(path: Path) -> dict[str, str]:
-    """The `KEY=VALUE` lines in `.env`, or nothing if `path` doesn't exist."""
-    if not path.exists():
-        return {}
-    values: dict[str, str] = {}
-    for line in path.read_text(encoding="utf-8").splitlines():
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#") or "=" not in stripped:
-            continue
-        key, _, value = stripped.partition("=")
-        values.setdefault(key.strip(), value.strip())
-    return values
+    """The variables in `.env`, or nothing if `path` doesn't exist. `${...}` in a value is
+    kept as it is: a key can contain it.
+    """
+    values = dotenv_values(path, interpolate=False)
+    return {name: value for name, value in values.items() if value is not None}
 
 
 def load_dotenv(path: Path) -> None:

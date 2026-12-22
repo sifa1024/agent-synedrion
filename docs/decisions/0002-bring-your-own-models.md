@@ -111,3 +111,14 @@ Cost is taught by showing it under every answer, not by documentation.
 **A `key_env` that isn't set is an error** (§4). The call fails and names the variable.
 Before, LiteLLM fell back to the provider's usual variable, so a call could be paid with a key
 the user had not chosen. An entry without `key_env` still uses the usual variable.
+
+**`.env` is read with `python-dotenv`** (§4), now a direct dependency. It was already
+installed, because LiteLLM needs it. Our own ten-line parser kept quotes as part of a key,
+ignored `export` lines, took a comment for part of the value, and used the first of two lines
+for the same variable where every other tool uses the last. Its `${...}` expansion is off: a
+key may contain those characters.
+
+| Option | Why not |
+|---|---|
+| Fix our own parser | It would grow into a second `python-dotenv`, with its own mistakes. |
+| Let LiteLLM load `.env` (it does so when imported) | It expands `${...}`, and the leader and `chat` read `.env` without LiteLLM. |

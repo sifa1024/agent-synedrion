@@ -43,11 +43,13 @@ class _OneAtATime(Backend):
 
     def __init__(self) -> None:
         self.paid_requests = 0
+        self.started = asyncio.Event()
         self._semaphore = asyncio.Semaphore(1)
 
     async def complete(self, *, role: str, messages: list[BackendMessage]) -> BackendReply:
         async with self._semaphore:
             self.paid_requests += 1
+            self.started.set()
             await asyncio.sleep(0.6)
         return BackendReply(output_text="late", usage=DEFAULT_USAGE, cost_usd=0.01)
 
@@ -83,7 +85,7 @@ async def test_retries_stop_when_the_leader_gives_up() -> None:
     backend = _KeepsRetrying()
     _registry, pool = _agent(backend)
 
-    reply = await pool.send("a", role="r", role_prompt="p", text="?", timeout=0.3)
+    reply = await pool.send("a", role="r", role_prompt="p", text="?", timeout=1)
 
     assert not reply.succeeded
     assert backend.paid_requests > 1
@@ -94,12 +96,14 @@ async def test_queued_call_never_starts_after_the_leader_gave_up() -> None:
     backend = _OneAtATime()
     _registry, pool = _agent(backend)
 
-    await asyncio.gather(
-        *(pool.send("a", role="r", role_prompt="p", text="?", timeout=0.3) for _ in range(2))
-    )
+    running = asyncio.create_task(pool.send("a", role="r", role_prompt="p", text="?", timeout=5))
+    await backend.started.wait()
+    # Its time is over long before the first call ends and makes room.
+    await pool.send("a", role="r", role_prompt="p", text="?", timeout=0.1)
 
-    assert backend.paid_requests == 1
+    assert (await running).succeeded
     assert await _requests_after(lambda: backend.paid_requests) == 0
+    assert backend.paid_requests == 1
 
 
 async def test_question_timeout_also_stops_the_agent(settings: Settings) -> None:

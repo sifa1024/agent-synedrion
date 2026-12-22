@@ -64,7 +64,8 @@ sequenceDiagram
   exactly as bad as a hung `doctor` check, just rarer to notice. Not yet
   user-configurable; a leader-level timeout arrives with M4 (ADR-0003 §4-§5), at which
   point this becomes one layer of defense among several, not the only one.
-- **`.env` loading is a dependency-free 10-line function, not `python-dotenv`.** Adding
+- **`.env` loading is a dependency-free 10-line function, not `python-dotenv`.** (No longer
+  true: ADR-0002's 2026-12-22 amendment replaced it.) Adding
   a dependency needs an ADR (AGENTS.md §7); the README's documented quick start
   (`cp .env.example .env` then run a command) doesn't work unless something loads it,
   and the logic involved is small enough not to justify a new dependency for it.

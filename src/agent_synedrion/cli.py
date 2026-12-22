@@ -173,13 +173,14 @@ def agent_add(card_url: str) -> None:
 @app.command("doctor")
 def doctor() -> None:
     """One minimal call per configured model: reachable? price known? labels? (ADR-0002 §2)."""
+    # Before LiteLLM is imported: it loads `.env` by itself then, and expands `${...}` in it.
+    load_dotenv(ENV_PATH)
     from agent_synedrion.agent.profile import build_profiles, price_map_source
 
     if not MODELS_PATH.exists():
         typer.echo(f"No {MODELS_PATH} yet. Copy config/models.yaml.example to get started.")
         raise typer.Exit(code=1)
 
-    load_dotenv(ENV_PATH)
     with _config_errors_explained():
         entries = load_model_entries(MODELS_PATH)
         require_unique_ids(entries, [])
