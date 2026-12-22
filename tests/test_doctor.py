@@ -2,7 +2,8 @@
 
 - a model that answers is reported reachable, with its price-known flag and labels.
 - a model whose call fails is reported not reachable, without crashing the whole command.
-- a `claude_print` model says who pays: the Claude Code login, or the key in `key_env`.
+- a `claude_print` model says that its cost is an equivalent, not a bill.
+- an invalid config/models.yaml says what is wrong, without repeating the values in it.
 - missing config/models.yaml exits with a clear message instead of a traceback.
 """
 
@@ -70,15 +71,14 @@ def test_doctor_reports_reachable_and_unreachable(
     assert "simulated provider outage" in result.output
 
 
-def test_doctor_says_who_pays_for_claude_print(
+def test_doctor_says_claude_print_cost_is_not_a_bill(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(factory, "build_backend_for_entry", lambda *_, **__: FakeBackend())
     (tmp_path / "config").mkdir()
     (tmp_path / "config" / "models.yaml").write_text(
-        "models:\n  - {id: on-login, litellm: sonnet, backend: claude_print}\n"
-        "  - {id: on-key, litellm: sonnet, backend: claude_print, key_env: MY_CLAUDE_KEY}\n",
+        "models:\n  - {id: on-login, litellm: sonnet, backend: claude_print}\n",
         encoding="utf-8",
     )
 
@@ -86,9 +86,32 @@ def test_doctor_says_who_pays_for_claude_print(
 
     assert result.exit_code == 0
     [on_login] = [line for line in result.output.splitlines() if "on-login: calls" in line]
-    [on_key] = [line for line in result.output.splitlines() if "on-key: calls" in line]
     assert "not a bill" in on_login
-    assert "billed to the API key in MY_CLAUDE_KEY" in on_key
+
+
+@pytest.mark.parametrize(
+    ("entry", "expected"),
+    [
+        (
+            "{id: c, litellm: sonnet, backend: claude_print, key_env: secret-value}",
+            "takes no key_env",
+        ),
+        ("{id: c, litellm: acme/x, api_key: secret-value}", "api_key: Extra inputs"),
+    ],
+    ids=["key-for-claude-print", "unknown-field"],
+)
+def test_invalid_models_file_is_explained_without_its_values(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, entry: str, expected: str
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "models.yaml").write_text(f"models:\n  - {entry}\n", encoding="utf-8")
+
+    result = runner.invoke(app, ["doctor"])
+
+    assert result.exit_code == 1
+    assert expected in result.output
+    assert "secret-value" not in result.output
 
 
 def test_doctor_without_models_file_exits_cleanly(

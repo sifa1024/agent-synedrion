@@ -16,6 +16,7 @@ V1 commands (docs/roadmap.md):
 import asyncio
 import os
 import re
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import httpx
@@ -59,6 +60,21 @@ agent_app = typer.Typer()
 app.add_typer(agent_app, name="agent")
 
 
+def _invalid_config(path: Path, error: ValidationError) -> typer.Exit:
+    """Says what is wrong in `path`. Leaves out the values: one could be a misplaced key."""
+    for problem in error.errors():
+        where = ".".join(str(part) for part in problem["loc"])
+        typer.echo(f"{path} is not valid: {f'{where}: ' if where else ''}{problem['msg']}")
+    return typer.Exit(code=1)
+
+
+def _load_models() -> list[ModelEntry]:
+    try:
+        return load_model_entries(MODELS_PATH)
+    except ValidationError as error:
+        raise _invalid_config(MODELS_PATH, error) from None
+
+
 def _price_detail(profile: "ModelProfile") -> str:
     """Why `profile`'s price is unknown, with close-match suggestions. "" if it's known."""
     if profile.price_reason is None:
@@ -78,7 +94,7 @@ def agent_list() -> None:
         typer.echo(f"No {MODELS_PATH} yet. Copy config/models.yaml.example to get started.")
         raise typer.Exit(code=1)
 
-    entries = load_model_entries(MODELS_PATH)
+    entries = _load_models()
     if not entries:
         typer.echo(f"No models configured in {MODELS_PATH}.")
         return
@@ -149,16 +165,6 @@ def agent_add(card_url: str) -> None:
     typer.echo(f"Added {agent_id!r} to {REGISTRY_PATH}.")
 
 
-def _claude_print_billing_note(entry: ModelEntry) -> str:
-    """Who pays for a `claude_print` entry's calls (ADR-0007 §3)."""
-    if entry.key_env is not None:
-        return f"calls are billed to the API key in {entry.key_env}."
-    return (
-        "calls use your Claude Code login; costs reported for it are an equivalent API cost "
-        "(list price), not a bill. Your remaining quota isn't visible to agent-synedrion."
-    )
-
-
 @app.command("doctor")
 def doctor() -> None:
     """One minimal call per configured model: reachable? price known? labels? (ADR-0002 §2)."""
@@ -169,7 +175,7 @@ def doctor() -> None:
         raise typer.Exit(code=1)
 
     load_dotenv(ENV_PATH)
-    entries = load_model_entries(MODELS_PATH)
+    entries = _load_models()
     if not entries:
         typer.echo(f"No models configured in {MODELS_PATH}.")
         return
@@ -194,7 +200,11 @@ def doctor() -> None:
         if price_detail:
             typer.echo(f"  {entry.id}: {price_detail}")
         if entry.backend == "claude_print":
-            typer.echo(f"  {entry.id}: {_claude_print_billing_note(entry)}")
+            typer.echo(
+                f"  {entry.id}: calls use your Claude Code login; costs reported for it are an "
+                "equivalent API cost (list price), not a bill. Your remaining quota isn't "
+                "visible to agent-synedrion."
+            )
     Console().print(table)
 
 
@@ -224,8 +234,7 @@ def _load_settings_and_token() -> tuple[Settings, str]:
         typer.echo(f"No {SETTINGS_PATH} here. Run this from the agent-synedrion folder.")
         raise typer.Exit(code=1) from None
     except ValidationError as error:
-        typer.echo(f"{SETTINGS_PATH} is not valid: {error}")
-        raise typer.Exit(code=1) from None
+        raise _invalid_config(SETTINGS_PATH, error) from None
 
     name = settings.auth.token_env
     token = os.environ.get(name) or read_dotenv(ENV_PATH).get(name)
@@ -242,7 +251,7 @@ def _load_settings_and_token() -> tuple[Settings, str]:
 def serve() -> None:
     """Start the agent host and the leader on this machine. Ctrl-C stops both."""
     settings, token = _load_settings_and_token()
-    models = load_model_entries(MODELS_PATH) if MODELS_PATH.exists() else []
+    models = _load_models() if MODELS_PATH.exists() else []
     external_agents = load_external_agents(REGISTRY_PATH)
     if not models and not external_agents:
         typer.echo(f"No models yet. Add one to {MODELS_PATH} (see config/models.yaml.example).")

@@ -18,4 +18,8 @@ models:
   #   backend: claude_print
   #   litellm: <model>                  # passed to `claude --model`
   #   pricing_ref: anthropic/<model-id> # for its tier only
-  #   # key_env: ANTHROPIC_API_KEY      # only to bill an API key instead of that login
+
+  # Claude through the API instead, paid per call with your own key.
+  # - id: claude-api
+  #   litellm: anthropic/<model-id>
+  #   key_env: ANTHROPIC_API_KEY

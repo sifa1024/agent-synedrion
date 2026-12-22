@@ -151,9 +151,10 @@ above said `--restricted` was enough on its own. It is not; checked against `cla
   login, not the provider keys and bearer token that `.env` puts in our environment. In
   particular `ANTHROPIC_API_KEY`, if inherited, takes precedence over the subscription
   login, so calls we describe as "not billed" would have been billed.
-- **`key_env` opts in to an API key.** Set on a `claude_print` entry, it is passed to
-  `claude` as `ANTHROPIC_API_KEY`, and `doctor` says those calls are billed. If the named
-  variable is unset the call fails; it does not fall back to the subscription.
+- **It uses the Claude Code login only.** M2.5 let a `claude_print` entry name a `key_env`
+  to pay with an API key. M3.5 removed that: a normal LiteLLM entry
+  (`litellm: anthropic/<model-id>`) already does it, without going through the CLI.
+  A `key_env` on a `claude_print` entry is now a config error that says so.
 - **Cancellation kills the process**, the same as a timeout does. Otherwise a cancelled
   question would keep using quota.
 

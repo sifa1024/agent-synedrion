@@ -5,8 +5,8 @@
 - the role prompt reaches the subprocess as `--system-prompt`, the question on stdin, so a
   question that looks like a flag, or is very long, arrives unchanged.
 - every tool and MCP server is turned off.
-- the subprocess never inherits provider keys or the shared token; `key_env` opts in to an
-  API key, and an unset `key_env` variable fails loudly.
+- the subprocess never inherits provider keys or the shared token, so it can only use the
+  Claude Code login, and its cost is reported as not billed.
 - a non-zero exit code raises, with stderr included.
 - a call that times out or is cancelled leaves no `claude` process behind.
 - `max_concurrent=1` runs the underlying subprocess one at a time.
@@ -126,6 +126,7 @@ async def test_usage_and_cost_map_from_canned_response(monkeypatch: pytest.Monke
     assert reply.usage.completion_tokens == 11
     assert reply.usage.reasoning_tokens == 0
     assert reply.cost_usd == 0.05347
+    assert not reply.billed
 
 
 async def test_role_prompt_and_question_reach_the_subprocess(
@@ -189,31 +190,6 @@ async def test_subprocess_does_not_inherit_secrets(
     env = _read_call(call_path)["env"]
     assert "not-a-real-secret" not in env.values()
     assert env["HOME"] == os.environ["HOME"]  # where Claude Code finds its own login
-
-
-async def test_key_env_opts_in_to_an_api_key(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    call_path = _install_stand_in(monkeypatch, tmp_path)
-    monkeypatch.setenv("MY_CLAUDE_KEY", "not-a-real-key")
-
-    backend = ClaudePrintBackend(model="sonnet", key_env="MY_CLAUDE_KEY")
-    await backend.complete(role="worker", messages=_question("?"))
-
-    assert _read_call(call_path)["env"]["ANTHROPIC_API_KEY"] == "not-a-real-key"
-
-
-async def test_unset_key_env_fails_instead_of_using_the_subscription(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    call_path = _install_stand_in(monkeypatch, tmp_path)
-    monkeypatch.delenv("MY_CLAUDE_KEY", raising=False)
-
-    backend = ClaudePrintBackend(model="sonnet", key_env="MY_CLAUDE_KEY")
-    with pytest.raises(ClaudePrintError, match="MY_CLAUDE_KEY"):
-        await backend.complete(role="worker", messages=_question("?"))
-
-    assert not call_path.exists()
 
 
 async def test_nonzero_exit_raises_with_stderr(monkeypatch: pytest.MonkeyPatch) -> None:

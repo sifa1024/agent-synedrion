@@ -7,10 +7,10 @@ moment a backend needs them (ADR-0002 §4). Nothing in this module may log a sec
 import ipaddress
 import os
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
 import yaml
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 from agent_synedrion.common.labels import validate_label
 from agent_synedrion.common.schemas import Price
@@ -144,8 +144,7 @@ class ModelEntry(BaseModel):
     `backend` picks which `Backend` implementation runs this entry (ADR-0007 §1). For
     `claude_print`, `litellm` holds the string passed to `claude --model` (e.g.
     `"sonnet"`), not a LiteLLM-resolvable id -- `pricing_ref` names one of those for
-    tiering (ADR-0004 §2); this entry's actual cost comes from `claude -p` itself. Leave
-    `key_env` unset to use the Claude Code login; setting it bills that API key instead.
+    tiering (ADR-0004 §2); this entry's actual cost comes from `claude -p` itself.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -158,6 +157,16 @@ class ModelEntry(BaseModel):
     pricing_ref: str | None = None
     tier: str | None = None
     labels_add: list[str] = []
+
+    @model_validator(mode="after")
+    def _claude_print_takes_no_key(self) -> Self:
+        if self.backend == "claude_print" and self.key_env is not None:
+            raise ValueError(
+                f"{self.id}: claude_print uses your Claude Code login, so it takes no key_env. "
+                "To pay with an API key instead, use `litellm: anthropic/<model-id>` without "
+                "`backend`."
+            )
+        return self
 
 
 def load_model_entries(path: Path) -> list[ModelEntry]:
