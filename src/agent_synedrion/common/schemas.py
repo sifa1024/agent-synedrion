@@ -48,6 +48,8 @@ class CallCost(BaseModel):
     usage: Usage | None
     cost_usd: float | None
     billed: bool = True  # False: an equivalent API cost, paid by a subscription (ADR-0007 §3)
+    model: str | None = None  # the model that answered; None if the agent didn't say
+    instead_of: str | None = None  # the configured model, if another one answered
 
 
 class CostReport(BaseModel):

@@ -168,3 +168,26 @@ wherever it is shown, but only the agent knows how a call was paid for. Each rep
 carries `agent_synedrion.cost_billed`, false when `claude` ran on the user's login, and
 `chat` labels the amount from it. The max-calls limit in §3 is implemented as
 `limits.max_calls_per_question`, for every backend (ADR-0003 amendment).
+
+## Amendment (2026-12-22, M4)
+
+**The answer says which model wrote it** (§2, open since M2.5). `sonnet` was Sonnet 5.5 when
+M2.5 was built and is Sonnet 5.6 now. The tier was still computed from 5.5, and nothing on
+screen showed the difference, although `claude` reports the model with every answer
+(`modelUsage`).
+
+- Each reply carries `agent_synedrion.model`, and `agent_synedrion.instead_of` when that is
+  not the configured model. `chat` and `doctor` show both. LiteLLM backends report the first.
+- An external agent's own claim is ignored: nobody could check it.
+- **Aliases still work, with a note.** `agent list` and `doctor` recommend the full name.
+  LiteLLM knows its price and capabilities, so `pricing_ref` is only needed for an alias, or
+  for a model newer than our LiteLLM (Opus 5.6 and Sonnet 5.6 today).
+- **Claude Code may not switch models by itself.** It retries on another model when the
+  account can't use the configured one. The backend turns that off
+  (`CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK`), so the call fails with the reason. Its safety
+  classifiers can still switch models; `instead_of` shows that.
+
+**"Not billed" is not always true for Fable.** On some plans Fable is paid with usage credits,
+which is real money, and `claude -p` spends them without asking (`docs/provider-terms.md`). The
+output doesn't say how a call was paid, so a Fable call counts as billed, and `agent list` and
+`doctor` say why. On a plan that includes Fable this overstates the bill; it never hides one.

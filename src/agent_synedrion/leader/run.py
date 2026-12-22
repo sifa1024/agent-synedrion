@@ -52,6 +52,8 @@ class QuestionRun:
                     "usage": reply.usage,
                     "cost_usd": reply.cost_usd,
                     "billed": reply.billed,
+                    "model": reply.model,
+                    "instead_of": reply.instead_of,
                 }
             )
         finally:

@@ -9,6 +9,8 @@ Every key is namespaced `agent_synedrion.*` so it never collides with other A2A 
 - agent_synedrion.usage           token usage reported by the agent (ADR-0002 §5)
 - agent_synedrion.cost_usd        cost of the model call(s) behind this event; null = unknown
 - agent_synedrion.cost_billed     false when cost_usd is an equivalent, not a bill (ADR-0007 §3)
+- agent_synedrion.model           the model that answered, as its provider calls it
+- agent_synedrion.instead_of      the configured model, if another one answered (ADR-0007 §2)
 - agent_synedrion.cost_report     set by the leader on an answer: a CostReport
 - agent_synedrion.team            set by the leader on an answer: its list of Assignments
 
@@ -21,6 +23,8 @@ DEADLINE = "agent_synedrion.deadline"
 USAGE = "agent_synedrion.usage"
 COST_USD = "agent_synedrion.cost_usd"
 COST_BILLED = "agent_synedrion.cost_billed"
+MODEL = "agent_synedrion.model"
+INSTEAD_OF = "agent_synedrion.instead_of"
 COST_REPORT = "agent_synedrion.cost_report"
 TEAM = "agent_synedrion.team"
 

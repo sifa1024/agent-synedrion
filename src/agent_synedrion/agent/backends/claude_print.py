@@ -8,15 +8,17 @@ Cost: `claude -p --output-format json` reports its own `total_cost_usd`, compute
 Anthropic's list price even though the calls use the subscription. That figure is used
 directly as `cost_usd` -- an "equivalent cost, not an actual bill" (ADR-0007 §3), not
 recomputed from `pricing_ref` the way `litellm_sdk.py` does for a manual/`pricing_ref`
-price. `pricing_ref` still matters for this entry's *tier* (ADR-0004 §2), since
-`claude --model sonnet` isn't itself a LiteLLM-resolvable id.
+price. An entry's *tier* (ADR-0004 §2) still needs a price from LiteLLM: a full model name
+has one there, an alias like `sonnet`, or a model newer than our LiteLLM, needs `pricing_ref`.
 """
 
 import asyncio
 import json
 import os
+import re
 import tempfile
 from collections.abc import Sequence
+from typing import Any
 
 from agent_synedrion.agent.backends.base import Backend, BackendMessage, BackendReply
 from agent_synedrion.common.schemas import Usage
@@ -33,6 +35,14 @@ _DEFAULT_MAX_CONCURRENT = 1
 # `--restricted` alone is not enough: it leaves WebSearch, Write, Skill and others on offer,
 # and still loads MCP servers. `--tools ""` and `--strict-mcp-config` remove both.
 _SANDBOX_FLAGS = ("--restricted", "--strict-mcp-config", "--tools", "")
+
+# Without this, Claude Code answers with another model when the account can't use the
+# configured one. An error says what is wrong; another model would have another tier and price.
+_NO_MODEL_SWITCH = {"CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK": "1"}
+
+# Some plans pay for this model family with usage credits, which is real money, and `claude -p`
+# spends them without asking. `claude` doesn't report how a call was paid.
+_MAY_BE_BILLED = "fable"
 
 # The only variables `claude` inherits. An allowlist, because `.env` puts every provider
 # key and the shared bearer token in our environment: `claude` has no use for those, and
@@ -80,6 +90,33 @@ def _failure_reason(stdout: bytes, stderr: bytes) -> str:
     return str(reason or stderr.decode(errors="replace").strip() or "it gave no reason")
 
 
+def is_alias(model: str) -> bool:
+    """Whether `model` is a name like `sonnet`, which means another model after each release."""
+    return not model.startswith("claude-")
+
+
+def may_be_billed(model: str) -> bool:
+    return _MAY_BE_BILLED in model
+
+
+def _answering_model(data: dict[str, Any]) -> str | None:
+    """The model that wrote the answer: of those that `claude` used, the one with the most
+    output. There is more than one if it switched models along the way.
+    """
+    try:
+        output: dict[str, int] = {
+            name: used["outputTokens"] for name, used in data["modelUsage"].items()
+        }
+        return max(output, key=lambda name: output[name])
+    except (AttributeError, KeyError, TypeError, ValueError):  # missing, empty or changed
+        return None
+
+
+def _is_same_model(configured: str, answered: str) -> bool:
+    """`claude-haiku-4-5` may be reported with its release date, `claude-haiku-4-5-20251001`."""
+    return re.fullmatch(rf"{re.escape(configured)}(-\d{{8}})?", answered) is not None
+
+
 def _split_messages(messages: Sequence[BackendMessage]) -> tuple[str, str]:
     """(system prompt, user prompt) -- agent_synedrion always sends exactly one of each
     (ADR-0001 §1: one role prompt, one question), same as `agent/executor.py` builds them.
@@ -105,7 +142,7 @@ class ClaudePrintBackend(Backend):
 
     async def _run(self, *, system_prompt: str, user_prompt: str) -> bytes:
         """One `claude -p` process, start to finish. Returns its stdout."""
-        env = {name: os.environ[name] for name in _INHERITED_ENV if name in os.environ}
+        inherited = {name: os.environ[name] for name in _INHERITED_ENV if name in os.environ}
         with tempfile.TemporaryDirectory() as scratch_dir:
             process = await asyncio.create_subprocess_exec(
                 "claude",
@@ -119,7 +156,7 @@ class ClaudePrintBackend(Backend):
                 "--system-prompt",
                 system_prompt,
                 cwd=scratch_dir,
-                env=env,
+                env={**inherited, **_NO_MODEL_SWITCH},
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
@@ -170,6 +207,9 @@ class ClaudePrintBackend(Backend):
         )
         reasoning_tokens = (usage.get("output_tokens_details") or {}).get("thinking_tokens", 0)
 
+        model = _answering_model(data)
+        as_configured = model is None or is_alias(self._model) or _is_same_model(self._model, model)
+
         return BackendReply(
             output_text=data.get("result", ""),
             usage=Usage(
@@ -178,5 +218,7 @@ class ClaudePrintBackend(Backend):
                 reasoning_tokens=reasoning_tokens,
             ),
             cost_usd=data.get("total_cost_usd"),
-            billed=False,
+            billed=may_be_billed(model or self._model),
+            model=model,
+            instead_of=None if as_configured else self._model,
         )

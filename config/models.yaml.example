@@ -16,8 +16,8 @@ models:
   # Claude Code as an agent, using the login you already have in the official CLI (ADR-0007).
   # - id: claude-worker
   #   backend: claude_print
-  #   litellm: <model>                  # passed to `claude --model`
-  #   pricing_ref: anthropic/<model-id> # for its tier only
+  #   litellm: claude-<name>-<version>  # the full name; `sonnet` moves with every release
+  #   pricing_ref: anthropic/<model-id> # only if `agent list` finds no price for that name
 
   # Claude through the API instead, paid per call with your own key.
   # - id: claude-api

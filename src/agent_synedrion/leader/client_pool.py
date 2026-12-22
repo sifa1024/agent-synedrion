@@ -26,6 +26,8 @@ from agent_synedrion.common.metadata import (
     COST_BILLED,
     COST_USD,
     DEADLINE,
+    INSTEAD_OF,
+    MODEL,
     ROLE,
     ROLE_PROMPT,
     USAGE,
@@ -47,6 +49,8 @@ class ClientReply:
     succeeded: bool
     error: str | None
     billed: bool = True
+    model: str | None = None
+    instead_of: str | None = None
 
 
 def _reported_cost(value: object) -> float | None:
@@ -56,6 +60,11 @@ def _reported_cost(value: object) -> float | None:
     if isinstance(value, bool) or not isinstance(value, int | float):
         return None
     return float(value) if math.isfinite(value) and value >= 0 else None
+
+
+def _reported_model(value: object, entry: RegistryEntry) -> str | None:
+    """The model name one of our own agents reported. An external agent could claim any."""
+    return value if isinstance(value, str) and entry.trust == "internal" else None
 
 
 def _reported_usage(value: Any) -> Usage | None:
@@ -199,6 +208,8 @@ class ClientPool:
             succeeded=True,
             error=None,
             billed=reported.get(COST_BILLED) is not False,
+            model=_reported_model(reported.get(MODEL), entry),
+            instead_of=_reported_model(reported.get(INSTEAD_OF), entry),
         )
 
     async def aclose(self) -> None:

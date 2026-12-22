@@ -26,6 +26,8 @@ from agent_synedrion.common.metadata import (
     COST_BILLED,
     COST_USD,
     DEADLINE,
+    INSTEAD_OF,
+    MODEL,
     ROLE,
     ROLE_PROMPT,
     USAGE,
@@ -89,6 +91,8 @@ class SynedrionAgentExecutor(AgentExecutor):
                 USAGE: reply.usage.model_dump(),
                 COST_USD: reply.cost_usd,
                 COST_BILLED: reply.billed,
+                MODEL: reply.model,
+                INSTEAD_OF: reply.instead_of,
             },
         )
         await updater.complete()

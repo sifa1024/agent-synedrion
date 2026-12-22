@@ -282,7 +282,7 @@ async def test_manual_pricing_feeds_backend_cost_not_just_tier(
             prompt_tokens=10, completion_tokens=4, completion_tokens_details=None
         )
         message = SimpleNamespace(content="ok")
-        return SimpleNamespace(choices=[SimpleNamespace(message=message)], usage=usage)
+        return SimpleNamespace(choices=[SimpleNamespace(message=message)], usage=usage, model="any")
 
     def fake_completion_cost(**kwargs: Any) -> float:
         captured.update(kwargs)

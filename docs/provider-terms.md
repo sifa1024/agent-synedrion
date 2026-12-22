@@ -92,6 +92,34 @@ and Google's terms do for their CLIs. Despite `codex_exec` being the first CLI b
 implemented (ADR-0007), its automation story is the least settled of the three — treat
 it as the one most likely to need a second look as OpenAI's terms evolve.
 
+## What each CLI can tell us (checked 2026-12-22)
+
+For choosing a model from a list (M4.5) and for the backends in M6. Claude Code was tried on a
+real installation (2.1.355); the other two are from their documentation only.
+
+| | Claude Code | Codex CLI | Antigravity CLI |
+|---|---|---|---|
+| List the models | the `initialize` request the Agent SDK sends; no model call | `codex debug models` (JSON) | `agy models` (plain text) |
+| Is the user signed in? | `claude auth status` | `codex login status` | `agy login --status` |
+| Model that answered | yes, `modelUsage` | not documented | not documented |
+| Tokens / cost | both | tokens only | tokens only |
+| A way to turn all tools off | yes, `--tools ""` | not documented | not documented |
+
+- **A list is not proof of access.** `claude` lists five models without any login. What a plan
+  includes is on [claude.com/pricing](https://claude.com/pricing): Pro includes Opus, Sonnet
+  and Haiku, and pays for Fable with usage credits. `claude -p` "bills it without asking"
+  ([model configuration](https://code.claude.com/docs/en/model-config)).
+- **The `initialize` request is documented only as part of the Agent SDK**
+  (`supportedModels()`), not for use without it, so it can change. Its response also holds
+  account details: take the model list, never store or log the rest.
+- **Codex** retires models often, and what an account sees depends on its plan
+  ([models](https://learn.chatgpt.com/docs/models.md)).
+- **Antigravity stays worker-only** (ADR-0007 §5): the terms still ban using it as "a raw model
+  proxy for an external agent loop", so it can't be chosen as planner or synthesizer.
+- **Gemini CLI is not worth a backend.** It stopped serving personal Google logins on
+  2026-06-18 ([announcement](https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/)).
+  It still works with a paid API key, which LiteLLM already covers.
+
 ## What this means for defaults (see ADR-0007)
 
 - Run the official, unmodified CLI only; never read, copy, log or parse its credential

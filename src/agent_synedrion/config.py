@@ -211,9 +211,10 @@ class ModelEntry(BaseModel):
     """One line of `config/models.yaml`: a model the user has added.
 
     `backend` picks which `Backend` implementation runs this entry (ADR-0007 §1). For
-    `claude_print`, `litellm` holds the string passed to `claude --model` (e.g.
-    `"sonnet"`), not a LiteLLM-resolvable id -- `pricing_ref` names one of those for
-    tiering (ADR-0004 §2); this entry's actual cost comes from `claude -p` itself.
+    `claude_print`, `litellm` holds the model name passed to `claude --model`. LiteLLM
+    knows the price of a full name such as `claude-sonnet-5-5`, for tiering (ADR-0004 §2);
+    for an alias or a newer model, `pricing_ref` names one it does know. This entry's
+    actual cost comes from `claude -p` itself.
     """
 
     model_config = ConfigDict(extra="forbid")

@@ -84,6 +84,35 @@ def _price_detail(profile: "ModelProfile") -> str:
     return f"{detail}. If it runs on your own machine, set `tier: local` to price it at 0."
 
 
+def _shown_model(entry: ModelEntry) -> str:
+    return f"{entry.litellm} (Claude Code)" if entry.backend == "claude_print" else entry.litellm
+
+
+def _claude_code_notes(entry: ModelEntry) -> list[str]:
+    """What the user should know about a model that runs in Claude Code (ADR-0007)."""
+    from agent_synedrion.agent.backends.claude_print import is_alias, may_be_billed
+
+    if entry.backend != "claude_print":
+        return []
+    notes = []
+    if is_alias(entry.litellm):
+        notes.append(
+            f"`{entry.litellm}` always means the newest model of its kind, so its tier can be "
+            "wrong after a release. Write the full name instead, such as claude-sonnet-5-5."
+        )
+    if may_be_billed(entry.litellm):
+        notes.append(
+            "calls use your Claude Code login, but some plans pay for Fable with usage credits. "
+            "That is real money, and Claude Code doesn't ask first. Check your plan."
+        )
+    else:
+        notes.append(
+            "calls use your Claude Code login; costs reported for it are an equivalent API cost "
+            "(list price), not a bill. Your remaining quota isn't visible to agent-synedrion."
+        )
+    return notes
+
+
 @agent_app.command("list")
 def agent_list() -> None:
     """Every agent agent-synedrion would generate from config/models.yaml, with its labels."""
@@ -101,10 +130,11 @@ def agent_list() -> None:
         return
 
     typer.echo(price_map_source())
-    table = Table("id", "provider", "pricing", "labels")
-    for profile in build_profiles(entries):
+    table = Table("id", "model", "provider", "pricing", "labels")
+    for entry, profile in zip(entries, build_profiles(entries), strict=True):
         table.add_row(
             profile.id,
+            _shown_model(entry),
             profile.provider,
             profile.pricing_source or "unknown",
             ", ".join(profile.labels()),
@@ -112,6 +142,8 @@ def agent_list() -> None:
         detail = _price_detail(profile)
         if detail:
             typer.echo(f"  {profile.id}: {detail}")
+        for note in _claude_code_notes(entry):
+            typer.echo(f"  {entry.id}: {note}")
     Console().print(table)
 
 
@@ -211,13 +243,14 @@ def doctor() -> None:
 
     typer.echo(price_map_source())
     profiles = {profile.id: profile for profile in build_profiles(entries)}
-    table = Table("id", "reachable", "price known", "pricing", "labels")
+    table = Table("id", "model", "reachable", "price known", "pricing", "labels")
     for entry in entries:
         profile = profiles[entry.id]
         reachable, detail = asyncio.run(_check_reachable(entry, profile))
         price_known = "yes" if profile.price is not None else "no"
         table.add_row(
             entry.id,
+            _shown_model(entry),
             reachable,
             price_known,
             profile.pricing_source or "unknown",
@@ -228,12 +261,8 @@ def doctor() -> None:
         price_detail = _price_detail(profile)
         if price_detail:
             typer.echo(f"  {entry.id}: {price_detail}")
-        if entry.backend == "claude_print":
-            typer.echo(
-                f"  {entry.id}: calls use your Claude Code login; costs reported for it are an "
-                "equivalent API cost (list price), not a bill. Your remaining quota isn't "
-                "visible to agent-synedrion."
-            )
+        for note in _claude_code_notes(entry):
+            typer.echo(f"  {entry.id}: {note}")
     Console().print(table)
 
 
@@ -246,13 +275,15 @@ async def _check_reachable(entry: ModelEntry, profile: "ModelProfile") -> tuple[
 
     backend = build_backend_for_entry(entry, profile, timeout=_DOCTOR_TIMEOUT_S, num_retries=0)
     try:
-        await backend.complete(
+        reply = await backend.complete(
             role="doctor",
             messages=[BackendMessage(role="user", content="Reply with the single word: ok.")],
         )
     except Exception as error:  # noqa: BLE001 -- doctor must report every failure, not crash
         return "no", str(error)
-    return "yes", ""
+    if reply.instead_of:
+        return "yes", f"answered by {reply.model} instead of {reply.instead_of}"
+    return "yes", f"answered by {reply.model}" if reply.model else ""
 
 
 def _load_settings_and_token() -> tuple[Settings, str]:

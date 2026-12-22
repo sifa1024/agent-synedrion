@@ -114,6 +114,7 @@ class LiteLLMBackend(Backend):
                 reasoning_tokens=reasoning_tokens,
             ),
             cost_usd=cost_usd,
+            model=response.model,
         )
 
 

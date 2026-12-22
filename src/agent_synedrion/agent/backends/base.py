@@ -26,6 +26,8 @@ class BackendReply:
     usage: Usage
     cost_usd: float | None
     billed: bool = True  # False: `cost_usd` is an equivalent API cost, not a bill (ADR-0007 §3)
+    model: str | None = None  # the model that answered, as the provider calls it
+    instead_of: str | None = None  # the configured model, if another one answered
 
 
 class Backend(ABC):

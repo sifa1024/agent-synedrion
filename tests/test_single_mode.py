@@ -67,7 +67,14 @@ class _SlowBackend(Backend):
 
 class _SubscriptionBackend(Backend):
     async def complete(self, *, role: str, messages: list[BackendMessage]) -> BackendReply:
-        return BackendReply(output_text="ok", usage=DEFAULT_USAGE, cost_usd=0.5, billed=False)
+        return BackendReply(
+            output_text="ok",
+            usage=DEFAULT_USAGE,
+            cost_usd=0.5,
+            billed=False,
+            model="m-2",
+            instead_of="m-1",
+        )
 
 
 class _EveryAgentInTurn(Mode):
@@ -180,6 +187,7 @@ async def test_equivalent_cost_is_marked_not_billed(settings: Settings) -> None:
     metadata = MessageToDict(task.artifacts[0].metadata)
     [call] = CostReport.model_validate(metadata[COST_REPORT]).calls
     assert (call.cost_usd, call.billed) == (0.5, False)
+    assert (call.model, call.instead_of) == ("m-2", "m-1")
 
 
 async def test_failing_agent_fails_the_question_with_a_reason(settings: Settings) -> None:

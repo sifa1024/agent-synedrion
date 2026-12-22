@@ -35,6 +35,13 @@ def _amount(calls: list[CallCost]) -> str:
     return f"${sum(call.cost_usd or 0 for call in calls):.4f}"
 
 
+def _model(call: CallCost) -> str:
+    if call.model is None:
+        return ""
+    instead_of = f" instead of {call.instead_of}" if call.instead_of else ""
+    return f" ({call.model}{instead_of})"
+
+
 def cost_lines(report: CostReport) -> list[str]:
     """The total, then one line per call. Equivalent cost is always labelled as not a bill
     (ADR-0007 §3) and unknown cost as unknown (ADR-0002 §5).
@@ -59,7 +66,7 @@ def cost_lines(report: CostReport) -> list[str]:
             else "tokens unknown"
         )
         cost = "cost unknown" if call.cost_usd is None else f"${call.cost_usd:.4f}"
-        lines.append(f"  {call.agent_id} as {call.role}: {tokens}, {cost}")
+        lines.append(f"  {call.agent_id}{_model(call)} as {call.role}: {tokens}, {cost}")
     return lines
 
 

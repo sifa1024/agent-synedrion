@@ -29,7 +29,9 @@ def _fake_response(content: str = "hi", reasoning_tokens: int | None = None) -> 
         prompt_tokens=10, completion_tokens=4, completion_tokens_details=details
     )
     message = SimpleNamespace(content=content)
-    return SimpleNamespace(choices=[SimpleNamespace(message=message)], usage=usage)
+    return SimpleNamespace(
+        choices=[SimpleNamespace(message=message)], usage=usage, model="frontier-20260101"
+    )
 
 
 async def test_complete_maps_usage_cost_and_key(monkeypatch: pytest.MonkeyPatch) -> None:

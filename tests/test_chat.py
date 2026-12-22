@@ -2,6 +2,7 @@
 
 - an answer arrives with its cost report; a failure arrives with its reason.
 - a leader that is down, or that rejects the token, gives a clear next step.
+- every call says which model answered, and which one was configured if that differs.
 - cost is always labelled: unknown as unknown, equivalent as not billed.
 - the first Ctrl-C at the prompt exits.
 """
@@ -192,3 +193,24 @@ cli.main()
     finally:
         process.kill()
         process.communicate()
+
+
+@pytest.mark.parametrize(
+    ("model", "instead_of", "expected"),
+    [
+        (None, None, "a as r"),
+        ("claude-sonnet-5-6", None, "a (claude-sonnet-5-6) as r"),
+        (
+            "claude-opus-4-8",
+            "claude-opus-5-6",
+            "a (claude-opus-4-8 instead of claude-opus-5-6) as r",
+        ),
+    ],
+)
+def test_call_says_which_model_answered(
+    model: str | None, instead_of: str | None, expected: str
+) -> None:
+    call = _call(0.002).model_copy(update={"model": model, "instead_of": instead_of})
+    report = CostReport(calls=[call], total_usd=0.002, known_usd=0.002)
+
+    assert cost_lines(report)[1] == f"  {expected}: 10 in, 5 out, $0.0020"

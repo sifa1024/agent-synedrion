@@ -10,6 +10,9 @@
 - a non-zero exit code raises with the reason, which `claude` gives in its JSON output, or
   else on stderr. Its own login token is never part of it.
 - a call that times out or is cancelled leaves no `claude` process behind.
+- the reply says which model answered, and whether that is another one than configured.
+- Claude Code is told not to switch models by itself when the account can't use one.
+- Fable may be paid with usage credits, so its cost is not reported as "not billed".
 - `max_concurrent=1` runs the underlying subprocess one at a time.
 
 No real `claude` process, no subscription used. Tests about what crosses the process
@@ -294,3 +297,82 @@ async def test_failure_never_shows_the_login_token(
     with pytest.raises(ClaudePrintError) as raised:
         await ClaudePrintBackend(model="sonnet").complete(role="r", messages=_question("?"))
     assert "sk-ant-oat-secret" not in str(raised.value)
+
+
+def _answered_by(*models: tuple[str, int]) -> bytes:
+    """A response whose `modelUsage` lists `models` with their output tokens."""
+    usage = {name: {"outputTokens": tokens} for name, tokens in models}
+    return json.dumps({**_CANNED_RESPONSE, "modelUsage": usage}).encode()
+
+
+@pytest.mark.parametrize(
+    ("configured", "response", "model", "instead_of"),
+    [
+        ("claude-sonnet-5-5", _answered_by(("claude-sonnet-5-5", 11)), "claude-sonnet-5-5", None),
+        ("sonnet", _answered_by(("claude-sonnet-5-6", 11)), "claude-sonnet-5-6", None),
+        (
+            "claude-haiku-4-5",
+            _answered_by(("claude-haiku-4-5-20251001", 11)),
+            "claude-haiku-4-5-20251001",
+            None,
+        ),
+        (
+            "claude-opus-5-6",
+            _answered_by(("claude-opus-5-6", 0), ("claude-opus-4-8", 11)),
+            "claude-opus-4-8",
+            "claude-opus-5-6",
+        ),
+        ("claude-opus-5", _answered_by(("claude-opus-5-6", 1)), "claude-opus-5-6", "claude-opus-5"),
+        ("claude-sonnet-5-5", json.dumps(_CANNED_RESPONSE).encode(), None, None),
+        (
+            "claude-sonnet-5-5",
+            json.dumps({**_CANNED_RESPONSE, "modelUsage": {"x": "broken"}}).encode(),
+            None,
+            None,
+        ),
+    ],
+    ids=["same", "alias", "dated", "switched", "other-version", "not-reported", "broken"],
+)
+async def test_reply_says_which_model_answered(
+    monkeypatch: pytest.MonkeyPatch,
+    configured: str,
+    response: bytes,
+    model: str | None,
+    instead_of: str | None,
+) -> None:
+    _patch_subprocess(monkeypatch, _FakeProcess(response))
+
+    reply = await ClaudePrintBackend(model=configured).complete(
+        role="worker", messages=_question("?")
+    )
+
+    assert (reply.model, reply.instead_of) == (model, instead_of)
+
+
+async def test_claude_code_may_not_switch_models_by_itself(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    call_path = _install_stand_in(monkeypatch, tmp_path)
+
+    await ClaudePrintBackend(model="sonnet").complete(role="worker", messages=_question("?"))
+
+    assert _read_call(call_path)["env"]["CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK"] == "1"
+
+
+@pytest.mark.parametrize(
+    ("configured", "response"),
+    [
+        ("fable", _answered_by(("claude-fable-5-2", 1))),
+        ("claude-fable-5-2", json.dumps(_CANNED_RESPONSE).encode()),
+    ],
+)
+async def test_fable_is_not_reported_as_free_of_charge(
+    monkeypatch: pytest.MonkeyPatch, configured: str, response: bytes
+) -> None:
+    _patch_subprocess(monkeypatch, _FakeProcess(response))
+
+    reply = await ClaudePrintBackend(model=configured).complete(
+        role="worker", messages=_question("?")
+    )
+
+    assert reply.billed
