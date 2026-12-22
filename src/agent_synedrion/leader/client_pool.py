@@ -50,6 +50,7 @@ class ClientReply:
     billed: bool = True
     model: str | None = None
     instead_of: str | None = None
+    counts_towards_cap: bool = True  # False: the user's own subscription pays for it
 
 
 def _reported_cost(value: object) -> float | None:
@@ -206,7 +207,8 @@ class ClientPool:
         billed = reported.get(COST_BILLED) is not False
         if cost_usd is None and entry.named_price is not None:
             cost_usd, billed = _equivalent_cost(usage, entry.named_price), False
-        own = entry.trust == "internal"  # an external agent could claim to be any model
+        # An external agent could claim to be any model, or that its calls cost nothing.
+        own = entry.trust == "internal"
         return ClientReply(
             output_text=_answer_text(task.artifacts),
             usage=usage,
@@ -216,6 +218,7 @@ class ClientPool:
             billed=billed,
             model=_reported_model(reported.get(MODEL)) if own else entry.named_model,
             instead_of=_reported_model(reported.get(INSTEAD_OF)) if own else None,
+            counts_towards_cap=billed or not own,
         )
 
     async def aclose(self) -> None:

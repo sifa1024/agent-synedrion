@@ -3,6 +3,7 @@
 - an answer arrives with its cost report; a failure arrives with its reason.
 - a leader that is down, or that rejects the token, gives a clear next step.
 - every call says which model answered, and which one was configured if that differs.
+- `--budget` goes with the question, and can't be a number that is no limit.
 - cost is always labelled: unknown as unknown, equivalent as not billed.
 - the first Ctrl-C at the prompt exits.
 """
@@ -20,6 +21,7 @@ from typer.testing import CliRunner
 from agent_synedrion import cli
 from agent_synedrion.chat import Answer, ChatError, ask, cost_lines, fetch_leader_card
 from agent_synedrion.cli import app
+from agent_synedrion.common.metadata import BUDGET
 from agent_synedrion.common.schemas import CallCost, CostReport, Usage
 from agent_synedrion.config import Settings
 from agent_synedrion.leader.client_pool import ClientPool
@@ -89,6 +91,40 @@ async def test_leader_not_running_says_what_to_start() -> None:
     async with httpx.AsyncClient(transport=httpx.MockTransport(refuse)) as httpx_client:
         with pytest.raises(ChatError, match="agent-synedrion serve"):
             await fetch_leader_card(httpx_client, leader_url=LEADER_URL)
+
+
+@pytest.mark.parametrize(
+    ("arguments", "asked_for"), [([], {}), (["--budget", "2.5"], {BUDGET: 2.5})]
+)
+def test_budget_is_sent_with_the_question(
+    monkeypatch: pytest.MonkeyPatch,
+    settings: Settings,
+    arguments: list[str],
+    asked_for: dict[str, float],
+) -> None:
+    sent: list[object] = []
+
+    def chat(question: str, **options: object) -> bool:
+        sent.append(options["asked_for"])
+        return True
+
+    monkeypatch.setattr(cli, "_load_settings_and_token", lambda: (settings, TOKEN))
+    monkeypatch.setattr(cli, "_chat", chat)
+
+    assert CliRunner().invoke(app, ["chat", "why?", *arguments]).exit_code == 0
+    assert sent == [asked_for]
+
+
+@pytest.mark.parametrize("budget", ["0", "-1", "inf", "nan"])
+def test_budget_that_is_no_limit_is_refused(
+    monkeypatch: pytest.MonkeyPatch, settings: Settings, budget: str
+) -> None:
+    monkeypatch.setattr(cli, "_load_settings_and_token", lambda: (settings, TOKEN))
+
+    result = CliRunner().invoke(app, ["chat", "why?", f"--budget={budget}"])
+
+    assert result.exit_code == 1
+    assert "the budget of a question" in result.output
 
 
 def _call(cost_usd: float | None, *, billed: bool = True, agent_id: str = "a") -> CallCost:

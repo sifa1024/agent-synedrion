@@ -6,6 +6,7 @@
 - an external agent can't say which model it is: nobody could check that.
 - an external agent that reports tokens but no cost gets one from the price the user named,
   marked as not billed. Without tokens, or without that price, it stays unknown.
+- only our own agents' calls can be left out of the budget: anybody can say "not billed".
 - broken usage data means the usage is unknown; the answer and its cost are kept.
 - the HTTP client has no timeout of its own: its default would cut off any answer that
   takes more than 5 seconds.
@@ -29,7 +30,7 @@ from agent_synedrion.agent.backends.fake import FakeBackend
 from agent_synedrion.agent.card import build_agent_card
 from agent_synedrion.agent.host import build_host_app
 from agent_synedrion.agent.profile import build_profiles
-from agent_synedrion.common.metadata import COST_USD, MODEL, USAGE
+from agent_synedrion.common.metadata import COST_BILLED, COST_USD, MODEL, USAGE
 from agent_synedrion.common.schemas import Price, Usage
 from agent_synedrion.config import ModelEntry
 from agent_synedrion.leader.client_pool import ClientPool, ClientReply
@@ -284,3 +285,15 @@ async def test_cost_of_an_external_agent(
 
     assert reply.succeeded, reply.error
     assert (reply.cost_usd, reply.billed) == expected
+    assert reply.counts_towards_cap
+
+
+@pytest.mark.parametrize(("trust", "counts"), [("internal", False), ("external", True)])
+async def test_only_our_own_agents_can_be_left_out_of_the_budget(
+    trust: Literal["internal", "external"], counts: bool
+) -> None:
+    """An external agent could say "not billed" to get around the cap."""
+    says = {COST_USD: 5, COST_BILLED: False}
+    reply = await _reply_from(AnswersWith((["ok"], says)), trust)
+
+    assert (reply.cost_usd, reply.counts_towards_cap) == (5, counts)

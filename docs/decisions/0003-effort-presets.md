@@ -122,3 +122,18 @@ on it had 120 seconds together, and the last ones timed out without having start
 `limits.question_timeout_s` still covers waiting, so nothing can wait forever. How many calls
 a model runs at once can be set in `models.yaml` (`max_concurrent`); 1 stays the default for
 `claude_print` (ADR-0007 §3).
+
+## Amendment (2026-12-22, M4, budget)
+
+**The default cap is $1.00** (was $0.25). By a rough estimate, three hard subtasks on a $4/$20
+model plus merging cost about $0.41: the old cap stopped a normal question before its results
+could be merged.
+
+**The user can set it for one question**: `chat --budget 3`, sent as `agent_synedrion.budget_usd`.
+The leader puts it through the same check as the value in the settings (more than 0, finite), so
+it can't switch the cap off. A value that fails the check fails the question.
+
+**Only money counts towards the cap.** Calls that the user's own subscription pays for don't
+(ADR-0007 amendment of the same date). They are still in the cost report, and still limited by
+`max_calls_per_question`, `max_subtasks` and the timeouts. Every call to an external agent
+counts, also if it says "not billed": otherwise that claim would get it around the cap.

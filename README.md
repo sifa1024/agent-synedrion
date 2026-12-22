@@ -23,7 +23,7 @@ uv run agent-synedrion serve                        # leave this running
 uv run agent-synedrion chat                         # in another terminal; Ctrl-C stops an answer
 ```
 
-`chat --main <agent id>` chooses which agent plans and merges, `chat --mode single` skips the team.
+`chat --main <agent id>` chooses which agent plans and merges, `chat --mode single` skips the team, and `chat --budget 3` lets each question cost up to $3 instead of the $1 in `config/agent_synedrion.yaml`. Calls paid by a subscription don't count towards that.
 
 A model can be an API model, a model on your own machine, or Claude Code signed in with your own account; `config/models.yaml.example` shows each. For Claude Code, costs are shown as an equivalent API cost, and your remaining quota is not visible to agent-synedrion.
 

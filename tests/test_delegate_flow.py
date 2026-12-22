@@ -29,7 +29,7 @@ from in_process import ask_leader
 
 from agent_synedrion.agent.backends.base import Backend, BackendMessage, BackendReply
 from agent_synedrion.agent.backends.fake import DEFAULT_USAGE
-from agent_synedrion.common.metadata import COST_REPORT, MAIN_AGENT, MODE, NOTES
+from agent_synedrion.common.metadata import BUDGET, COST_REPORT, MAIN_AGENT, MODE, NOTES
 from agent_synedrion.common.schemas import CostReport, Price
 from agent_synedrion.config import ModelEntry, Settings, load_mode, load_role
 from agent_synedrion.leader.modes.auto import AutoMode
@@ -57,9 +57,12 @@ class _Agents:
     other; an exception is raised instead. Workers answer with what they were told to do.
     """
 
-    def __init__(self, cost_usd: float = 0.001, **replies: list[str | Exception]) -> None:
+    def __init__(
+        self, cost_usd: float = 0.001, billed: bool = True, **replies: list[str | Exception]
+    ) -> None:
         self.replies = replies
         self.cost_usd = cost_usd
+        self.billed = billed
         self.calls: list[tuple[str, str, str]] = []  # agent, role, text
         self.running = self.most_at_once = 0
 
@@ -79,7 +82,10 @@ class _Agents:
                 if isinstance(reply, Exception):
                     raise reply
                 return BackendReply(
-                    output_text=reply, usage=DEFAULT_USAGE, cost_usd=agents.cost_usd
+                    output_text=reply,
+                    usage=DEFAULT_USAGE,
+                    cost_usd=agents.cost_usd,
+                    billed=agents.billed,
                 )
 
         return _Scripted()
@@ -113,7 +119,7 @@ async def _ask(
     default_mode: str = "auto",
     on_progress: Callable[[str], None] = lambda _step: None,
     usage_log: UsageLog | None = None,
-    **metadata: str,
+    **metadata: str | float,
 ) -> Task:
     modes, roles = CONFIG / "modes", CONFIG / "roles"
     delegate, single = load_mode(modes, "delegate"), load_mode(modes, "single")
@@ -319,6 +325,38 @@ async def test_waiting_subtask_sees_what_the_ones_before_it_cost(settings: Setti
     assert "worker_budget_share" in _notes(task)
     report = CostReport.model_validate(MessageToDict(task.artifacts[0].metadata)[COST_REPORT])
     assert len(report.calls) == 3  # the one that never ran isn't listed
+
+
+async def test_subscription_is_not_stopped_by_the_budget(settings: Settings) -> None:
+    """Each call is "worth" the whole budget, but nobody pays for it."""
+    agents = _Agents(cost_usd=0.25, billed=False, planner=[_plan("easy", "easy")])
+    models = [model.model_copy(update={"max_concurrent": 1}) for model in MODELS]
+
+    task = await _ask(settings, agents, models=models)
+
+    assert _answer(task) == "synthesizer was here"
+    assert _notes(task) == ""
+    report = CostReport.model_validate(MessageToDict(task.artifacts[0].metadata)[COST_REPORT])
+    assert report.total_usd == pytest.approx(1.0)
+
+
+async def test_user_chooses_the_budget_of_one_question(settings: Settings) -> None:
+    """With the 0.25 of the settings, this costs too much to be merged."""
+    agents = _Agents(cost_usd=0.1, planner=[_plan("easy", "easy")], synthesizer=["merged"])
+
+    task = await _ask(settings, agents, **{BUDGET: 0.5})
+
+    assert _answer(task) == "merged"
+    assert _notes(task) == ""
+    assert settings.limits.budget_cap_usd == 0.25  # the next question starts from the settings
+
+
+@pytest.mark.parametrize("budget", [0, -1, "a lot"])
+async def test_budget_cannot_switch_the_cap_off(settings: Settings, budget: str | float) -> None:
+    agents = _Agents()
+
+    assert "budget" in _failure(await _ask(settings, agents, **{BUDGET: budget}))
+    assert agents.calls == []
 
 
 async def test_subtasks_leave_one_call_for_merging(settings: Settings) -> None:

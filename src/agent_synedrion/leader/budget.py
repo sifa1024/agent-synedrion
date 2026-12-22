@@ -1,9 +1,10 @@
 """Cost ledger and per-question limits (ADR-0003, 2026-12-22 amendment).
 
 - Sums `agent_synedrion.cost_usd` per answer; unknown stays unknown (ADR-0002 §5).
-- Before each call, refuses it if known spend has reached `limits.budget_cap_usd`, or if
+- Before each call, refuses it if the money spent has reached `limits.budget_cap_usd`, or if
   `limits.max_calls_per_question` calls were already made. The second limit is what still
-  holds when costs are unknown and so can't count towards the first.
+  holds for calls that can't count towards the first: those with an unknown cost, and those
+  the user's own subscription pays for.
 """
 
 from agent_synedrion.common.schemas import CallCost, CostReport
@@ -17,6 +18,7 @@ class Ledger:
     def __init__(self, limits: Limits) -> None:
         self._limits = limits
         self._started = 0
+        self._spent_usd = 0.0  # what counts towards the cap
         self._calls: list[CallCost] = []
 
     def start_call(self, *, keep_reserve: bool = False) -> None:
@@ -27,19 +29,18 @@ class Ledger:
         `keep_reserve` is for a call whose result still has to be merged: it leaves money
         and one call for that.
         """
-        known_usd = self.report().known_usd
         cap, max_calls = self._limits.budget_cap_usd, self._limits.max_calls_per_question
         if keep_reserve:
             max_calls -= 1
-            if known_usd >= cap * self._limits.worker_budget_share:
+            if self._spent_usd >= cap * self._limits.worker_budget_share:
                 raise LimitReached(
-                    f"stopped to keep money for merging: ${known_usd:.4f} spent of ${cap:.2f} "
-                    "(limits.worker_budget_share)"
+                    f"stopped to keep money for merging: ${self._spent_usd:.4f} spent of "
+                    f"${cap:g} (limits.worker_budget_share; `chat --budget` allows more)"
                 )
-        if known_usd >= cap:
+        if self._spent_usd >= cap:
             raise LimitReached(
-                f"stopped at the budget cap: ${known_usd:.4f} spent of ${cap:.2f} "
-                "(limits.budget_cap_usd)"
+                f"stopped at the budget cap: ${self._spent_usd:.4f} spent of ${cap:g} "
+                "(limits.budget_cap_usd; `chat --budget` allows more)"
             )
         if self._started >= max_calls:
             raise LimitReached(
@@ -47,8 +48,10 @@ class Ledger:
             )
         self._started += 1
 
-    def record(self, call: CallCost) -> None:
+    def record(self, call: CallCost, *, counts_towards_cap: bool) -> None:
         self._calls.append(call)
+        if counts_towards_cap:
+            self._spent_usd += call.cost_usd or 0
 
     def report(self) -> CostReport:
         costs = [call.cost_usd for call in self._calls]

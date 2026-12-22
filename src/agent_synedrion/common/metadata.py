@@ -8,6 +8,7 @@ Every key is namespaced `agent_synedrion.*` so it never collides with other A2A 
                                   then too, retries and queued calls included (ADR-0003)
 - agent_synedrion.mode            the mode the user wants for this question (ADR-0005)
 - agent_synedrion.main_agent      the agent the user wants to plan and merge (ADR-0001)
+- agent_synedrion.budget_usd      the most the user wants this question to cost (ADR-0003)
 - agent_synedrion.usage           token usage reported by the agent (ADR-0002 §5)
 - agent_synedrion.cost_usd        cost of the model call(s) behind this event; null = unknown
 - agent_synedrion.cost_billed     false when cost_usd is an equivalent, not a bill (ADR-0007 §3)
@@ -26,6 +27,7 @@ ROLE_PROMPT = "agent_synedrion.role_prompt"
 DEADLINE = "agent_synedrion.deadline"
 MODE = "agent_synedrion.mode"
 MAIN_AGENT = "agent_synedrion.main_agent"
+BUDGET = "agent_synedrion.budget_usd"
 USAGE = "agent_synedrion.usage"
 COST_USD = "agent_synedrion.cost_usd"
 COST_BILLED = "agent_synedrion.cost_billed"

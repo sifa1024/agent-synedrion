@@ -33,7 +33,7 @@ async def ask_leader(
     backends: Mapping[str, Backend],
     mode: Mode,
     *,
-    metadata: Mapping[str, str] | None = None,
+    metadata: Mapping[str, str | float] | None = None,
     on_progress: Callable[[str], None] = lambda _step: None,
     usage_log: UsageLog | None = None,
 ) -> Task:

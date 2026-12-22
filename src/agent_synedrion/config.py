@@ -170,6 +170,17 @@ def load_settings(path: Path) -> Settings:
     return _load(path, Settings)
 
 
+def with_budget(settings: Settings, budget_usd: object) -> Settings:
+    """`settings` with another budget cap, for one question. It has to pass the same check as
+    the one in the file, so that it can't switch the cap off. Raises `ConfigError`.
+    """
+    changed = {**settings.limits.model_dump(), "budget_cap_usd": budget_usd}
+    try:
+        return settings.model_copy(update={"limits": Limits.model_validate(changed)})
+    except ValidationError as error:
+        raise ConfigError(f"the budget of a question: {error.errors()[0]['msg']}") from None
+
+
 class SlotConfig(BaseModel):
     """One line of a mode's `slots` (ADR-0004 §5)."""
 

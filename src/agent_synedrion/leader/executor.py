@@ -15,8 +15,16 @@ from a2a.server.events import EventQueue
 from a2a.server.tasks import TaskUpdater
 from a2a.types import Message, Part, TaskState
 
-from agent_synedrion.common.metadata import COST_REPORT, COST_USD, MAIN_AGENT, MODE, NOTES, TEAM
-from agent_synedrion.config import Settings
+from agent_synedrion.common.metadata import (
+    BUDGET,
+    COST_REPORT,
+    COST_USD,
+    MAIN_AGENT,
+    MODE,
+    NOTES,
+    TEAM,
+)
+from agent_synedrion.config import ConfigError, Settings, with_budget
 from agent_synedrion.leader.client_pool import ClientPool
 from agent_synedrion.leader.errors import QuestionError
 from agent_synedrion.leader.modes.base import Mode
@@ -89,6 +97,13 @@ class LeaderAgentExecutor(AgentExecutor):
         await updater.start_work()
 
         asked_for = dict(message.metadata)
+        settings = self._settings
+        if BUDGET in asked_for:
+            try:
+                settings = with_budget(settings, asked_for[BUDGET])
+            except ConfigError as error:
+                await updater.failed(updater.new_agent_message([Part(text=str(error))]))
+                return
 
         async def show(progress: str) -> None:
             await updater.update_status(
@@ -99,7 +114,7 @@ class LeaderAgentExecutor(AgentExecutor):
         run = QuestionRun(
             registry=self._registry,
             client_pool=self._client_pool,
-            settings=self._settings,
+            settings=settings,
             requested_mode=_text(asked_for.get(MODE)),
             main_agent=_text(asked_for.get(MAIN_AGENT)),
             on_progress=show,

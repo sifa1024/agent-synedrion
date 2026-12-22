@@ -28,7 +28,7 @@ from rich.table import Table
 
 from agent_synedrion.chat import Answer, ChatError, ask, cost_lines, fetch_leader_card
 from agent_synedrion.common.labels import validate_label
-from agent_synedrion.common.metadata import MAIN_AGENT, MODE
+from agent_synedrion.common.metadata import BUDGET, MAIN_AGENT, MODE
 from agent_synedrion.common.schemas import Price
 from agent_synedrion.config import (
     ENV_PATH,
@@ -46,6 +46,7 @@ from agent_synedrion.config import (
     load_settings,
     read_dotenv,
     require_unique_ids,
+    with_budget,
 )
 from agent_synedrion.http_client import proxy_mounts
 from agent_synedrion.leader.card_import import (
@@ -395,6 +396,11 @@ def chat(
         "", help="auto, single or delegate. Without it: leader.default_mode in the settings."
     ),
     main: str = typer.Option("", help="The id of the agent that should plan and merge."),
+    budget: float | None = typer.Option(
+        None,
+        help="The most each question may cost, in USD. Without it: limits.budget_cap_usd in the "
+        "settings. Calls paid by a subscription don't count.",
+    ),
 ) -> None:
     """Ask the leader questions. Needs `agent-synedrion serve` in another terminal.
 
@@ -402,7 +408,12 @@ def chat(
     """
     settings, token = _load_settings_and_token()
     try:
-        asked_for = {key: value for key, value in ((MODE, mode), (MAIN_AGENT, main)) if value}
+        asked_for: dict[str, str | float] = {
+            key: value for key, value in ((MODE, mode), (MAIN_AGENT, main)) if value
+        }
+        if budget is not None:
+            with _config_errors_explained():
+                asked_for[BUDGET] = with_budget(settings, budget).limits.budget_cap_usd
         answered = _chat(question, settings=settings, token=token, asked_for=asked_for)
     except ChatError as error:
         typer.echo(f"Error: {error}")
@@ -413,7 +424,9 @@ def chat(
         raise typer.Exit(code=1)
 
 
-def _chat(question: str, *, settings: Settings, token: str, asked_for: Mapping[str, str]) -> bool:
+def _chat(
+    question: str, *, settings: Settings, token: str, asked_for: Mapping[str, str | float]
+) -> bool:
     """Answers `question`, or keeps asking for one if it is empty. False if a single
     `question` got no answer.
 

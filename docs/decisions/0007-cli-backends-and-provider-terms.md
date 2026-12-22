@@ -206,3 +206,14 @@ somebody's Antigravity access suspended, that would be our responsibility.
   main agent (ADR-0001 amendment) doesn't override this.
 
 This is built together with the `acp` backend (M6).
+
+## Amendment (2026-12-22, M4, budget)
+
+**The budget cap no longer applies to the equivalent-cost figure** (replaces that line of §3).
+With only a Claude Code login, a question was stopped after some $0.18 that nobody had paid. The
+cap is there to limit a bill, and this is not one.
+
+- What limits a subscription's use is the number of calls per question, one call at a time, and
+  the timeouts. The remaining quota is still unknown to us.
+- The equivalent cost is still shown, and still labelled as not billed.
+- A Fable call counts, because it may be paid with usage credits (see above).

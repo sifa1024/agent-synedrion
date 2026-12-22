@@ -66,6 +66,9 @@ sequenceDiagram
   reason. Paid work is never thrown away (ADR-0006 amendment).
 - **30% of the budget is kept for merging.** Otherwise workers could use it up, and leave you
   with parts and no answer (ADR-0003 amendment).
+- **The budget limits your bill, so a subscription doesn't use it up.** Its calls are limited by
+  their number and by the timeouts instead. An external agent always counts, whatever it says
+  about being billed (ADR-0003 and ADR-0007 amendments).
 - **What matters about an external agent is its model, not who runs it.** Once you name the
   model it can plan and merge like your own. Its card's own claims don't count
   (ADR-0001 and ADR-0008 amendments).
@@ -102,6 +105,7 @@ Then try:
 ```bash
 uv run agent-synedrion chat --main my-haiku "..."    # this agent plans and merges
 uv run agent-synedrion chat --mode single "..."      # one agent, no plan
+uv run agent-synedrion chat --budget 3 "..."         # may cost up to $3 instead of $1
 ```
 
 To always use the same main agent, set `assignment.pins` in `config/agent_synedrion.yaml`.
@@ -122,7 +126,8 @@ Press Ctrl-C during an answer: every agent stops, and you see what it has cost s
 ## Tests that show it
 
 - `tests/test_delegate_flow.py`: the whole flow, difficulty, bad plans, failed workers, both
-  limits, unmerged results, `auto`, `--mode`, `--main`, progress and the usage log.
+  limits, unmerged results, `auto`, `--mode`, `--main`, `--budget`, progress and the usage log.
+- `tests/test_budget.py`, `tests/test_client_pool.py`: what counts towards the budget.
 - `tests/test_plan.py`: which plans are refused, and what the planner may be told.
 - `tests/test_stopping.py`: stopping a question stops every agent, through real servers.
 - `tests/test_deadline.py`: waiting for a turn doesn't use up a call's time.

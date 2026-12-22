@@ -73,6 +73,7 @@ class QuestionRun:
         `step` is what the user sees this call as. `keep_reserve`: see `Ledger.start_call`.
         """
         started_at: float | None = None
+        counts_towards_cap = True
 
         async def start() -> None:
             nonlocal started_at
@@ -91,6 +92,7 @@ class QuestionRun:
                 question_deadline=self._deadline,
                 on_turn=start,
             )
+            counts_towards_cap = reply.counts_towards_cap
             cost = cost.model_copy(
                 update={
                     "usage": reply.usage,
@@ -106,7 +108,7 @@ class QuestionRun:
             # it is reported, with an unknown cost.
             if started_at is not None:
                 cost.seconds = round(time.monotonic() - started_at, 1)
-                self._ledger.record(cost)
+                self._ledger.record(cost, counts_towards_cap=counts_towards_cap)
         if started_at is not None:
             await self._on_progress(f"{step}: {cost.outcome} ({cost.seconds:.0f}s)")
         return reply

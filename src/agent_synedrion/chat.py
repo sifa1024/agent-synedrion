@@ -108,11 +108,11 @@ async def ask(
     *,
     card: AgentCard,
     httpx_client: httpx.AsyncClient,
-    asked_for: Mapping[str, str],
+    asked_for: Mapping[str, str | float],
     on_progress: Callable[[str], None],
 ) -> Answer:
     """Sends one question as a new A2A task and waits for it to finish. `asked_for` is the
-    mode and the main agent the user chose, as metadata.
+    mode, the main agent and the budget the user chose, as metadata.
 
     When it is cancelled, which is what Ctrl-C does, the leader stops every agent. What that
     question has cost by then is still an answer worth showing, so it is returned as one.
