@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-12-21
 - **Related:** ADR-0001, ADR-0002, ADR-0004
-- **V1 scope:** all of it, as milestone **M2.5** (after M2, before M3 — see roadmap).
+- **V1 scope:** all of it: `claude_print` as milestone **M2.5**, `codex_exec` and `acp` as **M6** (see roadmap).
 
 ## Context
 
@@ -159,5 +159,11 @@ above said `--restricted` was enough on its own. It is not; checked against `cla
 
 `codex_exec` and `acp` need the same five checks when they are built.
 
-Still open from §2 and §3: flagging a mismatch between the configured model and the one
-that served the request, and the max-CLI-calls-per-question limit (a leader concern, M4).
+Still open from §2: flagging a mismatch between the configured model and the one that
+served the request.
+
+**"Not billed" travels with the cost (M3.5).** §3 requires equivalent cost to be labelled
+wherever it is shown, but only the agent knows how a call was paid for. Each reply now
+carries `agent_synedrion.cost_billed`, false when `claude` ran on the user's login, and
+`chat` labels the amount from it. The max-calls limit in §3 is implemented as
+`limits.max_calls_per_question`, for every backend (ADR-0003 amendment).

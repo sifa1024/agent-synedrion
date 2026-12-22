@@ -1,6 +1,6 @@
 # ADR-0004: Model tiers, labels and role assignment
 
-- **Status:** Accepted (amended 2026-12-21)
+- **Status:** Accepted (amended 2026-12-21, 2026-12-22)
 - **Date:** 2026-12-15
 - **Related:** ADR-0001, ADR-0002, ADR-0003, ADR-0005, ADR-0007
 - **V1 scope:** §1–§6 without the `tier_preferred` term (effort presets are V2). Weights come from `config/agent_synedrion.yaml`. Multi-role rules (judge/producer conflict, reuse and capacity penalties) are V2.
@@ -202,3 +202,25 @@ This has three implementation consequences, none of them optional for V1:
   question's likely cost from similar past tasks before running it. Deferred: it needs a
   working notion of task similarity, has a cold start with no data, and goes stale as
   models change over time. Tracked in the roadmap's Open Decisions, not designed here.
+
+## Amendment (2026-12-22)
+
+§6's score needs each candidate's price, but §4 says the leader sees only the Agent Card,
+and the card carried only a tier (M3.5).
+
+**The card carries the price**, as an A2A extension
+(`urn:agent-synedrion:extension:pricing:v1`, with `input_per_mtok` and `output_per_mtok`).
+A card without it, or with an invalid one, has an unknown price. This is the normal case
+for external agents.
+
+**`cost` is the blended price divided by the highest blended price** among the available
+agents. As in §6, `tier:local` counts as 0 and an unknown price as 1.
+
+**`tier: local` without a price means a price of 0.** Ollama models already got 0 from
+LiteLLM, but LM Studio, vLLM or any other OpenAI-compatible local server got the tier and
+kept an unknown price, so they would have scored as the most expensive option. Declaring
+`tier: local` is the user saying the model runs on their own machine, so this is not
+unknown cost turned into 0. §1a's precedence becomes `pricing`, `pricing_ref`,
+`tier: local`, then the `litellm` lookup. It comes before the lookup because a local copy
+of an open model can share its id with a hosted, paid one. A local server the user has not
+declared stays unknown, and `doctor` suggests `tier: local`.

@@ -115,3 +115,18 @@ share the one `AGENT_SYNEDRION_TOKEN`; calls to an external agent use that agent
   `agent add` — deferred, not tied to a milestone number (see roadmap).
 - Should the leader eventually watch for registry/model config changes and refresh
   without a restart? Revisit once `serve` is a long-lived process (M5+).
+
+## Amendment (2026-12-22)
+
+M3.5 adds `serve` and the first real mode.
+
+- **`serve` runs the agent host and the leader as two processes**, started in that order
+  because the leader fetches every card at startup (§2). ADR-0002 §4 says the leader holds
+  no keys; a separate process makes that true of its environment as well. `serve` removes
+  every variable named in `.env` or in a `key_env` before starting the leader, except the
+  shared token and the external agents' `token_env`s.
+- **§5's `Mode` interface becomes `run(question=..., run=...)`.** The `QuestionRun` holds
+  the registry, the client pool and the budget ledger for one question. A mode gets it
+  instead of the raw client pool so that no mode can skip the limits.
+- **Costs reported by agents are validated.** A negative, non-finite or non-numeric
+  `cost_usd` is treated as unknown; a negative one would otherwise raise the budget cap.

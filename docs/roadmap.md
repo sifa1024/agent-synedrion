@@ -4,15 +4,23 @@
 
 Interface: terminal chat (`agent-synedrion chat`). Agents have no tools: they reason and write only.
 
-| Milestone | Delivers | You learn |
-|---|---|---|
-| **M0** ✅ | Skeleton, AGENTS.md, ADRs, architecture tests | Project layout and red lines |
-| **M1** ✅ | Agent host serving one generated Agent Card per model, fake backend, `agent-synedrion agent list` | Agent Cards, A2A server side |
-| **M2** ✅ | LiteLLM backend, cost in `agent_synedrion.*` metadata, `agent-synedrion doctor` | Metadata, cost tracking |
-| **M2.5** | CLI backends: `claude_print` ✅, `codex_exec`, `acp` (ADR-0007) | Subscription-based backends, provider terms |
-| **M3** ✅ | Leader as A2A server, registry/allowlist, client pool, `agent-synedrion agent add` | A2A client side, discovery, trust |
-| **M4** | Delegate mode: planner, assignment, parallel workers, synthesizer, budget cap, single mode (ADR-0005), handoff rules (ADR-0006), per-task usage log (ADR-0004 amendment) | Task lifecycle, streaming, cancellation |
-| **M5** | `agent-synedrion init`, `agent-synedrion chat`, end-to-end with one real key | Putting it together |
+One branch per milestone, kept after merging, so each stage can be reviewed on its own.
+Each branch builds on the one listed before it here, which is the order they were built in.
+
+| Milestone | Branch | Delivers | You learn |
+|---|---|---|---|
+| **M0** ✅ | (on `main`) | Skeleton, AGENTS.md, ADRs, architecture tests | Project layout and red lines |
+| **M1** ✅ | (on `main`) | Agent host serving one generated Agent Card per model, fake backend, `agent-synedrion agent list` | Agent Cards, A2A server side |
+| **M2** ✅ | `M2-litellm-backend-and-cost` | LiteLLM backend, cost in `agent_synedrion.*` metadata, `agent-synedrion doctor` | Metadata, cost tracking |
+| **M3** ✅ | `feat/leader-a2a-server` | Leader as A2A server, registry/allowlist, client pool, `agent-synedrion agent add` | A2A client side, discovery, trust |
+| **M2.5** ✅ | `feat/claude-print-backend` | CLI backend `claude_print` (ADR-0007) | Subscription-based backends, provider terms |
+| **M3.5** | `feat/single-mode-and-chat` | First usable version: single mode (ADR-0005), assignment, price on the card, budget cap and call limit, `agent-synedrion serve`, `agent-synedrion chat` | Running the pieces together, limits, cost reporting |
+| **M4** | `feat/delegate-mode` | Delegate mode: planner, parallel workers, synthesizer, handoff rules (ADR-0006), streaming progress, cancellation, per-task usage log (ADR-0004 amendment) | Task lifecycle, streaming, cancellation |
+| **M5** | `feat/init-and-first-run` | `agent-synedrion init`, end-to-end with one real key | Onboarding |
+| **M6** | `feat/more-cli-backends` | CLI backends `codex_exec` and `acp` (ADR-0007) | Other CLIs behind the same interface |
+
+To see one stage's changes: `git diff <previous branch>..<branch>`, for example
+`git diff feat/leader-a2a-server..feat/claude-print-backend`.
 
 ### V1 is done when
 

@@ -83,3 +83,13 @@ artifact — not created by this ADR.
 - Should `escalate` also fire mid-run in delegate mode (a worker reporting "the plan
   didn't cover this") in addition to the single-mode entry point? Left for when
   auto-escalate is actually implemented.
+
+## Amendment (2026-12-22)
+
+Single mode is implemented (M3.5), with two details §1 left open:
+
+- **Its one slot uses a new role, `answerer`, not `worker`.** The worker prompt says
+  "complete only the subtask below", which is wrong for a whole question and would make
+  single mode an unfairly weak baseline.
+- **`leader.default_mode` is `single` until delegate mode exists (M4).** The per-question
+  CLI flag arrives with M4 too, when there is a second mode to choose.

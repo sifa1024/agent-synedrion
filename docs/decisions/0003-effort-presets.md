@@ -72,3 +72,18 @@ The chosen level, the resolved preset values and the actual cost are stored in t
 - ✅ Presets are data, so tuning needs no code change.
 - ⚠️ One table may not suit every mode; per-mode overrides in `effort.yaml` are allowed.
 - ⚠️ Early estimates will be rough until there is usage history.
+
+## Amendment (2026-12-22)
+
+How the V1 limits work when a cost is unknown or not known in advance (M3.5).
+
+- **The cap is checked against money already spent.** V1 has no pre-run estimate (§5), so
+  "the next turn would exceed the cap" means: known spend has reached
+  `limits.budget_cap_usd`. The last call launched can overshoot by its own cost.
+- **An unknown cost cannot count towards the cap**, and is never treated as 0. So there is
+  a second, independent limit: `limits.max_calls_per_question`. It applies to every call,
+  whatever the backend, which also covers the max-CLI-calls limit in ADR-0007 §3.
+- **A call that fails or times out counts as one call with unknown cost**: it may have
+  been paid for.
+- **Modes cannot bypass this.** They reach agents only through `leader/run.py`'s
+  `QuestionRun`, which checks both limits before every call.
