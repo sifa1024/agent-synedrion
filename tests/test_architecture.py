@@ -44,13 +44,24 @@ def test_agent_never_imports_leader() -> None:
     assert not offenders, f"agent must not depend on the leader, found: {offenders}"
 
 
-def test_common_imports_neither_side() -> None:
+def test_common_imports_neither_side_nor_middleware() -> None:
     offenders = {
         m
         for m in _imported_modules(SRC / "common")
-        if m.startswith(("agent_synedrion.agent", "agent_synedrion.leader"))
+        if m.startswith(
+            ("agent_synedrion.agent", "agent_synedrion.leader", "agent_synedrion.middleware")
+        )
     }
     assert not offenders, f"common holds shared contracts only, found: {offenders}"
+
+
+def test_middleware_imports_neither_side() -> None:
+    offenders = {
+        m
+        for m in _imported_modules(SRC / "middleware")
+        if m.startswith(("agent_synedrion.agent", "agent_synedrion.leader"))
+    }
+    assert not offenders, f"middleware must not depend on either side, found: {offenders}"
 
 
 def test_cli_and_leader_start_without_litellm() -> None:

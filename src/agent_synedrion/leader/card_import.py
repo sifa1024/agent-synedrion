@@ -5,7 +5,6 @@ and write it to config/registry.yaml with `trust: external`. Refuse plain http t
 non-loopback hosts. An optional `token_env` names the env var holding that agent's token.
 """
 
-import ipaddress
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -15,19 +14,11 @@ from a2a.client import A2ACardResolver, AgentCardResolutionError
 from a2a.types import AgentCard
 
 from agent_synedrion.common.settings import ExternalAgentEntry
+from agent_synedrion.middleware.loopback_auth import is_loopback_host
 
 
 class CardImportError(Exception):
     """A card could not be safely fetched or validated for import."""
-
-
-def _is_loopback_host(host: str) -> bool:
-    if host == "localhost":
-        return True
-    try:
-        return ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        return False
 
 
 async def fetch_card_for_import(card_url: str, *, httpx_client: httpx.AsyncClient) -> AgentCard:
@@ -38,7 +29,7 @@ async def fetch_card_for_import(card_url: str, *, httpx_client: httpx.AsyncClien
     plain-http request to a real host can be redirected or intercepted in transit.
     """
     parsed = urlsplit(card_url)
-    if parsed.scheme == "http" and not _is_loopback_host(parsed.hostname or ""):
+    if parsed.scheme == "http" and not is_loopback_host(parsed.hostname or ""):
         raise CardImportError(f"refusing plain http to a non-loopback host: {card_url} (use https)")
     try:
         resolver = A2ACardResolver(httpx_client, base_url=card_url, agent_card_path="")

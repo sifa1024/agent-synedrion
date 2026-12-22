@@ -15,6 +15,7 @@ Read this file fully before changing anything. If a request conflicts with this 
 ```
 config/                       committed defaults (agent_synedrion.yaml, modes/, roles/) + *.example files
 src/agent_synedrion/common/   shared wire-format contracts: data shapes and constants only
+src/agent_synedrion/middleware/  HTTP middleware used by both servers
 src/agent_synedrion/agent/    agent host, Agent Cards, model profiles, backends (the only place keys are read)
 src/agent_synedrion/leader/   orchestration: registry, client pool, assignment, budget, modes
 src/agent_synedrion/cli.py    the commands; chat.py is the A2A client behind `chat`
@@ -26,7 +27,7 @@ docs/milestones/              one doc per milestone: what changed, diagrams, why
 
 ## 3. Architecture red lines (must)
 
-1. **`agent_synedrion.leader` and `agent_synedrion.agent` never import each other.** They talk over A2A only. `agent_synedrion.common` holds data shapes and constants, never logic. `tests/test_architecture.py` enforces this; never weaken that test.
+1. **`agent_synedrion.leader` and `agent_synedrion.agent` never import each other.** They talk over A2A only. `agent_synedrion.common` holds data shapes and constants, never logic. HTTP middleware goes in `agent_synedrion.middleware`, which both sides use and which imports neither. `tests/test_architecture.py` enforces this; never weaken that test.
 2. **The leader holds no model keys.** Anything that needs a model (planning, synthesis, routing) is a role filled by an agent over A2A.
 3. **Roles are not baked into agents.** Agent = model + tools. The leader sends the role per task in `agent_synedrion.*` metadata; each role slot gets its own `contextId` (ADR-0001).
 4. **New agents come from config, not code.** Adding a model is a `models.yaml` entry; adding a role is a YAML file in `config/roles/`.

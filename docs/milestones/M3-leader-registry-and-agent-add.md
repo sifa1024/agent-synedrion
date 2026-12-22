@@ -92,6 +92,7 @@ sequenceDiagram
   than importing it.** The two are near-identical on purpose: the architecture red line
   means there is no shared module either side could import without breaking the other,
   and duplicating ~20 lines across that boundary is a smaller cost than weakening it.
+  (Since M3.5 there is one: both import `middleware/loopback_auth.py`.)
 - **`agent add` asks for labels interactively, right after showing the fetched card** --
   not a separate manual YAML-editing step. The same moment the user is already looking
   at the card's skills is the natural moment to decide what role labels it should carry.
