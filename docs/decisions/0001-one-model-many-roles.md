@@ -82,3 +82,31 @@ model is unknown only works on subtasks, unless the user pins it to another role
 `synthesizer`). `chat --main <agent id>` chooses it for one question, `assignment.pins` for
 every question, and separately per role if wanted. If the chosen agent isn't available, the
 question fails with the reason. It never falls back to another agent silently.
+
+## Amendment (2026-12-22, M4, conversations)
+
+**A conversation outlives the model that is working on it.** Until now every call was a new
+conversation: an agent forgot everything, a model that ran out of quota took its part of the
+answer with it, and a follow-up question knew nothing of the answer before it.
+
+- **The agent host keeps every conversation**, by A2A `contextId`, which is what the protocol
+  has it for. All its agents share them. The leader continues one with another model by sending
+  the same `contextId` to that model's agent: nothing has to be moved.
+- **If an agent fails, for whatever reason, the next best one takes over** in the same
+  conversation, whichever model that is (replaces "the question fails with the reason" for a
+  chosen main agent that stops working). It is never silent: the answer says who took over, and
+  why. An agent that was not available to begin with, or doesn't exist, still fails the question.
+- **There is one conversation with the user, and one per parallel worker** (replaces "each slot
+  gets its own `contextId`" in §2). Planning, merging and follow-up questions share the first.
+  So does the only worker of a question that isn't split: its result is the answer, and the
+  next question may be about it. Parallel workers still know nothing of each other's work.
+
+What this does not do:
+
+- What a model had not finished, and its hidden reasoning, are lost. A turn is kept when it ends.
+- Conversations are in memory only. Restarting `serve` forgets them, and nothing the user wrote
+  is stored on disk.
+- An external agent keeps its own conversations, or none. We can't hand those to another agent.
+- The next model can belong to another provider, which then reads the whole conversation, and it
+  can cost money where the first one didn't. `chat --budget` and `limits.budget_cap_usd` limit
+  the second; not adding a model is the way to prevent the first.

@@ -35,7 +35,7 @@ docs/milestones/              one doc per milestone: what changed, diagrams, why
 
 1. **`agent_synedrion.leader` and `agent_synedrion.agent` never import each other.** They talk over A2A only. `agent_synedrion.common` holds data shapes and constants, never logic. Logic that both sides use goes in a package named after its purpose, which imports neither side: `agent_synedrion.a2a`, `agent_synedrion.middleware`. `tests/test_architecture.py` enforces this; never weaken that test.
 2. **The leader holds no model keys.** Anything that needs a model (planning, synthesis, routing) is a role filled by an agent over A2A.
-3. **Roles are not baked into agents.** Agent = model + tools. The leader sends the role per task in `agent_synedrion.*` metadata; each role slot gets its own `contextId` (ADR-0001).
+3. **Roles are not baked into agents.** Agent = model + tools. The leader sends the role per task in `agent_synedrion.*` metadata; The agent host keeps conversations by `contextId`, so that another model can go on with one. Never mix them: the conversation with the user is one, and each parallel worker has its own (ADR-0001).
 4. **New agents come from config, not code.** Adding a model is a `models.yaml` entry; adding a role is a YAML file in `config/roles/`.
 5. **All model calls go through the `Backend` interface.** Default: LiteLLM SDK (`backends/litellm_sdk.py`).
 6. **A2A is never hand-rolled.** Use `a2a-sdk` types, handlers and clients.
