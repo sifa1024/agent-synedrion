@@ -11,11 +11,16 @@
   way to the backend's own cost (ADR-0004, 2026-12-22 amendment).
 - a tier depends on how far a model's price is from the most expensive one's, never on how
   many models there are; a model with its own `tier:` doesn't affect the others.
+- a model is local because it is an Ollama model or the user says so, never because its price
+  is 0 or missing: LiteLLM reports a missing price as 0.
+- the price map is pinned before LiteLLM is imported, whichever of our modules comes first.
 - `build_profiles` never lets LiteLLM print its "Provider List" banner to the console.
 
 Monkeypatches `litellm.get_model_info`/`get_llm_provider`: no network call, no key needed.
 """
 
+import subprocess
+import sys
 from types import SimpleNamespace
 from typing import Any
 
@@ -143,7 +148,7 @@ def test_declared_local_model_is_free(monkeypatch: pytest.MonkeyPatch) -> None:
     profile = build_profiles([entry])[0]
 
     assert profile.price == Price(input_per_mtok=0, output_per_mtok=0)
-    assert profile.pricing_source == "tier_local"
+    assert profile.pricing_source == "local"
     assert profile.price_reason is None
     assert profile.tier_label == "tier:local"
 
@@ -326,3 +331,94 @@ def test_user_labels_replace_the_derived_tier_and_provider() -> None:
 
     labels = [label for label in profile.labels() if not label.startswith("cap:")]
     assert labels == ["provider:zeta", "role:critic", "tier:fast"]
+
+
+@pytest.mark.parametrize(
+    "module",
+    [
+        "agent_synedrion.agent.__main__",
+        "agent_synedrion.agent.backends.factory",
+        "agent_synedrion.agent.backends.litellm_sdk",
+        "agent_synedrion.agent.profile",
+    ],
+)
+def test_price_map_is_pinned_before_litellm_is_imported(module: str) -> None:
+    code = f"""
+import os, sys
+class StopAtLiteLLM:
+    def find_spec(self, name, *_):
+        if name == "litellm":
+            print(os.environ.get("LITELLM_LOCAL_MODEL_COST_MAP"), flush=True)
+            os._exit(0)
+sys.meta_path.insert(0, StopAtLiteLLM())
+import {module}
+"""
+    environment = {"LITELLM_LOCAL_MODEL_COST_MAP": "False"}  # ours wins over the shell's
+    result = subprocess.run(  # noqa: S603
+        [sys.executable, "-c", code], env=environment, capture_output=True, text=True, check=True
+    )
+    assert result.stdout == "True\n"
+
+
+def _listed(monkeypatch: pytest.MonkeyPatch, **costs: float) -> None:
+    """Puts heroku/listed into LiteLLM's own price map, so its real lookup finds it."""
+    monkeypatch.setitem(
+        litellm.model_cost, "heroku/listed", {"litellm_provider": "heroku", "mode": "chat", **costs}
+    )
+
+
+async def _cost_of_one_call(monkeypatch: pytest.MonkeyPatch, entry: ModelEntry) -> float | None:
+    """What a call to `entry` is reported to cost, with LiteLLM's real `completion_cost`."""
+
+    async def fake_acompletion(**_: Any) -> litellm.ModelResponse:
+        return litellm.ModelResponse(
+            model=entry.litellm,
+            choices=[{"message": {"role": "assistant", "content": "ok"}, "index": 0}],
+            usage={"prompt_tokens": 1000, "completion_tokens": 500, "total_tokens": 1500},
+        )
+
+    monkeypatch.setattr(litellm, "acompletion", fake_acompletion)
+    backend = build_backend(entry, build_profiles([entry])[0])
+    reply = await backend.complete(role="r", messages=[BackendMessage(role="user", content="?")])
+    return reply.cost_usd
+
+
+async def test_model_listed_without_a_price_is_unknown_not_free(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _listed(monkeypatch)
+    entry = ModelEntry(id="x", litellm="heroku/listed")
+
+    [profile] = build_profiles([entry])
+
+    assert profile.price is None
+    assert profile.price_reason == "mapped_without_price"
+    assert profile.tier_label == "tier:unclassified"
+    assert await _cost_of_one_call(monkeypatch, entry) is None
+
+
+async def test_price_of_zero_does_not_make_a_hosted_model_local(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _listed(monkeypatch, input_cost_per_token=0, output_cost_per_token=0)
+    free = Price(input_per_mtok=0, output_per_mtok=0)
+    listed = ModelEntry(id="listed", litellm="heroku/listed")
+    manual = ModelEntry(id="manual", litellm="acme/x", pricing=free)
+
+    profiles = build_profiles([listed, manual])
+
+    assert [profile.price for profile in profiles] == [free, free]
+    assert [profile.tier_label for profile in profiles] == ["tier:fast", "tier:fast"]
+    assert await _cost_of_one_call(monkeypatch, listed) == 0
+
+
+@pytest.mark.parametrize("provider", ["ollama", "ollama_chat"])
+def test_ollama_model_is_local_even_if_litellm_does_not_know_it(
+    monkeypatch: pytest.MonkeyPatch, provider: str
+) -> None:
+    monkeypatch.setattr(litellm, "get_model_info", _fake_get_model_info({}))
+
+    [profile] = build_profiles([ModelEntry(id="x", litellm=f"{provider}/my-own-model")])
+
+    assert profile.price == Price(input_per_mtok=0, output_per_mtok=0)
+    assert profile.tier_label == "tier:local"

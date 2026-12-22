@@ -266,3 +266,14 @@ and a price of 0 was enough to be sent every question.
   counts as unknown. Its other tags, such as `role:` and `cap:`, still count.
 - A `tier:` or `provider:` in a model's own `labels_add` replaces the derived one. Before, the
   agent got both, and which one counted depended on the alphabet.
+
+**A price of 0 no longer means `local`** (replaces §2's "Price 0 → `local`"). LiteLLM reports
+a missing price as 0, so hosted models it has no price for became `tier:local` and free. A
+model is `local` if it is an Ollama model or has `tier: local` in `models.yaml`; both are
+priced at 0. For every other model:
+
+- **No price in LiteLLM's map: unknown**, so `unclassified`, and each call's cost is unknown.
+  Exception: when LiteLLM can still work out a cost above 0 for a call, because the model is
+  priced in another way than per token, that cost is used.
+- **A listed or configured price of 0: `fast`**, with a cost of $0. It is free, but it is
+  still somebody else's server.

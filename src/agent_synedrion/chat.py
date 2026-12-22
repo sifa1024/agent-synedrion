@@ -57,9 +57,9 @@ def cost_lines(report: CostReport) -> list[str]:
         parts.append(_amount(billed))
     if equivalent:
         parts.append(f"{_amount(equivalent)} equivalent API cost, not billed")
+    if report.total_usd is None:  # what is known, and never a $0 that isn't one
+        parts = [*parts, "unknown"] if report.known_usd else ["unknown"]
     total = " + ".join(parts)
-    if report.total_usd is None:
-        total = f"unknown (at least {total})" if known else "unknown"
 
     lines = [f"Cost: {total}"]
     for call in report.calls:

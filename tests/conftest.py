@@ -2,6 +2,9 @@
 
 import pytest
 
+# First, before any test module imports LiteLLM: this pins its price map to the bundled one,
+# which would otherwise be downloaded.
+import agent_synedrion.agent  # noqa: F401
 from agent_synedrion.config import Settings
 
 

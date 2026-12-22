@@ -1,7 +1,8 @@
 """A2A clients for registered agents (ADR-0001 §2, M3).
 
 - One httpx client (and so one connection) per agent id, built lazily and reused.
-- A per-call timeout and a per-agent concurrency cap (`asyncio.Semaphore`).
+- A per-call timeout and a per-agent concurrency cap (`asyncio.Semaphore`). The timeout
+  includes waiting for a turn, and the agent is told when it ends, so that it stops too.
 - A failed, timed-out, or non-completed send never raises out of `send()`: it comes back
   as `ClientReply(succeeded=False, error=...)`. An agent's unavailability is data to act
   on, not a crash -- true for an untrusted external agent, and just as true for an
@@ -11,6 +12,7 @@
 import asyncio
 import math
 import os
+import time
 from dataclasses import dataclass
 from uuid import uuid4
 
@@ -18,7 +20,14 @@ import httpx
 from a2a.client import ClientConfig, ClientFactory
 from a2a.types import Message, Part, Role, SendMessageRequest, TaskState
 
-from agent_synedrion.common.metadata import COST_BILLED, COST_USD, ROLE, ROLE_PROMPT, USAGE
+from agent_synedrion.common.metadata import (
+    COST_BILLED,
+    COST_USD,
+    DEADLINE,
+    ROLE,
+    ROLE_PROMPT,
+    USAGE,
+)
 from agent_synedrion.common.schemas import Usage
 from agent_synedrion.http_client import proxy_mounts
 from agent_synedrion.leader.registry import Registry, RegistryEntry
@@ -106,32 +115,36 @@ class ClientPool:
         text: str,
         timeout: float,  # noqa: ASYNC109 -- the leader sets this per call (ADR-0003 §4-§5)
         context_id: str | None = None,
+        question_deadline: float = math.inf,
     ) -> ClientReply:
+        """`question_deadline` is a Unix time: when the whole question is stopped, which can be
+        before `timeout` is over.
+        """
         entry = self._registry.by_id(agent_id)
         if entry is None or not entry.available or entry.card is None:
             return _unavailable(f"agent not available: {agent_id}")
 
-        async with self._semaphore(agent_id):
-            try:
-                return await asyncio.wait_for(
-                    self._send_once(
-                        entry, role=role, role_prompt=role_prompt, text=text, context_id=context_id
-                    ),
-                    timeout=timeout,
+        deadline = min(time.time() + timeout, question_deadline)
+        try:
+            async with asyncio.timeout(timeout), self._semaphore(agent_id):
+                return await self._send_once(
+                    entry,
+                    text=text,
+                    context_id=context_id,
+                    metadata={ROLE: role, ROLE_PROMPT: role_prompt, DEADLINE: deadline},
                 )
-            except TimeoutError:
-                return _unavailable(f"{agent_id} did not respond within {timeout}s")
-            except Exception as error:  # noqa: BLE001 -- an agent's failure is data, not a crash
-                return _unavailable(f"{agent_id}: {error}")
+        except TimeoutError:
+            return _unavailable(f"{agent_id} did not respond within {timeout}s")
+        except Exception as error:  # noqa: BLE001 -- an agent's failure is data, not a crash
+            return _unavailable(f"{agent_id}: {error}")
 
     async def _send_once(
         self,
         entry: RegistryEntry,
         *,
-        role: str,
-        role_prompt: str,
         text: str,
         context_id: str | None,
+        metadata: dict[str, str | float],
     ) -> ClientReply:
         assert entry.card is not None  # noqa: S101 -- checked by the caller just above
         config = ClientConfig(streaming=False, httpx_client=self._httpx_client(entry))
@@ -141,7 +154,7 @@ class ClientPool:
                 context_id=context_id or str(uuid4()),
                 role=Role.ROLE_USER,
                 parts=[Part(text=text)],
-                metadata={ROLE: role, ROLE_PROMPT: role_prompt},
+                metadata=metadata,
             )
             request = SendMessageRequest(message=message)
             responses = [response async for response in client.send_message(request)]
@@ -153,16 +166,16 @@ class ClientPool:
             return _unavailable(f"{entry.id}: {reason or f'task ended in state {state}'}")
 
         [artifact] = task.artifacts
-        metadata = dict(artifact.metadata)
-        usage_data = metadata.get(USAGE)
+        reported = dict(artifact.metadata)
+        usage_data = reported.get(USAGE)
         output_text = artifact.parts[0].text if artifact.parts else ""
         return ClientReply(
             output_text=output_text,
             usage=Usage.model_validate(dict(usage_data)) if usage_data else None,
-            cost_usd=_reported_cost(metadata.get(COST_USD)),
+            cost_usd=_reported_cost(reported.get(COST_USD)),
             succeeded=True,
             error=None,
-            billed=metadata.get(COST_BILLED) is not False,
+            billed=reported.get(COST_BILLED) is not False,
         )
 
     async def aclose(self) -> None:

@@ -5,7 +5,8 @@ Everything goes through real A2A calls between in-process servers, with the fake
 - the best agent answers, and the answer carries its cost, tokens and team.
 - unknown cost stays unknown; an equivalent cost stays marked as not billed.
 - an agent that fails makes the question fail with a reason, and still reports the call.
-- a question that takes too long is stopped.
+- a question that takes too long is stopped; the call it was waiting for has unknown cost,
+  and what earlier calls cost is still reported.
 """
 
 import asyncio
@@ -24,12 +25,15 @@ from agent_synedrion.agent.backends.fake import DEFAULT_USAGE, FakeBackend
 from agent_synedrion.agent.card import build_agent_card
 from agent_synedrion.agent.host import build_host_app
 from agent_synedrion.agent.profile import build_profiles
+from agent_synedrion.chat import cost_lines
 from agent_synedrion.common.metadata import COST_REPORT, COST_USD, TEAM
-from agent_synedrion.common.schemas import CostReport, Price
+from agent_synedrion.common.schemas import Assignment, CostReport, Price
 from agent_synedrion.config import ModelEntry, Settings, load_mode, load_role
 from agent_synedrion.leader.client_pool import ClientPool
+from agent_synedrion.leader.modes.base import Mode
 from agent_synedrion.leader.modes.single import SingleMode
 from agent_synedrion.leader.registry import Registry, RegistryEntry
+from agent_synedrion.leader.run import QuestionRun
 from agent_synedrion.leader.server import build_leader_app, build_leader_card
 
 TOKEN = "test-token"  # noqa: S105 -- not a real secret, just this test's fixed bearer token
@@ -66,7 +70,29 @@ class _SubscriptionBackend(Backend):
         return BackendReply(output_text="ok", usage=DEFAULT_USAGE, cost_usd=0.5, billed=False)
 
 
-async def _ask(settings: Settings, backends: dict[str, Backend]) -> Task:
+class _EveryAgentInTurn(Mode):
+    """Asks every agent the question, one after the other."""
+
+    async def run(self, *, question: str, run: QuestionRun) -> str:
+        role = load_role(CONFIG / "roles", "answerer")
+        for agent_id in ("cheap", "strong"):
+            assignment = Assignment(
+                slot_id=agent_id, role=role.id, agent_id=agent_id, pinned=False, score=0, terms={}
+            )
+            await run.call(assignment, role, text=question)
+        return "done"
+
+
+def _single_mode() -> Mode:
+    return SingleMode(
+        load_mode(CONFIG / "modes", "single"),
+        {"answerer": load_role(CONFIG / "roles", "answerer")},
+    )
+
+
+async def _ask(
+    settings: Settings, backends: dict[str, Backend], *, mode: Mode | None = None
+) -> Task:
     """Asks the leader one question, with an agent host serving `backends` behind it."""
     cards = {
         profile.id: build_agent_card(
@@ -91,10 +117,7 @@ async def _ask(settings: Settings, backends: dict[str, Backend]) -> Task:
         ]
     )
     leader = build_leader_app(
-        SingleMode(
-            load_mode(CONFIG / "modes", "single"),
-            {"answerer": load_role(CONFIG / "roles", "answerer")},
-        ),
+        mode or _single_mode(),
         registry,
         ClientPool(registry, internal_token=TOKEN, transport=httpx.ASGITransport(app=host)),
         settings,
@@ -177,3 +200,17 @@ async def test_question_timeout_stops_the_question(settings: Settings) -> None:
 
     assert task.status.state == TaskState.TASK_STATE_FAILED
     assert "question_timeout_s" in task.status.message.parts[0].text
+    report = CostReport.model_validate(MessageToDict(task.status.message.metadata)[COST_REPORT])
+    [call] = report.calls
+    assert (call.agent_id, call.cost_usd, report.total_usd) == ("strong", None, None)
+    assert cost_lines(report)[0] == "Cost: unknown"
+
+
+async def test_interrupted_call_does_not_hide_what_others_cost(settings: Settings) -> None:
+    settings.limits.question_timeout_s = 1
+    backends = {"cheap": FakeBackend(cost_usd=0.002), "strong": _SlowBackend()}
+    task = await _ask(settings, backends, mode=_EveryAgentInTurn())
+
+    report = CostReport.model_validate(MessageToDict(task.status.message.metadata)[COST_REPORT])
+    assert [call.cost_usd for call in report.calls] == [0.002, None]
+    assert cost_lines(report)[0] == "Cost: $0.0020 + unknown"

@@ -100,14 +100,23 @@ def _call(cost_usd: float | None, *, billed: bool = True, agent_id: str = "a") -
         ([_call(0.002)], "Cost: $0.0020"),
         ([_call(0.0)], "Cost: $0.0000"),
         ([_call(None)], "Cost: unknown"),
-        ([_call(0.002), _call(None)], "Cost: unknown (at least $0.0020)"),
+        ([_call(0.002), _call(None)], "Cost: $0.0020 + unknown"),
+        ([_call(0.0), _call(None)], "Cost: unknown"),
         ([_call(0.003, billed=False)], "Cost: $0.0030 equivalent API cost, not billed"),
         (
             [_call(0.002), _call(0.003, billed=False)],
             "Cost: $0.0020 + $0.0030 equivalent API cost, not billed",
         ),
     ],
-    ids=["billed", "free", "unknown", "partly-unknown", "subscription", "mixed"],
+    ids=[
+        "billed",
+        "free",
+        "unknown",
+        "partly-unknown",
+        "free-and-unknown",
+        "subscription",
+        "mixed",
+    ],
 )
 def test_total_cost_line(calls: list[CallCost], expected: str) -> None:
     known_usd = sum(call.cost_usd or 0 for call in calls)

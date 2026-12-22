@@ -55,7 +55,7 @@ class CostReport(BaseModel):
 
     calls: list[CallCost]
     total_usd: float | None  # None as soon as one call's cost is unknown
-    known_usd: float  # the part that is known, so "at least" can be shown
+    known_usd: float  # the part that is known, so it can be shown
 
 
 class Assignment(BaseModel):

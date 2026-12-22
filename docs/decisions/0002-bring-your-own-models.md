@@ -105,3 +105,9 @@ Cost is taught by showing it under every answer, not by documentation.
 - ⚠️ The first real answer needs at least one key or a local model (demo mode softens this).
 - ⚠️ Cost accuracy depends on LiteLLM's price map; brand-new models may need manual pricing.
 - ⚠️ Model-list endpoints differ per provider, so `agent-synedrion init` needs per-provider code paths.
+
+## Amendment (2026-12-22, after code review)
+
+**A `key_env` that isn't set is an error** (§4). The call fails and names the variable.
+Before, LiteLLM fell back to the provider's usual variable, so a call could be paid with a key
+the user had not chosen. An entry without `key_env` still uses the usual variable.

@@ -34,6 +34,10 @@ _DEFAULT_TIMEOUT_S = 60.0
 _DEFAULT_NUM_RETRIES = 1
 
 
+class MissingKeyError(RuntimeError):
+    """The env var named by `key_env` isn't set. Names the variable, never a value."""
+
+
 class LiteLLMBackend(Backend):
     """Calls one configured model through the LiteLLM SDK."""
 
@@ -46,6 +50,7 @@ class LiteLLMBackend(Backend):
         timeout: float = _DEFAULT_TIMEOUT_S,
         num_retries: int = _DEFAULT_NUM_RETRIES,
         custom_cost_per_token: CostPerToken | None = None,
+        has_price: bool = True,
     ) -> None:
         self._model = model
         self._key_env = key_env
@@ -53,9 +58,24 @@ class LiteLLMBackend(Backend):
         self._timeout = timeout
         self._num_retries = num_retries
         self._custom_cost_per_token = custom_cost_per_token
+        self._has_price = has_price
+
+    def _api_key(self) -> str | None:
+        """The configured key. None, when no `key_env` is configured, lets LiteLLM look for
+        the provider's usual variable. A missing key must not do that: the call would be paid
+        with a key the user didn't choose.
+        """
+        if self._key_env is None:
+            return None
+        api_key = os.environ.get(self._key_env)
+        if not api_key:
+            raise MissingKeyError(
+                f"{self._key_env} is not set. Add it to .env, then restart `serve`."
+            )
+        return api_key
 
     async def complete(self, *, role: str, messages: list[BackendMessage]) -> BackendReply:
-        api_key = os.environ.get(self._key_env) if self._key_env else None
+        api_key = self._api_key()
         reasoning_kwargs = (
             {"reasoning_effort": _DEFAULT_REASONING_EFFORT} if self._supports_reasoning else {}
         )
@@ -81,6 +101,10 @@ class LiteLLMBackend(Backend):
             )
         except ModelNotMappedError:
             cost_usd = None  # unknown cost stays unknown, never coerced to 0 (AGENTS.md §7)
+        # LiteLLM reports 0 for a model it has no price for. More than 0 is a real cost: some
+        # models are priced in another way than per token.
+        if cost_usd == 0 and not self._has_price:
+            cost_usd = None
 
         return BackendReply(
             output_text=output_text,
@@ -114,4 +138,5 @@ def build_backend(
         timeout=timeout,
         num_retries=num_retries,
         custom_cost_per_token=custom_cost_per_token,
+        has_price=profile.price is not None,
     )

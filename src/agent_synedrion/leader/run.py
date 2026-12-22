@@ -4,6 +4,7 @@ A mode gets a `QuestionRun` rather than the raw `ClientPool`, so that no mode ca
 call that skips the limits or goes missing from the cost report (AGENTS.md §7).
 """
 
+import time
 from collections.abc import Sequence
 
 from agent_synedrion.common.schemas import Assignment, CallCost, CostReport
@@ -22,6 +23,7 @@ class QuestionRun:
         self._client_pool = client_pool
         self._settings = settings
         self._ledger = Ledger(settings.limits)
+        self._deadline = time.time() + settings.limits.question_timeout_s
         self.team: list[Assignment] = []
 
     def assign(self, slots: Sequence[Slot]) -> list[Assignment]:
@@ -35,22 +37,27 @@ class QuestionRun:
         a limit is reached; a failed call comes back as a reply with `succeeded=False`.
         """
         self._ledger.start_call()
-        reply = await self._client_pool.send(
-            assignment.agent_id,
-            role=role.id,
-            role_prompt=role.prompt,
-            text=text,
-            timeout=self._settings.limits.subtask_timeout_s,
-        )
-        self._ledger.record(
-            CallCost(
-                agent_id=assignment.agent_id,
+        cost = CallCost(agent_id=assignment.agent_id, role=role.id, usage=None, cost_usd=None)
+        try:
+            reply = await self._client_pool.send(
+                assignment.agent_id,
                 role=role.id,
-                usage=reply.usage,
-                cost_usd=reply.cost_usd,
-                billed=reply.billed,
+                role_prompt=role.prompt,
+                text=text,
+                timeout=self._settings.limits.subtask_timeout_s,
+                question_deadline=self._deadline,
             )
-        )
+            cost = cost.model_copy(
+                update={
+                    "usage": reply.usage,
+                    "cost_usd": reply.cost_usd,
+                    "billed": reply.billed,
+                }
+            )
+        finally:
+            # Also when the question is stopped during the call: it may have been paid for, so
+            # it is reported, with an unknown cost.
+            self._ledger.record(cost)
         return reply
 
     def cost_report(self) -> CostReport:

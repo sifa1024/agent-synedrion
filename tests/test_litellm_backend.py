@@ -3,7 +3,8 @@
 - usage and cost from the response map onto `BackendReply` correctly.
 - `reasoning_effort` is passed only when the backend was built with supports_reasoning=True.
 - an unmapped model's cost stays `None` (AGENTS.md §7: unknown cost is never coerced to 0).
-- the configured key's env var name is resolved to its value only at call time.
+- the configured key's env var name is resolved to its value only at call time; if it isn't
+  set, the call fails and names it, instead of using another key the provider might find.
 - a manual/`pricing_ref` price (ADR-0004 "Pricing precedence") overrides LiteLLM's own
   cost lookup via `custom_cost_per_token`.
 
@@ -133,3 +134,27 @@ async def test_custom_cost_per_token_reaches_completion_cost(
 
     assert captured["custom_cost_per_token"] == custom_cost
     assert reply.cost_usd == 0.02
+
+
+@pytest.mark.parametrize("value", [None, ""])
+async def test_missing_key_fails_and_names_the_variable(
+    monkeypatch: pytest.MonkeyPatch, value: str | None
+) -> None:
+    called = False
+
+    async def fake_acompletion(**_: Any) -> SimpleNamespace:
+        nonlocal called
+        called = True
+        return _fake_response()
+
+    monkeypatch.setattr(litellm, "acompletion", fake_acompletion)
+    monkeypatch.setattr(litellm, "completion_cost", lambda **_: 0.01)
+    monkeypatch.setenv("OPENAI_API_KEY", "another-key")  # LiteLLM would find and use this one
+    monkeypatch.delenv("MY_WORK_KEY", raising=False)
+    if value is not None:
+        monkeypatch.setenv("MY_WORK_KEY", value)
+
+    backend = LiteLLMBackend(model="openai/x", key_env="MY_WORK_KEY", supports_reasoning=False)
+    with pytest.raises(RuntimeError, match="MY_WORK_KEY is not set"):
+        await backend.complete(role="r", messages=[BackendMessage(role="user", content="?")])
+    assert not called

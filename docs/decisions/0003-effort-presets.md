@@ -87,3 +87,19 @@ How the V1 limits work when a cost is unknown or not known in advance (M3.5).
   been paid for.
 - **Modes cannot bypass this.** They reach agents only through `leader/run.py`'s
   `QuestionRun`, which checks both limits before every call.
+
+## Amendment (2026-12-22, after code review)
+
+**One deadline covers the whole call.** The leader stopped waiting after its timeout, but the
+agent did not know that: LiteLLM's retry and calls queued behind `claude_print` still ran, and
+were paid for, with nobody to read the answer.
+
+- Each request carries `agent_synedrion.deadline`: when the leader stops waiting, for this
+  call or for the whole question, whichever comes first. The agent stops everything then,
+  retries and queued calls included. It is a point in time rather than a number of seconds,
+  so that time spent on the way to the agent counts too; both run on one machine and share
+  its clock. External agents may ignore it.
+- `limits.subtask_timeout_s` includes the time a call waits for its turn in the leader.
+- A call that is interrupted because the question ran out of time is in the cost report with
+  an unknown cost, like any other call that timed out. It used to be missing, so the question
+  was reported to cost $0. The total is shown as "$0.0020 + unknown".

@@ -3,10 +3,11 @@
 - Profile: LiteLLM `get_model_info()` merged with overrides from models.yaml
   (price, max input tokens, capability flags, provider).
 - Tier: blended price compared with the most expensive of the user's models.
-  Price 0 -> tier:local. Unknown price -> tier:unclassified (never treated as free).
+  Unknown price -> tier:unclassified (never treated as free). Ollama models, and those with
+  `tier: local`, are tier:local; a price of 0 alone doesn't make a model local.
 - Labels: cap:*, tier:*, provider:*, tool:*, plus user `labels_add`.
 - Price source precedence (ADR-0002 §2, ADR-0004 "Pricing precedence"): manual
-  `pricing` > `pricing_ref` lookup > `tier: local` (declared free) > looking `litellm`
+  `pricing` > `pricing_ref` lookup > local (free) > looking `litellm`
   up in LiteLLM's own price map.
   When none of those resolve a price, `price_reason` says why and `price_suggestions`
   offers close matches from LiteLLM's own map (suggest only, never auto-rewritten).
@@ -14,15 +15,6 @@
 
 import difflib
 import logging
-import os
-
-# Must run before `import litellm`: LiteLLM loads its price map at import time, and a
-# remote fetch can silently fall back to the bundled map on failure, so the same machine
-# could tier the same models differently across runs. A fixed assignment, not
-# `setdefault`: this is the project's policy, not a value that yields to the user's own
-# shell (contrast `config.load_dotenv`, which deliberately does yield).
-os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] = "True"
-
 from dataclasses import dataclass
 from typing import Literal
 
@@ -55,7 +47,10 @@ _STANDARD_MIN_SHARE = 0.3
 PriceLookupReason = Literal[
     "not_mapped", "missing_provider_prefix", "mapped_without_price", "lookup_error"
 ]
-PricingSource = Literal["manual", "pricing_ref", "tier_local", "litellm"]
+PricingSource = Literal["manual", "pricing_ref", "local", "litellm"]
+
+# LiteLLM's names for Ollama, which runs models on the user's own machine.
+_LOCAL_PROVIDERS = ("ollama", "ollama_chat")
 
 
 @dataclass(frozen=True)
@@ -97,6 +92,21 @@ def _price_suggestions(model: str) -> tuple[str, ...]:
     return tuple(difflib.get_close_matches(model, litellm.model_cost.keys(), n=3, cutoff=0.5))
 
 
+def _is_local(entry: ModelEntry) -> bool:
+    return entry.tier == "local" or entry.litellm.partition("/")[0] in _LOCAL_PROVIDERS
+
+
+def _has_price(info: ModelInfo) -> bool:
+    """`get_model_info` reports a missing price as 0, so a 0 only counts if LiteLLM's price
+    map really says 0.
+    """
+    costs = (info.get("input_cost_per_token"), info.get("output_cost_per_token"))
+    if all(costs):
+        return True
+    listed = litellm.model_cost.get(info.get("key") or "", {})
+    return None not in (listed.get("input_cost_per_token"), listed.get("output_cost_per_token"))
+
+
 def _lookup(model: str) -> tuple[ModelInfo | None, PriceLookupReason | None]:
     """LiteLLM's metadata for `model`, or the reason it has none."""
     if "/" not in model:
@@ -110,7 +120,7 @@ def _lookup(model: str) -> tuple[ModelInfo | None, PriceLookupReason | None]:
         return None, "not_mapped"
     except Exception:  # noqa: BLE001 -- a real lookup failure, never silently "unclassified"
         return None, "lookup_error"
-    if info.get("input_cost_per_token") is None or info.get("output_cost_per_token") is None:
+    if not _has_price(info):
         return info, "mapped_without_price"
     return info, None
 
@@ -140,10 +150,10 @@ def _resolved_price(
             return None, None, ref_reason
         return _listed_price(ref_info), "pricing_ref", None
 
-    # The user says it runs on their own machine, so it is free. Checked before LiteLLM's
-    # lookup: a local copy of an open model can share its id with a hosted, paid one.
-    if entry.tier == "local":
-        return Price(input_per_mtok=0, output_per_mtok=0), "tier_local", None
+    # It runs on the user's own machine, so it is free. Checked before LiteLLM's lookup: a
+    # local copy of an open model can share its id with a hosted, paid one.
+    if _is_local(entry):
+        return Price(input_per_mtok=0, output_per_mtok=0), "local", None
 
     if reason is not None or info is None:
         return None, None, reason
@@ -187,13 +197,16 @@ def _provider(entry: ModelEntry, info: ModelInfo | None) -> str:
 
 
 def _tiers_by_price(blended: dict[str, float]) -> dict[str, str]:
-    """ADR-0004 §2: a tier says how close a model's price is to the most expensive one's."""
+    """ADR-0004 §2: a tier says how close a model's price is to the most expensive one's.
+    A free hosted model is `fast`, also when there is nothing to compare it with.
+    """
     highest = max(blended.values(), default=0)
     tiers: dict[str, str] = {}
     for model_id, price in blended.items():
-        if price >= _FRONTIER_MIN_SHARE * highest:
+        share = price / highest if highest else 0
+        if share >= _FRONTIER_MIN_SHARE:
             tiers[model_id] = TIER_FRONTIER
-        elif price >= _STANDARD_MIN_SHARE * highest:
+        elif share >= _STANDARD_MIN_SHARE:
             tiers[model_id] = TIER_STANDARD
         else:
             tiers[model_id] = TIER_FAST
@@ -212,10 +225,10 @@ def build_profiles(entries: list[ModelEntry]) -> list[ModelProfile]:
             tiers[entry.id] = f"tier:{entry.tier}"
             continue
         price, _source, _reason = prices[entry.id]
-        if price is None:
-            tiers[entry.id] = TIER_UNCLASSIFIED
-        elif price.blended_per_mtok == 0:
+        if _is_local(entry):
             tiers[entry.id] = TIER_LOCAL
+        elif price is None:
+            tiers[entry.id] = TIER_UNCLASSIFIED
         else:
             blended[entry.id] = price.blended_per_mtok
     tiers.update(_tiers_by_price(blended))

@@ -4,6 +4,8 @@ Every key is namespaced `agent_synedrion.*` so it never collides with other A2A 
 
 - agent_synedrion.role            role id for this slot (ADR-0001 §1)
 - agent_synedrion.role_prompt     role prompt sent by the leader
+- agent_synedrion.deadline        when the leader stops waiting, as Unix time; the agent stops
+                                  then too, retries and queued calls included (ADR-0003)
 - agent_synedrion.usage           token usage reported by the agent (ADR-0002 §5)
 - agent_synedrion.cost_usd        cost of the model call(s) behind this event; null = unknown
 - agent_synedrion.cost_billed     false when cost_usd is an equivalent, not a bill (ADR-0007 §3)
@@ -15,6 +17,7 @@ Secrets never go into metadata.
 
 ROLE = "agent_synedrion.role"
 ROLE_PROMPT = "agent_synedrion.role_prompt"
+DEADLINE = "agent_synedrion.deadline"
 USAGE = "agent_synedrion.usage"
 COST_USD = "agent_synedrion.cost_usd"
 COST_BILLED = "agent_synedrion.cost_billed"
