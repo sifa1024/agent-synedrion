@@ -48,7 +48,8 @@ sequenceDiagram
 | `leader/usage_log.py` | One line per call in `data/usage.jsonl`: numbers and names, never text. |
 | `a2a/client.py` | Runs a task on another server: follows its updates, and cancels it if nobody waits any more. The leader and `chat` share it. |
 | `tiers.py` | The rule that turns a price into a tier. The agent host and the leader share it. |
-| `leader/conversation.py` | What was said before, sent along with every message in that conversation. |
+| `agent/host.py`, `agent/executor.py` | Keep each conversation, for all agents of the host together. |
+| `leader/conversation.py` | What an agent missed when it joins a conversation: an external one, or yours after an external one. |
 | `leader/assignment.py` | Leaves quality out for easy subtasks; sees the whole team; knows which slots the main agent fills. |
 | `leader/budget.py`, `leader/run.py` | Keep money and one call for merging; check limits when a call's turn comes; report each step. `run.py` also lets another agent take over when one fails, and asks you first if that may cost money. |
 | `leader/executor.py` | Streams progress. Asks you something in the middle of a question (A2A's `input-required`). On a cancellation, waits until every agent has stopped, then says what was spent. |
@@ -78,8 +79,8 @@ sequenceDiagram
   (ADR-0001 and ADR-0008 amendments).
 - **An agent is a place in a conversation; the model in it can be replaced.** If one runs out of
   quota or fails, the next best one goes on where it stopped, whichever model that is. The
-  leader keeps the conversation and sends it along, so an external agent can do it too
-  (ADR-0001 amendments).
+  agent host keeps the conversation, so nothing has to be handed over. Only an external agent,
+  which keeps its own, is told once what it missed (ADR-0001 amendments).
 - **A subscription never turns into a bill by itself.** Before an agent that may cost money takes
   over from one that doesn't, `chat` asks you (ADR-0003 amendment).
 - **Your choice is never replaced silently.** If the agent you chose fails, the answer says who
@@ -136,6 +137,7 @@ Without a question, `chat` keeps asking for the next one, which can refer to ear
 - Conversations are in memory: restarting `serve` forgets them. A long one is sent in full with
   each call, so its later questions cost more.
 - Which quota is used up isn't remembered: each new question tries that agent first again.
+- An external agent that takes no notice of `contextId` knows only the last message.
 - While `chat` waits for your yes or no, the time of the question (600 seconds) runs on.
 - Real models haven't been tried yet, and neither has a real "limit reached" message.
 - `agent list` still shows only your own models, not external agents.
