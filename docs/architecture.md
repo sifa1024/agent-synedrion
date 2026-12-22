@@ -16,6 +16,15 @@ flowchart LR
 
 Everything binds `127.0.0.1` and requires the shared bearer token.
 
+`agent-synedrion serve` runs the agent host and the leader as two separate processes, and
+removes model keys from the leader's environment before starting it.
+
+## One question in single mode
+
+One agent answers the whole question; see
+[M3.5](milestones/M3.5-single-mode-and-chat.md) for the diagram. This is the default until
+delegate mode exists (M4).
+
 ## One question in delegate mode
 
 ```mermaid

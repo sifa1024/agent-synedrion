@@ -17,7 +17,8 @@ config/                       committed defaults (agent_synedrion.yaml, modes/, 
 src/agent_synedrion/common/   shared wire-format contracts: data shapes and constants only
 src/agent_synedrion/agent/    agent host, Agent Cards, model profiles, backends (the only place keys are read)
 src/agent_synedrion/leader/   orchestration: registry, client pool, assignment, budget, modes
-src/agent_synedrion/cli.py    CLI client (talks to the leader over A2A)
+src/agent_synedrion/cli.py    the commands; chat.py is the A2A client behind `chat`
+src/agent_synedrion/serve.py  starts the agent host and the leader as two processes
 tests/                        pytest; fake backend only
 docs/decisions/               ADRs: why things are the way they are
 docs/milestones/              one doc per milestone: what changed, diagrams, why

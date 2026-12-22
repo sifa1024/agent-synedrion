@@ -14,7 +14,7 @@ Each branch builds on the one listed before it here, which is the order they wer
 | **M2** ✅ | `M2-litellm-backend-and-cost` | LiteLLM backend, cost in `agent_synedrion.*` metadata, `agent-synedrion doctor` | Metadata, cost tracking |
 | **M3** ✅ | `feat/leader-a2a-server` | Leader as A2A server, registry/allowlist, client pool, `agent-synedrion agent add` | A2A client side, discovery, trust |
 | **M2.5** ✅ | `feat/claude-print-backend` | CLI backend `claude_print` (ADR-0007) | Subscription-based backends, provider terms |
-| **M3.5** | `feat/single-mode-and-chat` | First usable version: single mode (ADR-0005), assignment, price on the card, budget cap and call limit, `agent-synedrion serve`, `agent-synedrion chat` | Running the pieces together, limits, cost reporting |
+| **M3.5** ✅ | `feat/single-mode-and-chat` | First usable version: single mode (ADR-0005), assignment, price on the card, budget cap and call limit, `agent-synedrion serve`, `agent-synedrion chat` | Running the pieces together, limits, cost reporting |
 | **M4** | `feat/delegate-mode` | Delegate mode: planner, parallel workers, synthesizer, handoff rules (ADR-0006), streaming progress, cancellation, per-task usage log (ADR-0004 amendment) | Task lifecycle, streaming, cancellation |
 | **M5** | `feat/init-and-first-run` | `agent-synedrion init`, end-to-end with one real key | Onboarding |
 | **M6** | `feat/more-cli-backends` | CLI backends `codex_exec` and `acp` (ADR-0007) | Other CLIs behind the same interface |
