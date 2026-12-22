@@ -1,11 +1,15 @@
 """The leader's A2A client pool (M3).
 
 - a successful send maps the agent's usage/cost onto `ClientReply` correctly.
+- a cost that isn't a usable amount (negative, not finite, not a number) is unknown.
+- the HTTP client has no timeout of its own: its default would cut off any answer that
+  takes more than 5 seconds.
 - a send to an unregistered or unavailable agent returns `succeeded=False`, never raises.
 - more concurrent sends than the per-agent cap queue rather than all firing at once.
 """
 
 import asyncio
+from typing import Any
 
 import httpx
 import litellm
@@ -83,6 +87,33 @@ async def test_successful_send_maps_usage_and_cost() -> None:
     assert reply.output_text == "42 is the answer"
     assert reply.usage == Usage(prompt_tokens=10, completion_tokens=10)
     assert reply.cost_usd == 0.000123
+
+
+@pytest.mark.parametrize("reported", [-1.0, float("nan"), float("inf"), "0.1", True])
+async def test_unusable_reported_cost_is_unknown(reported: Any) -> None:
+    card = _card()
+    app = build_host_app({AGENT_ID: (card, FakeBackend(cost_usd=reported))}, token=TOKEN)
+    pool = _pool(card, transport=httpx.ASGITransport(app=app))
+
+    reply = await pool.send(AGENT_ID, role="worker", role_prompt="p", text="?", timeout=5.0)
+
+    assert reply.cost_usd is None
+
+
+async def test_http_client_does_not_cut_off_slow_answers() -> None:
+    card = _card()
+    app = build_host_app({AGENT_ID: (card, FakeBackend())}, token=TOKEN)
+    seen: list[dict[str, float | None]] = []
+
+    class _RecordingTransport(httpx.ASGITransport):
+        async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+            seen.append(request.extensions["timeout"])
+            return await super().handle_async_request(request)
+
+    pool = _pool(card, transport=_RecordingTransport(app=app))
+    await pool.send(AGENT_ID, role="worker", role_prompt="p", text="?", timeout=5.0)
+
+    assert [timeout["read"] for timeout in seen] == [None]
 
 
 async def test_send_to_unregistered_agent_fails_without_raising() -> None:

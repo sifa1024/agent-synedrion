@@ -13,9 +13,11 @@ import pytest
 from a2a.client import A2ACardResolver, ClientConfig, ClientFactory
 from a2a.types import Message, Part, Role, SendMessageRequest, TaskState
 
+from agent_synedrion.common.settings import Settings
 from agent_synedrion.leader.client_pool import ClientPool
 from agent_synedrion.leader.modes.base import Mode
 from agent_synedrion.leader.registry import Registry
+from agent_synedrion.leader.run import QuestionRun
 from agent_synedrion.leader.server import build_leader_app
 
 TOKEN = "test-token"  # noqa: S105 -- not a real secret, just this test's fixed bearer token
@@ -23,20 +25,21 @@ BASE_URL = "http://127.0.0.1:8700"
 
 
 class _CannedMode(Mode):
-    """Test double: ignores the registry/client pool, returns a fixed answer."""
+    """Test double: calls no agent, returns a fixed answer."""
 
     def __init__(self, answer: str) -> None:
         self._answer = answer
 
-    async def run(self, *, question: str, registry: Registry, client_pool: ClientPool) -> str:
+    async def run(self, *, question: str, run: QuestionRun) -> str:
         return self._answer
 
 
-def _build_transport(answer: str = "42 is the answer") -> httpx.ASGITransport:
+def _build_transport(settings: Settings, answer: str = "42 is the answer") -> httpx.ASGITransport:
     app = build_leader_app(
         _CannedMode(answer),
         Registry([]),
         ClientPool(Registry([]), internal_token=TOKEN),
+        settings,
         base_url=BASE_URL,
         token=TOKEN,
     )
@@ -53,15 +56,17 @@ def _build_transport(answer: str = "42 is the answer") -> httpx.ASGITransport:
         ({"authorization": f"Bearer {TOKEN}"}, 200),
     ],
 )
-async def test_leader_card_route_auth(headers: dict[str, str], expected_status: int) -> None:
-    transport = _build_transport()
+async def test_leader_card_route_auth(
+    settings: Settings, headers: dict[str, str], expected_status: int
+) -> None:
+    transport = _build_transport(settings)
     async with httpx.AsyncClient(transport=transport, base_url=BASE_URL) as client:
         response = await client.get("/.well-known/agent-card.json", headers=headers)
     assert response.status_code == expected_status
 
 
-async def test_leader_runs_injected_mode_and_completes_task() -> None:
-    transport = _build_transport("the team's answer")
+async def test_leader_runs_injected_mode_and_completes_task(settings: Settings) -> None:
+    transport = _build_transport(settings, "the team's answer")
     async with httpx.AsyncClient(
         transport=transport, base_url=BASE_URL, headers={"authorization": f"Bearer {TOKEN}"}
     ) as httpx_client:

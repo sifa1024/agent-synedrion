@@ -4,12 +4,137 @@ Secrets: config files hold env var NAMES only. Values are read from the environm
 moment a backend needs them (ADR-0002 §4). Nothing in this module may log a secret value.
 """
 
+import ipaddress
 import os
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+
+from agent_synedrion.common.labels import validate_label
+
+# Every command runs from the project folder, so these are relative on purpose.
+ENV_PATH = Path(".env")
+SETTINGS_PATH = Path("config/agent_synedrion.yaml")
+MODELS_PATH = Path("config/models.yaml")
+REGISTRY_PATH = Path("config/registry.yaml")
+MODES_DIR = Path("config/modes")
+ROLES_DIR = Path("config/roles")
+
+
+def _require_loopback(address: str) -> str:
+    if not ipaddress.ip_address(address).is_loopback:
+        raise ValueError(f"must be a loopback address such as 127.0.0.1, not {address}")
+    return address
+
+
+LoopbackAddress = Annotated[str, AfterValidator(_require_loopback)]  # AGENTS.md §7
+Label = Annotated[str, AfterValidator(validate_label)]
+
+
+class ServiceSettings(BaseModel):
+    """Where one of our own servers listens."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    bind: LoopbackAddress
+    port: int
+
+    @property
+    def base_url(self) -> str:
+        return f"http://{self.bind}:{self.port}"
+
+
+class LeaderSettings(ServiceSettings):
+    default_mode: str
+
+
+class AuthSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    token_env: str
+
+
+class Limits(BaseModel):
+    """Hard stops for one question (AGENTS.md §7, ADR-0003)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    budget_cap_usd: float = Field(gt=0, allow_inf_nan=False)
+    max_calls_per_question: int = Field(ge=1)
+    max_subtasks: int = Field(ge=1)
+    subtask_timeout_s: float = Field(gt=0, allow_inf_nan=False)
+    question_timeout_s: float = Field(gt=0, allow_inf_nan=False)
+
+
+class AssignmentSettings(BaseModel):
+    """Weights for scoring agents (ADR-0004 §6). `pins` maps a role to an agent id."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    cost_weight: float
+    diversity_weight: float
+    prefers_weight: float
+    tier_quality: dict[str, float]
+    pins: dict[str, str]
+
+
+class Settings(BaseModel):
+    """`config/agent_synedrion.yaml`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    leader: LeaderSettings
+    agent_host: ServiceSettings
+    auth: AuthSettings
+    limits: Limits
+    assignment: AssignmentSettings
+
+
+def load_settings(path: Path) -> Settings:
+    return Settings.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+
+
+class SlotConfig(BaseModel):
+    """One line of a mode's `slots` (ADR-0004 §5)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    role: str
+    count: int | Literal["per_subtask"]
+    requires: list[Label]
+    prefers: list[Label]
+
+
+class ModeConfig(BaseModel):
+    """`config/modes/<id>.yaml`: the slots a mode needs filled."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    slots: list[SlotConfig]
+
+
+class RoleConfig(BaseModel):
+    """`config/roles/<id>.yaml`: the prompt that makes an agent play this role."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    function: str
+    description: str
+    prompt: str
+
+
+def load_mode(modes_dir: Path, mode_id: str) -> ModeConfig:
+    path = modes_dir / f"{mode_id}.yaml"
+    return ModeConfig.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+
+
+def load_role(roles_dir: Path, role_id: str) -> RoleConfig:
+    path = roles_dir / f"{role_id}.yaml"
+    return RoleConfig.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
 
 
 class PricingOverride(BaseModel):
@@ -72,16 +197,23 @@ def load_external_agents(path: Path) -> list[ExternalAgentEntry]:
     return [ExternalAgentEntry.model_validate(item) for item in raw.get("external_agents", [])]
 
 
-def load_dotenv(path: Path) -> None:
-    """Loads `KEY=VALUE` lines from `.env` into the environment, without overriding
-    a variable the shell already set. Never logs a value; silently does nothing if
-    `path` doesn't exist.
-    """
+def read_dotenv(path: Path) -> dict[str, str]:
+    """The `KEY=VALUE` lines in `.env`, or nothing if `path` doesn't exist."""
     if not path.exists():
-        return
+        return {}
+    values: dict[str, str] = {}
     for line in path.read_text(encoding="utf-8").splitlines():
         stripped = line.strip()
         if not stripped or stripped.startswith("#") or "=" not in stripped:
             continue
         key, _, value = stripped.partition("=")
-        os.environ.setdefault(key.strip(), value.strip())
+        values.setdefault(key.strip(), value.strip())
+    return values
+
+
+def load_dotenv(path: Path) -> None:
+    """Loads `.env` into the environment, without overriding a variable the shell already
+    set. Never logs a value.
+    """
+    for key, value in read_dotenv(path).items():
+        os.environ.setdefault(key, value)

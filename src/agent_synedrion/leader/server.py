@@ -33,6 +33,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp
 
+from agent_synedrion.common.settings import Settings
 from agent_synedrion.leader.client_pool import ClientPool
 from agent_synedrion.leader.executor import LeaderAgentExecutor
 from agent_synedrion.leader.modes.base import Mode
@@ -115,12 +116,18 @@ def build_leader_card(*, base_url: str) -> AgentCard:
 
 
 def build_leader_app(
-    mode: Mode, registry: Registry, client_pool: ClientPool, *, base_url: str, token: str
+    mode: Mode,
+    registry: Registry,
+    client_pool: ClientPool,
+    settings: Settings,
+    *,
+    base_url: str,
+    token: str,
 ) -> Starlette:
     """The leader's A2A app: its card, plus a JSON-RPC endpoint backed by `mode`."""
     agent_card = build_leader_card(base_url=base_url)
     handler = DefaultRequestHandler(
-        agent_executor=LeaderAgentExecutor(mode, registry, client_pool),
+        agent_executor=LeaderAgentExecutor(mode, registry, client_pool, settings),
         task_store=InMemoryTaskStore(),
         agent_card=agent_card,
     )

@@ -4,7 +4,7 @@
 leader:
   bind: 127.0.0.1
   port: 8700
-  default_mode: delegate
+  default_mode: single          # delegate arrives with M4 (ADR-0005)
 
 agent_host:
   bind: 127.0.0.1
@@ -15,6 +15,7 @@ auth:
 
 limits:
   budget_cap_usd: 0.25          # per question, hard stop (ADR-0003 §4)
+  max_calls_per_question: 10    # also holds when costs are unknown
   max_subtasks: 5
   subtask_timeout_s: 120
   question_timeout_s: 600

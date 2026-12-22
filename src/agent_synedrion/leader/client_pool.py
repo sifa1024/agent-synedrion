@@ -9,6 +9,7 @@
 """
 
 import asyncio
+import math
 import os
 from dataclasses import dataclass
 from uuid import uuid4
@@ -17,7 +18,7 @@ import httpx
 from a2a.client import ClientConfig, ClientFactory
 from a2a.types import Message, Part, Role, SendMessageRequest, TaskState
 
-from agent_synedrion.common.metadata import COST_USD, ROLE, ROLE_PROMPT, USAGE
+from agent_synedrion.common.metadata import COST_BILLED, COST_USD, ROLE, ROLE_PROMPT, USAGE
 from agent_synedrion.common.schemas import Usage
 from agent_synedrion.leader.registry import Registry, RegistryEntry
 
@@ -33,6 +34,16 @@ class ClientReply:
     cost_usd: float | None
     succeeded: bool
     error: str | None
+    billed: bool = True
+
+
+def _reported_cost(value: object) -> float | None:
+    """The cost an agent reported, or None if it isn't a usable amount. Agents may be
+    external: a negative cost would otherwise raise the budget cap.
+    """
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    return float(value) if math.isfinite(value) and value >= 0 else None
 
 
 def _unavailable(reason: str) -> ClientReply:
@@ -74,7 +85,9 @@ class ClientPool:
         if client is None:
             token = self._bearer_token(entry)
             headers = {"authorization": f"Bearer {token}"} if token else {}
-            client = httpx.AsyncClient(transport=self._transport, headers=headers)
+            # No httpx timeout: its 5s default is shorter than most answers take. `send()`
+            # already bounds the whole call.
+            client = httpx.AsyncClient(transport=self._transport, headers=headers, timeout=None)  # noqa: S113
             self._httpx_clients[entry.id] = client
         return client
 
@@ -138,9 +151,10 @@ class ClientPool:
         return ClientReply(
             output_text=output_text,
             usage=Usage.model_validate(dict(usage_data)) if usage_data else None,
-            cost_usd=metadata.get(COST_USD),
+            cost_usd=_reported_cost(metadata.get(COST_USD)),
             succeeded=True,
             error=None,
+            billed=metadata.get(COST_BILLED) is not False,
         )
 
     async def aclose(self) -> None:

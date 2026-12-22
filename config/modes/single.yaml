@@ -1,0 +1,5 @@
+# Single mode: one agent answers the whole question (ADR-0005 §1).
+
+id: single
+slots:
+  - { role: answerer, count: 1, requires: [], prefers: [tier:frontier, cap:reasoning] }

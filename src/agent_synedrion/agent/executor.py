@@ -19,7 +19,7 @@ from a2a.server.tasks import TaskUpdater
 from a2a.types import Part
 
 from agent_synedrion.agent.backends.base import Backend, BackendMessage
-from agent_synedrion.common.metadata import COST_USD, ROLE, ROLE_PROMPT, USAGE
+from agent_synedrion.common.metadata import COST_BILLED, COST_USD, ROLE, ROLE_PROMPT, USAGE
 
 
 class SynedrionAgentExecutor(AgentExecutor):
@@ -60,7 +60,11 @@ class SynedrionAgentExecutor(AgentExecutor):
         await updater.add_artifact(
             parts=[Part(text=reply.output_text)],
             name="result",
-            metadata={USAGE: reply.usage.model_dump(), COST_USD: reply.cost_usd},
+            metadata={
+                USAGE: reply.usage.model_dump(),
+                COST_USD: reply.cost_usd,
+                COST_BILLED: reply.billed,
+            },
         )
         await updater.complete()
 

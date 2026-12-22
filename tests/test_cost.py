@@ -6,8 +6,7 @@ M2 (this file, via `LiteLLMBackend`):
   real A2A call, not just the backend unit tests in test_litellm_backend.py.
 - an unmapped model's cost is reported as `None`, shown as "unknown", never coerced to 0.
 
-M4 (`leader/budget.py`, not yet implemented): the ledger sums cost per answer and per
-agent exactly. Not covered here.
+The leader's side, summing costs per answer, is in test_budget.py and test_single_mode.py.
 """
 
 from types import SimpleNamespace

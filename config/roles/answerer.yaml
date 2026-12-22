@@ -1,0 +1,7 @@
+# Draft prompt: tune it with real questions.
+id: answerer
+function: producer
+description: Answers the whole question on its own.
+prompt: |
+  Answer the user's question directly and completely.
+  Be specific, and say what you are unsure about.

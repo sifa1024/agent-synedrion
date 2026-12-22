@@ -20,7 +20,10 @@ from typing import Literal
 import httpx
 from a2a.client import A2ACardResolver, AgentCardResolutionError
 from a2a.types import AgentCard
+from pydantic import ValidationError
 
+from agent_synedrion.common.metadata import PRICING_EXTENSION_URI
+from agent_synedrion.common.schemas import Price
 from agent_synedrion.common.settings import load_external_agents, load_model_entries
 
 
@@ -43,6 +46,36 @@ class RegistryEntry:
         if self.card is not None:
             card_tags = {tag for skill in self.card.skills for tag in skill.tags}
         return frozenset(card_tags | set(self.labels_add))
+
+    def _label_value(self, namespace: str) -> str | None:
+        """The value of this agent's `namespace:` label. The user's own label wins."""
+        for labels in (self.labels_add, sorted(self.tags())):
+            for label in labels:
+                name, _, value = label.partition(":")
+                if name == namespace:
+                    return value
+        return None
+
+    @property
+    def tier(self) -> str:
+        return self._label_value("tier") or "unclassified"
+
+    @property
+    def provider(self) -> str | None:
+        return self._label_value("provider")
+
+    @property
+    def price(self) -> Price | None:
+        """The price on this agent's card, or None if it has none or an invalid one."""
+        if self.card is None:
+            return None
+        for extension in self.card.capabilities.extensions:
+            if extension.uri == PRICING_EXTENSION_URI:
+                try:
+                    return Price.model_validate(dict(extension.params))
+                except ValidationError:
+                    return None
+        return None
 
 
 class Registry:

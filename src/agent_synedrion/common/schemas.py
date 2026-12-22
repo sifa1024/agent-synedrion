@@ -8,7 +8,8 @@ V1 shapes:
 - SubtaskResult: subtask id, agent id, output text, status.
 - Usage: prompt / completion / reasoning tokens.
 - Price: list price per 1M tokens, carried on an Agent Card. No Price means unknown.
-- CostReport: cost_usd per call. `None` means unknown and must stay unknown; never coerce to 0.
+- CallCost / CostReport: what each call of one answer cost. `None` means unknown and must stay
+  unknown; never coerce to 0.
 - Assignment: slot (role + index) -> agent id, plus the score breakdown (ADR-0004 §6, step 5).
 
 Planner output is untrusted model output: parse it into these models or reject it.
@@ -30,3 +31,32 @@ class Price(BaseModel):
 
     input_per_mtok: float = Field(ge=0, allow_inf_nan=False)
     output_per_mtok: float = Field(ge=0, allow_inf_nan=False)
+
+
+class CallCost(BaseModel):
+    """What one call to one agent cost."""
+
+    agent_id: str
+    role: str
+    usage: Usage | None
+    cost_usd: float | None
+    billed: bool = True  # False: an equivalent API cost, paid by a subscription (ADR-0007 §3)
+
+
+class CostReport(BaseModel):
+    """What one answer cost, call by call."""
+
+    calls: list[CallCost]
+    total_usd: float | None  # None as soon as one call's cost is unknown
+    known_usd: float  # the part that is known, so "at least" can be shown
+
+
+class Assignment(BaseModel):
+    """Which agent fills one slot, and why (ADR-0004 §6 step 5)."""
+
+    slot_id: str
+    role: str
+    agent_id: str
+    pinned: bool
+    score: float
+    terms: dict[str, float]

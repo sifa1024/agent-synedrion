@@ -181,6 +181,7 @@ class ClaudePrintBackend(Backend):
                 reasoning_tokens=reasoning_tokens,
             ),
             cost_usd=data.get("total_cost_usd"),
+            billed=self._key_env is not None,
         )
 
 

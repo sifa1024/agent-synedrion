@@ -25,6 +25,7 @@ class BackendReply:
     output_text: str
     usage: Usage
     cost_usd: float | None
+    billed: bool = True  # False: `cost_usd` is an equivalent API cost, not a bill (ADR-0007 §3)
 
 
 class Backend(ABC):
