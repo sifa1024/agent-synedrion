@@ -6,12 +6,16 @@ Every key is namespaced `agent_synedrion.*` so it never collides with other A2A 
 - agent_synedrion.role_prompt     role prompt sent by the leader
 - agent_synedrion.deadline        when the leader stops waiting, as Unix time; the agent stops
                                   then too, retries and queued calls included (ADR-0003)
+- agent_synedrion.mode            the mode the user wants for this question (ADR-0005)
+- agent_synedrion.main_agent      the agent the user wants to plan and merge (ADR-0001)
 - agent_synedrion.usage           token usage reported by the agent (ADR-0002 §5)
 - agent_synedrion.cost_usd        cost of the model call(s) behind this event; null = unknown
 - agent_synedrion.cost_billed     false when cost_usd is an equivalent, not a bill (ADR-0007 §3)
 - agent_synedrion.model           the model that answered, as its provider calls it
 - agent_synedrion.instead_of      the configured model, if another one answered (ADR-0007 §2)
 - agent_synedrion.cost_report     set by the leader on an answer: a CostReport
+- agent_synedrion.notes           set by the leader on an answer: what the user should know
+                                  about it, such as a missing part
 - agent_synedrion.team            set by the leader on an answer: its list of Assignments
 
 Secrets never go into metadata.
@@ -20,12 +24,15 @@ Secrets never go into metadata.
 ROLE = "agent_synedrion.role"
 ROLE_PROMPT = "agent_synedrion.role_prompt"
 DEADLINE = "agent_synedrion.deadline"
+MODE = "agent_synedrion.mode"
+MAIN_AGENT = "agent_synedrion.main_agent"
 USAGE = "agent_synedrion.usage"
 COST_USD = "agent_synedrion.cost_usd"
 COST_BILLED = "agent_synedrion.cost_billed"
 MODEL = "agent_synedrion.model"
 INSTEAD_OF = "agent_synedrion.instead_of"
 COST_REPORT = "agent_synedrion.cost_report"
+NOTES = "agent_synedrion.notes"
 TEAM = "agent_synedrion.team"
 
 # Identifies the Agent Card extension that carries a model's `Price` (ADR-0004). An A2A

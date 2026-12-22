@@ -17,7 +17,7 @@ import asyncio
 import contextlib
 import os
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from typing import TYPE_CHECKING
 
 import httpx
@@ -28,6 +28,7 @@ from rich.table import Table
 
 from agent_synedrion.chat import Answer, ChatError, ask, cost_lines, fetch_leader_card
 from agent_synedrion.common.labels import validate_label
+from agent_synedrion.common.metadata import MAIN_AGENT, MODE
 from agent_synedrion.config import (
     ENV_PATH,
     MODELS_PATH,
@@ -334,11 +335,18 @@ def serve() -> None:
 
 
 @app.command("chat")
-def chat(question: str = typer.Argument("", help="Ask this one question, then exit.")) -> None:
+def chat(
+    question: str = typer.Argument("", help="Ask this one question, then exit."),
+    mode: str = typer.Option(
+        "", help="auto, single or delegate. Without it: leader.default_mode in the settings."
+    ),
+    main: str = typer.Option("", help="The id of the agent that should plan and merge."),
+) -> None:
     """Ask the leader questions. Needs `agent-synedrion serve` in another terminal."""
     settings, token = _load_settings_and_token()
     try:
-        answered = _chat(question, settings=settings, token=token)
+        asked_for = {key: value for key, value in ((MODE, mode), (MAIN_AGENT, main)) if value}
+        answered = _chat(question, settings=settings, token=token, asked_for=asked_for)
     except ChatError as error:
         typer.echo(f"Error: {error}")
         raise typer.Exit(code=1) from error
@@ -348,7 +356,7 @@ def chat(question: str = typer.Argument("", help="Ask this one question, then ex
         raise typer.Exit(code=1)
 
 
-def _chat(question: str, *, settings: Settings, token: str) -> bool:
+def _chat(question: str, *, settings: Settings, token: str, asked_for: Mapping[str, str]) -> bool:
     """Answers `question`, or keeps asking for one if it is empty. False if a single
     `question` got no answer.
 
@@ -372,7 +380,9 @@ def _chat(question: str, *, settings: Settings, token: str) -> bool:
     async def ask_leader(question: str) -> Answer:
         async with leader() as httpx_client:
             with console.status("Thinking ..."):
-                return await ask(question, card=card, httpx_client=httpx_client)
+                return await ask(
+                    question, card=card, httpx_client=httpx_client, asked_for=asked_for
+                )
 
     card = asyncio.run(fetch_card_of_leader())
     if question:
@@ -398,6 +408,8 @@ def _show(answer: Answer, console: Console) -> bool:
         console.print(literal(f"No answer: {answer.text}"), style="red")
     else:
         console.print(markdown(answer.text))
+    for note in answer.notes:
+        console.print(literal(note), style="yellow")
     if answer.cost is not None:
         console.print(literal("\n".join(cost_lines(answer.cost))), style="dim")
     return not answer.failed

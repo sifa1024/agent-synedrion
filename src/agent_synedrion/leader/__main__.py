@@ -24,18 +24,23 @@ from agent_synedrion.config import (
     load_settings,
 )
 from agent_synedrion.leader.client_pool import ClientPool
+from agent_synedrion.leader.modes.auto import AutoMode
 from agent_synedrion.leader.modes.base import Mode
+from agent_synedrion.leader.modes.delegate import DelegateMode
 from agent_synedrion.leader.modes.single import SingleMode
 from agent_synedrion.leader.registry import Registry, build_registry
 from agent_synedrion.leader.server import build_leader_app
 from agent_synedrion.terminal import printable
 
 
-def build_mode(mode_id: str) -> Mode:
-    if mode_id != "single":
-        raise SystemExit(f"leader.default_mode is {mode_id!r}, but only 'single' exists so far")
-    config = load_mode(MODES_DIR, mode_id)
-    return SingleMode(config, {slot.role: load_role(ROLES_DIR, slot.role) for slot in config.slots})
+def build_mode(default: str) -> Mode:
+    """Every mode, with `default` for a question that doesn't ask for one."""
+    modes: dict[str, Mode] = {}
+    for mode_id, mode in (("single", SingleMode), ("delegate", DelegateMode)):
+        config = load_mode(MODES_DIR, mode_id)
+        roles = {slot.role: load_role(ROLES_DIR, slot.role) for slot in config.slots}
+        modes[mode_id] = mode(config, roles)
+    return AutoMode(modes, default=default)
 
 
 def _print_agents(registry: Registry) -> None:

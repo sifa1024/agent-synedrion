@@ -4,6 +4,7 @@
 2. Order slots by scarcity (fewest candidates first).
 3. score = Q(tier) - cost_weight * cost + diversity_weight * diversity
            + prefers_weight * prefers_matched
+   Q(tier) is left out for an easy subtask.
 4. Apply user pins first; deterministic tie-break by agent id.
 5. Return assignments with their score breakdown.
 
@@ -14,7 +15,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from agent_synedrion.common.schemas import Assignment
-from agent_synedrion.config import AssignmentSettings
+from agent_synedrion.config import AssignmentSettings, SlotConfig
 from agent_synedrion.leader.errors import AssignmentError
 from agent_synedrion.leader.registry import Registry, RegistryEntry
 
@@ -27,6 +28,27 @@ class Slot:
     role: str
     requires: tuple[str, ...] = ()
     prefers: tuple[str, ...] = ()
+    easy: bool = False  # quality doesn't count, so a cheap agent wins (ADR-0004, M4)
+    leads: bool = False  # plans, merges or answers alone: what the main agent does (ADR-0001)
+
+
+def build_slot(
+    config: SlotConfig,
+    number: int = 1,
+    *,
+    easy: bool = False,
+    leads: bool = False,
+    requires: Sequence[str] = (),
+) -> Slot:
+    """The `number`th place for `config`'s role."""
+    return Slot(
+        id=f"{config.role}-{number}",
+        role=config.role,
+        requires=(*config.requires, *requires),
+        prefers=tuple(config.prefers),
+        easy=easy,
+        leads=leads,
+    )
 
 
 def _relative_costs(entries: Sequence[RegistryEntry]) -> dict[str, float]:
@@ -44,20 +66,19 @@ def _relative_costs(entries: Sequence[RegistryEntry]) -> dict[str, float]:
     return costs
 
 
-def _candidates(slot: Slot, registry: Registry, pins: dict[str, str]) -> list[RegistryEntry]:
+def _candidates(slot: Slot, registry: Registry, pinned: str | None) -> list[RegistryEntry]:
     """The agents that may fill `slot`, never empty. A pin narrows them to one."""
-    available = [entry for entry in registry.all() if entry.available]
-    if not available:
+    if not registry.available():
         reasons = "; ".join(f"{e.id}: {e.unavailable_reason}" for e in registry.all())
         raise AssignmentError(f"no agent is available ({reasons or 'none are configured'})")
 
     candidates = registry.candidates(list(slot.requires))
-    if slot.role in pins:
-        candidates = [entry for entry in candidates if entry.id == pins[slot.role]]
+    if pinned is not None:
+        candidates = [entry for entry in candidates if entry.id == pinned]
         if not candidates:
             raise AssignmentError(
-                f"assignment.pins sends {slot.role} to {pins[slot.role]!r}, which is not "
-                f"available or lacks a required label"
+                f"you chose {pinned!r} as {slot.role} (`--main` or assignment.pins), but it is "
+                "not available or lacks a required label"
             )
     if not candidates:
         raise AssignmentError(
@@ -68,12 +89,25 @@ def _candidates(slot: Slot, registry: Registry, pins: dict[str, str]) -> list[Re
 
 
 def assign(
-    slots: Sequence[Slot], registry: Registry, settings: AssignmentSettings
+    slots: Sequence[Slot],
+    registry: Registry,
+    settings: AssignmentSettings,
+    *,
+    team: Sequence[Assignment] = (),
+    main_agent: str | None = None,
 ) -> list[Assignment]:
-    """One agent per slot, in the order `slots` were given."""
-    candidates = {slot.id: _candidates(slot, registry, settings.pins) for slot in slots}
-    costs = _relative_costs([entry for entry in registry.all() if entry.available])
-    providers_used: set[str | None] = set()
+    """One agent per slot, in the order `slots` were given. `team` is who was picked for this
+    question before; `main_agent` fills every slot that leads, whatever the settings say.
+    """
+    pins = {
+        slot.id: main_agent if slot.leads and main_agent else settings.pins.get(slot.role)
+        for slot in slots
+    }
+    candidates = {slot.id: _candidates(slot, registry, pins[slot.id]) for slot in slots}
+    costs = _relative_costs(registry.available())
+    providers_used = {
+        entry.provider for member in team if (entry := registry.by_id(member.agent_id))
+    }
     picked: dict[str, Assignment] = {}
 
     for slot in sorted(slots, key=lambda slot: len(candidates[slot.id])):
@@ -81,7 +115,7 @@ def assign(
         for entry in candidates[slot.id]:
             matched = sum(label in entry.tags() for label in slot.prefers)
             terms = {
-                "quality": settings.tier_quality.get(entry.tier, 0),
+                "quality": 0 if slot.easy else settings.tier_quality.get(entry.tier, 0),
                 "cost": -settings.cost_weight * costs[entry.id],
                 "diversity": settings.diversity_weight * (entry.provider not in providers_used),
                 "prefers": settings.prefers_weight * matched / max(len(slot.prefers), 1),
@@ -93,7 +127,7 @@ def assign(
             slot_id=slot.id,
             role=slot.role,
             agent_id=agent_id,
-            pinned=slot.role in settings.pins,
+            pinned=pins[slot.id] is not None,
             score=-negative_score,
             terms=terms,
         )

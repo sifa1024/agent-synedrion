@@ -38,12 +38,14 @@ CONFIG = Path(__file__).resolve().parents[1] / "config"
 
 
 def test_committed_config_is_valid() -> None:
-    settings = load_settings(CONFIG / "agent_synedrion.yaml")
-    assert load_mode(CONFIG / "modes", settings.leader.default_mode).slots
+    load_settings(CONFIG / "agent_synedrion.yaml")
 
-    for path in (CONFIG / "modes").glob("*.yaml"):
-        for slot in load_mode(CONFIG / "modes", path.stem).slots:
-            assert load_role(CONFIG / "roles", slot.role).prompt
+    modes = {path.stem for path in (CONFIG / "modes").glob("*.yaml")}
+    assert modes == {"single", "delegate"}  # `auto` chooses between these two
+    for mode_id in modes:
+        slots = load_mode(CONFIG / "modes", mode_id).slots
+        assert slots
+        assert all(load_role(CONFIG / "roles", slot.role).prompt for slot in slots)
 
 
 @pytest.mark.parametrize("content", [None, "", "models:\nexternal_agents:\n"])

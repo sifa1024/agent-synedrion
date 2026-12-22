@@ -2,10 +2,7 @@
 
 V1 shapes:
 
-- Subtask: id, title, instructions, requires (labels), depends_on (subtask ids).
-  Produced by the planner role; always validated before anything runs.
-- Plan: list[Subtask] + short rationale. Rejected if it exceeds `limits.max_subtasks`.
-- SubtaskResult: subtask id, agent id, output text, status.
+- Plan / Subtask: how the planner role splits a question; always validated before anything runs.
 - Usage: prompt / completion / reasoning tokens.
 - Price: list price per 1M tokens, carried on an Agent Card. No Price means unknown.
 - CallCost / CostReport: what each call of one answer cost. `None` means unknown and must stay
@@ -15,7 +12,30 @@ V1 shapes:
 Planner output is untrusted model output: parse it into these models or reject it.
 """
 
-from pydantic import BaseModel, ConfigDict, Field
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
+
+
+def _easy_or_hard(value: Any) -> str:
+    return "easy" if value == "easy" else "hard"
+
+
+class Subtask(BaseModel):
+    """One part of a question, for one agent. Anything but a clear `easy` is hard: a strong
+    model on an easy part costs a little more, a weak one on a hard part spoils the answer.
+    """
+
+    title: str = Field(min_length=1)
+    instructions: str = Field(min_length=1)
+    difficulty: Annotated[Literal["easy", "hard"], BeforeValidator(_easy_or_hard)] = "hard"
+    requires: list[str] = []
+
+
+class Plan(BaseModel):
+    """How the planner splits a question (ADR-0005). One subtask: it is better not split."""
+
+    subtasks: list[Subtask] = Field(min_length=1)
 
 
 class Usage(BaseModel):

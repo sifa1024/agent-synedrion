@@ -304,8 +304,9 @@ def test_card_that_turns_bad_later_only_disables_that_agent(
         pinned = _chat(monkeypatch, settings)
 
     assert "(fake backend reply)" in output
-    assert "assignment.pins sends answerer to 'theirs', which is not available" in " ".join(
-        pinned.split()
+    assert (
+        "you chose 'theirs' as answerer (`--main` or assignment.pins), but it is not available"
+        in " ".join(pinned.split())
     )
     assert network.agent.questions == []
     network.assert_nothing_leaked()

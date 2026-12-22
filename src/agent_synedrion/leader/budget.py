@@ -19,17 +19,28 @@ class Ledger:
         self._started = 0
         self._calls: list[CallCost] = []
 
-    def start_call(self) -> None:
+    def start_call(self, *, keep_reserve: bool = False) -> None:
         """Claims one call, or raises `LimitReached`. Claiming before the call is sent is
         what keeps calls that run at the same time from all slipping under the limit.
+
+        `keep_reserve` is for a call whose result still has to be merged: it leaves money
+        and one call for that.
         """
         known_usd = self.report().known_usd
-        if known_usd >= self._limits.budget_cap_usd:
+        cap, max_calls = self._limits.budget_cap_usd, self._limits.max_calls_per_question
+        if keep_reserve:
+            max_calls -= 1
+            if known_usd >= cap * self._limits.worker_budget_share:
+                raise LimitReached(
+                    f"stopped to keep money for merging: ${known_usd:.4f} spent of ${cap:.2f} "
+                    "(limits.worker_budget_share)"
+                )
+        if known_usd >= cap:
             raise LimitReached(
-                f"stopped at the budget cap: ${known_usd:.4f} spent of "
-                f"${self._limits.budget_cap_usd:.2f} (limits.budget_cap_usd)"
+                f"stopped at the budget cap: ${known_usd:.4f} spent of ${cap:.2f} "
+                "(limits.budget_cap_usd)"
             )
-        if self._started >= self._limits.max_calls_per_question:
+        if self._started >= max_calls:
             raise LimitReached(
                 f"stopped after {self._started} calls (limits.max_calls_per_question)"
             )

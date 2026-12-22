@@ -11,34 +11,24 @@ Everything goes through real A2A calls between in-process servers, with the fake
 
 import asyncio
 from pathlib import Path
-from uuid import uuid4
 
-import httpx
 import litellm
 import pytest
-from a2a.client import ClientConfig, ClientFactory
-from a2a.types import Message, Part, Role, SendMessageRequest, Task, TaskState
+from a2a.types import Task, TaskState
 from google.protobuf.json_format import MessageToDict
+from in_process import ask_leader
 
 from agent_synedrion.agent.backends.base import Backend, BackendMessage, BackendReply
 from agent_synedrion.agent.backends.fake import DEFAULT_USAGE, FakeBackend
-from agent_synedrion.agent.card import build_agent_card
-from agent_synedrion.agent.host import build_host_app
-from agent_synedrion.agent.profile import build_profiles
 from agent_synedrion.chat import cost_lines
 from agent_synedrion.common.metadata import COST_REPORT, COST_USD, TEAM
 from agent_synedrion.common.schemas import Assignment, CostReport, Price
 from agent_synedrion.config import ModelEntry, Settings, load_mode, load_role
-from agent_synedrion.leader.client_pool import ClientPool
 from agent_synedrion.leader.modes.base import Mode
 from agent_synedrion.leader.modes.single import SingleMode
-from agent_synedrion.leader.registry import Registry, RegistryEntry
 from agent_synedrion.leader.run import QuestionRun
-from agent_synedrion.leader.server import build_leader_app, build_leader_card
 
-TOKEN = "test-token"  # noqa: S105 -- not a real secret, just this test's fixed bearer token
 CONFIG = Path(__file__).resolve().parents[1] / "config"
-LEADER_URL = "http://127.0.0.1:8700"
 
 MODELS = [
     ModelEntry(id="strong", litellm="a/x", pricing=Price(input_per_mtok=9, output_per_mtok=9)),
@@ -100,49 +90,8 @@ def _single_mode() -> Mode:
 async def _ask(
     settings: Settings, backends: dict[str, Backend], *, mode: Mode | None = None
 ) -> Task:
-    """Asks the leader one question, with an agent host serving `backends` behind it."""
-    cards = {
-        profile.id: build_agent_card(
-            profile, base_url=f"{settings.agent_host.base_url}/agents/{profile.id}/"
-        )
-        for profile in build_profiles([model for model in MODELS if model.id in backends])
-    }
-    host = build_host_app({name: (cards[name], backends[name]) for name in backends}, token=TOKEN)
-    registry = Registry(
-        [
-            RegistryEntry(
-                id=name,
-                base_url=card.supported_interfaces[0].url,
-                trust="internal",
-                token_env=None,
-                labels_add=(),
-                available=True,
-                unavailable_reason=None,
-                card=card,
-            )
-            for name, card in cards.items()
-        ]
-    )
-    leader = build_leader_app(
-        mode or _single_mode(),
-        registry,
-        ClientPool(registry, internal_token=TOKEN, transport=httpx.ASGITransport(app=host)),
-        settings,
-        base_url=LEADER_URL,
-        token=TOKEN,
-    )
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=leader), headers={"authorization": f"Bearer {TOKEN}"}
-    ) as httpx_client:
-        config = ClientConfig(streaming=False, httpx_client=httpx_client)
-        card = build_leader_card(base_url=LEADER_URL)
-        async with ClientFactory(config).create(card) as client:
-            message = Message(
-                message_id=str(uuid4()), role=Role.ROLE_USER, parts=[Part(text="why?")]
-            )
-            request = SendMessageRequest(message=message)
-            responses = [response async for response in client.send_message(request)]
-    return responses[-1].task
+    models = [model for model in MODELS if model.id in backends]
+    return await ask_leader(settings, models, backends, mode or _single_mode())
 
 
 async def test_best_agent_answers_with_cost_and_team(settings: Settings) -> None:

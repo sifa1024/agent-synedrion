@@ -3,7 +3,8 @@
 It holds no state and no model keys, only the shared bearer token.
 """
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from uuid import uuid4
 
 import httpx
@@ -12,7 +13,7 @@ from a2a.client.errors import A2AClientError
 from a2a.types import AgentCard, Message, Part, Role, SendMessageRequest, TaskState
 from google.protobuf.json_format import MessageToDict  # type: ignore[import-untyped]
 
-from agent_synedrion.common.metadata import COST_REPORT
+from agent_synedrion.common.metadata import COST_REPORT, NOTES
 from agent_synedrion.common.schemas import CallCost, CostReport
 
 
@@ -29,6 +30,7 @@ class Answer:
     text: str
     failed: bool
     cost: CostReport | None
+    notes: list[str] = field(default_factory=list)  # what to know about it: a missing part, ...
 
 
 def _amount(calls: list[CallCost]) -> str:
@@ -85,10 +87,23 @@ async def fetch_leader_card(httpx_client: httpx.AsyncClient, *, leader_url: str)
         ) from error
 
 
-async def ask(question: str, *, card: AgentCard, httpx_client: httpx.AsyncClient) -> Answer:
-    """Sends one question as a new A2A task and waits for it to finish."""
+async def ask(
+    question: str,
+    *,
+    card: AgentCard,
+    httpx_client: httpx.AsyncClient,
+    asked_for: Mapping[str, str] | None = None,
+) -> Answer:
+    """Sends one question as a new A2A task and waits for it to finish. `asked_for` is the
+    mode and the main agent the user chose, as metadata.
+    """
     config = ClientConfig(streaming=False, httpx_client=httpx_client)
-    message = Message(message_id=str(uuid4()), role=Role.ROLE_USER, parts=[Part(text=question)])
+    message = Message(
+        message_id=str(uuid4()),
+        role=Role.ROLE_USER,
+        parts=[Part(text=question)],
+        metadata=asked_for,
+    )
     try:
         async with ClientFactory(config).create(card) as client:
             request = SendMessageRequest(message=message)
@@ -99,10 +114,12 @@ async def ask(question: str, *, card: AgentCard, httpx_client: httpx.AsyncClient
     task = responses[-1].task
     failed = task.status.state != TaskState.TASK_STATE_COMPLETED
     source = task.status.message if failed else task.artifacts[0]
-    report = MessageToDict(source.metadata).get(COST_REPORT)
+    metadata = MessageToDict(source.metadata)
+    report = metadata.get(COST_REPORT)
     text = "".join(part.text for part in source.parts)
     return Answer(
         text=text or TaskState.Name(task.status.state),
         failed=failed,
         cost=CostReport.model_validate(report) if report else None,
+        notes=metadata.get(NOTES, []),
     )

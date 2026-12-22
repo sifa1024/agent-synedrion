@@ -4,7 +4,7 @@
 leader:
   bind: 127.0.0.1
   port: 8700
-  default_mode: single          # delegate arrives with M4 (ADR-0005)
+  default_mode: auto            # auto | single | delegate (ADR-0005); `chat --mode` overrides it
 
 agent_host:
   bind: 127.0.0.1
@@ -15,6 +15,7 @@ auth:
 
 limits:
   budget_cap_usd: 0.25          # per question, hard stop (ADR-0003 §4)
+  worker_budget_share: 0.7      # subtasks stop here; the rest is kept for merging
   max_calls_per_question: 10    # also holds when costs are unknown
   max_subtasks: 5
   subtask_timeout_s: 120
@@ -25,4 +26,5 @@ assignment:                     # ADR-0004 §6 weights, starting values
   diversity_weight: 0.3
   prefers_weight: 0.2
   tier_quality: { frontier: 1.0, standard: 0.6, local: 0.4, fast: 0.3, unclassified: 0.3 }
-  pins: {}                      # e.g. { synthesizer: gemini-main }
+  # The main agent is the one that plans and merges. For one question: `chat --main <id>`.
+  pins: {}                      # e.g. { planner: my-opus, synthesizer: my-opus }

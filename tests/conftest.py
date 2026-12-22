@@ -18,6 +18,7 @@ def settings() -> Settings:
             "auth": {"token_env": "AGENT_SYNEDRION_TOKEN"},
             "limits": {
                 "budget_cap_usd": 0.25,
+                "worker_budget_share": 0.7,
                 "max_calls_per_question": 3,
                 "max_subtasks": 5,
                 "subtask_timeout_s": 5,

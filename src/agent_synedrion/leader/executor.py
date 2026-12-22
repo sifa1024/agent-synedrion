@@ -14,7 +14,7 @@ from a2a.server.events import EventQueue
 from a2a.server.tasks import TaskUpdater
 from a2a.types import Part
 
-from agent_synedrion.common.metadata import COST_REPORT, COST_USD, TEAM
+from agent_synedrion.common.metadata import COST_REPORT, COST_USD, MAIN_AGENT, MODE, NOTES, TEAM
 from agent_synedrion.config import Settings
 from agent_synedrion.leader.client_pool import ClientPool
 from agent_synedrion.leader.errors import QuestionError
@@ -29,8 +29,13 @@ def _run_metadata(run: QuestionRun) -> dict[str, Any]:
     return {
         COST_USD: report.total_usd,
         COST_REPORT: report.model_dump(),
+        NOTES: run.notes,
         TEAM: [assignment.model_dump() for assignment in run.team],
     }
+
+
+def _text(value: object) -> str | None:
+    return value if isinstance(value, str) and value else None
 
 
 class LeaderAgentExecutor(AgentExecutor):
@@ -61,8 +66,13 @@ class LeaderAgentExecutor(AgentExecutor):
         updater = self._updater(context, event_queue)
         await updater.start_work()
 
+        asked_for = dict(message.metadata)
         run = QuestionRun(
-            registry=self._registry, client_pool=self._client_pool, settings=self._settings
+            registry=self._registry,
+            client_pool=self._client_pool,
+            settings=self._settings,
+            requested_mode=_text(asked_for.get(MODE)),
+            main_agent=_text(asked_for.get(MAIN_AGENT)),
         )
         timeout_s = self._settings.limits.question_timeout_s
         try:

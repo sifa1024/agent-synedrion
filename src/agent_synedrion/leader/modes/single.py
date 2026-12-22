@@ -7,7 +7,7 @@ and the baseline that any claim about delegate mode has to beat.
 from collections.abc import Mapping
 
 from agent_synedrion.config import ModeConfig, RoleConfig
-from agent_synedrion.leader.assignment import Slot
+from agent_synedrion.leader.assignment import build_slot
 from agent_synedrion.leader.errors import AgentCallFailed
 from agent_synedrion.leader.modes.base import Mode
 from agent_synedrion.leader.run import QuestionRun
@@ -18,12 +18,7 @@ class SingleMode(Mode):
 
     def __init__(self, config: ModeConfig, roles: Mapping[str, RoleConfig]) -> None:
         [slot] = config.slots
-        self._slot = Slot(
-            id=f"{slot.role}-1",
-            role=slot.role,
-            requires=tuple(slot.requires),
-            prefers=tuple(slot.prefers),
-        )
+        self._slot = build_slot(slot, leads=True)
         self._role = roles[slot.role]
 
     async def run(self, *, question: str, run: QuestionRun) -> str:

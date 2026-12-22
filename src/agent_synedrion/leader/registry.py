@@ -97,12 +97,13 @@ class Registry:
     def all(self) -> list[RegistryEntry]:
         return list(self._entries.values())
 
+    def available(self) -> list[RegistryEntry]:
+        return [entry for entry in self._entries.values() if entry.available]
+
     def candidates(self, requires: list[str]) -> list[RegistryEntry]:
         """Available agents whose tags include every label in `requires` (ADR-0004 §6 step 1)."""
         needed = set(requires)
-        return [
-            entry for entry in self._entries.values() if entry.available and needed <= entry.tags()
-        ]
+        return [entry for entry in self.available() if needed <= entry.tags()]
 
 
 async def _fetch_entry(

@@ -12,31 +12,57 @@ from agent_synedrion.config import RoleConfig, Settings
 from agent_synedrion.leader.assignment import Slot, assign
 from agent_synedrion.leader.budget import Ledger
 from agent_synedrion.leader.client_pool import ClientPool, ClientReply
-from agent_synedrion.leader.registry import Registry
+from agent_synedrion.leader.registry import Registry, RegistryEntry
 
 
 class QuestionRun:
-    """The team, the limits and the spending of one question."""
+    """The team, the limits and the spending of one question, and what the user asked for:
+    a mode, or an agent to lead it. `notes` is what the user should know about the answer.
+    """
 
-    def __init__(self, *, registry: Registry, client_pool: ClientPool, settings: Settings) -> None:
+    def __init__(
+        self,
+        *,
+        registry: Registry,
+        client_pool: ClientPool,
+        settings: Settings,
+        requested_mode: str | None = None,
+        main_agent: str | None = None,
+    ) -> None:
         self._registry = registry
         self._client_pool = client_pool
         self._settings = settings
         self._ledger = Ledger(settings.limits)
         self._deadline = time.time() + settings.limits.question_timeout_s
+        self._main_agent = main_agent
+        self.requested_mode = requested_mode
+        self.limits = settings.limits
         self.team: list[Assignment] = []
+        self.notes: list[str] = []
+
+    def available_agents(self) -> list[RegistryEntry]:
+        return self._registry.available()
 
     def assign(self, slots: Sequence[Slot]) -> list[Assignment]:
         """Picks an agent for each slot and adds them to the team."""
-        assignments = assign(slots, self._registry, self._settings.assignment)
+        assignments = assign(
+            slots,
+            self._registry,
+            self._settings.assignment,
+            team=self.team,
+            main_agent=self._main_agent,
+        )
         self.team.extend(assignments)
         return assignments
 
-    async def call(self, assignment: Assignment, role: RoleConfig, *, text: str) -> ClientReply:
+    async def call(
+        self, assignment: Assignment, role: RoleConfig, *, text: str, keep_reserve: bool = False
+    ) -> ClientReply:
         """Sends `text` to the assigned agent. Raises `LimitReached` instead of sending when
         a limit is reached; a failed call comes back as a reply with `succeeded=False`.
+        `keep_reserve`: see `Ledger.start_call`.
         """
-        self._ledger.start_call()
+        self._ledger.start_call(keep_reserve=keep_reserve)
         cost = CallCost(agent_id=assignment.agent_id, role=role.id, usage=None, cost_usd=None)
         try:
             reply = await self._client_pool.send(

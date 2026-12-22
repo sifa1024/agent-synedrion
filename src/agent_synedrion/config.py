@@ -73,7 +73,7 @@ class ServiceSettings(BaseModel):
 
 
 class LeaderSettings(ServiceSettings):
-    default_mode: str
+    default_mode: Literal["auto", "single", "delegate"]
 
 
 class AuthSettings(BaseModel):
@@ -88,6 +88,7 @@ class Limits(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     budget_cap_usd: float = Field(gt=0, allow_inf_nan=False)
+    worker_budget_share: float = Field(gt=0, le=1)  # the rest is kept for merging
     max_calls_per_question: int = Field(ge=1)
     max_subtasks: int = Field(ge=1)
     subtask_timeout_s: float = Field(gt=0, allow_inf_nan=False)
