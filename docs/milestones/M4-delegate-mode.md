@@ -140,7 +140,9 @@ Without a question, `chat` keeps asking for the next one, which can refer to ear
 
 ## Not yet
 
-- The prompts in `config/roles/` are drafts, so a model may split too often or too rarely. Nobody has measured yet whether delegate mode
+- The prompts in `config/roles/` are drafts, so a model may split too often or too rarely. With
+  Claude Sonnet 5.6 as the main agent, eight sample questions (three broad, five not) were all
+  handled as intended. Nobody has measured yet whether delegate mode
   gives *better* answers than single mode; that needs the eval harness (V1.1).
 - An external agent that doesn't stream can't be cancelled: the id of a task only comes with
   its result. It is sent our deadline, but may ignore it.
@@ -152,7 +154,8 @@ Without a question, `chat` keeps asking for the next one, which can refer to ear
 - Which quota is used up isn't remembered: each new question tries that agent first again.
 - An external agent that takes no notice of `contextId` knows only the last message.
 - While `chat` waits for your yes or no, the time of the question (600 seconds) runs on.
-- Real models haven't been tried yet, and neither has a real "limit reached" message.
+- With real models, only Claude Code has been tried, with one broad question from start to end.
+  A real "limit reached" message and a real second round haven't been seen yet.
 - `agent list` still shows only your own models, not external agents.
 
 ## Tests that show it
