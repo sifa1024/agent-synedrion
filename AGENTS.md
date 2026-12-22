@@ -15,7 +15,7 @@ Read this file fully before changing anything. If a request conflicts with this 
 ```
 config/                       committed defaults (agent_synedrion.yaml, modes/, roles/) + *.example files
 src/agent_synedrion/common/   shared wire-format contracts: data shapes and constants only
-src/agent_synedrion/a2a/      Agent Card and A2A server setup, used by both servers
+src/agent_synedrion/a2a/      Agent Card, A2A server setup, and running a task on another server
 src/agent_synedrion/middleware/  HTTP middleware, used by both servers
 src/agent_synedrion/agent/    agent host, Agent Cards, model profiles, backends (the only place keys are read)
 src/agent_synedrion/leader/   orchestration: registry, client pool, assignment, budget, modes
@@ -25,6 +25,7 @@ src/agent_synedrion/tiers.py  a model's tier from its price, used by both sides
 src/agent_synedrion/terminal.py  the only way untrusted text is shown to the user
 src/agent_synedrion/cli.py    the commands; chat.py is the A2A client behind `chat`
 src/agent_synedrion/serve.py  starts the agent host and the leader as two processes
+data/                         what every call cost (git-ignored, written by the leader)
 tests/                        pytest; fake backend only
 docs/decisions/               ADRs: why things are the way they are
 docs/milestones/              one doc per milestone: what changed, diagrams, why

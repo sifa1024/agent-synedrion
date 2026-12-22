@@ -4,12 +4,12 @@ Formerly named agora.
 
 A self-hosted chat where several AI agents work on your question together, connected by the [A2A protocol](https://a2a-protocol.org). Bring your own models.
 
-> **Status: pre-alpha (milestone M3.5).** You can ask a question and one agent answers it, with its cost. Splitting a question across several agents is next (M4). See [docs/roadmap.md](docs/roadmap.md).
+> **Status: pre-alpha (milestone M4).** You can ask a question, and one agent or a team answers it, with its cost. A full interactive terminal is next (M4.5). See [docs/roadmap.md](docs/roadmap.md).
 
 ## Three ideas
 
 - **Model**: what thinks. You add your own (any provider LiteLLM supports, or a local model). agent-synedrion ships with none.
-- **Mode**: how the team works. Today there is **single**: the best agent answers. V1 adds **delegate**: split the question into subtasks, hand them to different agents, merge the results.
+- **Mode**: how the team works. **delegate**: a planner splits the question if that helps, cheap models take the easy parts and strong ones the hard parts, and the results are merged. **single**: the best agent answers alone. By default agent-synedrion picks: delegate as soon as you have two agents.
 - **Cost**: every answer shows what it cost, broken down by agent.
 
 ## Quick start
@@ -20,8 +20,10 @@ cp .env.example .env                                # set AGENT_SYNEDRION_TOKEN,
 cp config/models.yaml.example config/models.yaml    # add at least one model
 uv run agent-synedrion doctor                       # can each model be reached? is its price known?
 uv run agent-synedrion serve                        # leave this running
-uv run agent-synedrion chat                         # in another terminal
+uv run agent-synedrion chat                         # in another terminal; Ctrl-C stops an answer
 ```
+
+`chat --main <agent id>` chooses which agent plans and merges, `chat --mode single` skips the team.
 
 A model can be an API model, a model on your own machine, or Claude Code signed in with your own account; `config/models.yaml.example` shows each. For Claude Code, costs are shown as an equivalent API cost, and your remaining quota is not visible to agent-synedrion.
 

@@ -1,0 +1,139 @@
+# M4: Delegate mode
+
+## Goal
+
+Several agents work on one question together. A planner decides how hard the question is and
+whether splitting helps, workers answer the parts at the same time, and a synthesizer merges
+them. You just ask: nothing has to be labelled or chosen, but you can choose if you want to.
+
+## Picture it first
+
+```mermaid
+sequenceDiagram
+    actor U as You (chat)
+    participant L as Leader
+    participant P as Planner (your best model)
+    participant W as Workers
+    participant S as Synthesizer (your best model)
+
+    U->>L: question (A2A task, streamed)
+    L->>P: how hard is it? split it?
+    P-->>L: plan: subtasks, each easy or hard
+    L->>L: valid? else back to the planner, once
+    L->>L: assign: easy -> cheap agent, hard -> best agent
+    L-->>U: progress: "Planning: done (4s)"
+    par at the same time
+        L->>W: subtask 1
+        L->>W: subtask 2
+    end
+    W-->>L: results + cost
+    alt one subtask
+        L-->>U: its result is the answer
+    else several
+        L->>S: question + every result, in full
+        S-->>L: one answer
+        L-->>U: answer + cost per agent
+    end
+    Note over U,W: Ctrl-C: chat cancels the question, the leader cancels every agent
+```
+
+## What changed
+
+| File | Why it exists |
+|---|---|
+| `leader/modes/delegate.py` | The flow above. |
+| `leader/modes/auto.py` | Picks the mode per question: what you asked for, or else delegate with two or more agents and single with one. |
+| `leader/plan.py` | Fills in the planner's prompt, and refuses a plan that can't be used. |
+| `leader/handoff.py` | Marks text from others as data, with a random marker that the text can't contain. |
+| `leader/usage_log.py` | One line per call in `data/usage.jsonl`: numbers and names, never text. |
+| `a2a/client.py` | Runs a task on another server: follows its updates, and cancels it if nobody waits any more. The leader and `chat` share it. |
+| `tiers.py` | The rule that turns a price into a tier. The agent host and the leader share it. |
+| `leader/assignment.py` | Leaves quality out for easy subtasks; sees the whole team; knows which slots the main agent fills. |
+| `leader/budget.py`, `leader/run.py` | Keep money and one call for merging; check limits when a call's turn comes; report each step. |
+| `leader/executor.py` | Streams progress. On a cancellation, waits until every agent has stopped, then says what was spent. |
+| `leader/client_pool.py` | A call's time starts when its turn comes. Works out an external agent's cost from its tokens. |
+| `leader/registry.py`, `cli.py` | `agent add` asks which model an external agent runs; its tier follows from that. |
+| `agent/backends/claude_print.py` | Reports which model really answered. Claude Code may no longer switch models by itself. |
+
+## Why this way
+
+- **The planner judges difficulty, not you.** A rule-based router would be free, but the one
+  LiteLLM has only understands English: it rates hard Chinese questions as easy
+  (ADR-0004 amendment).
+- **One subtask means no merging.** So an easy question costs a short plan plus one cheap
+  answer, which is less than asking the best model directly (ADR-0005 amendment).
+- **Nothing is shortened.** If results can't be merged, you get all of them in full, with the
+  reason. Paid work is never thrown away (ADR-0006 amendment).
+- **30% of the budget is kept for merging.** Otherwise workers could use it up, and leave you
+  with parts and no answer (ADR-0003 amendment).
+- **What matters about an external agent is its model, not who runs it.** Once you name the
+  model it can plan and merge like your own. Its card's own claims don't count
+  (ADR-0001 and ADR-0008 amendments).
+- **Your choice is never replaced silently.** If the agent you chose isn't available, the
+  question fails and says so.
+
+## Try it
+
+With two or more models in `config/models.yaml`:
+
+```bash
+uv run agent-synedrion serve
+uv run agent-synedrion chat "Should a small shop use PostgreSQL or SQLite?"    # another terminal
+```
+
+You see each step, then the answer and its cost. This is from a run with a stand-in for
+Claude Code, so times and amounts are not real:
+
+```
+Planning (my-opus) ...
+Planning: done (2s)
+Working on: Strengths of PostgreSQL (my-haiku) ...
+Working on: Which one to choose (my-opus) ...
+...
+Merging: done (2s)
+<the answer>
+Cost: $0.0620 equivalent API cost, not billed
+  my-opus (claude-opus-5-5) as planner: 900 in, 200 out, $0.0200
+  ...
+```
+
+Then try:
+
+```bash
+uv run agent-synedrion chat --main my-haiku "..."    # this agent plans and merges
+uv run agent-synedrion chat --mode single "..."      # one agent, no plan
+```
+
+To always use the same main agent, set `assignment.pins` in `config/agent_synedrion.yaml`.
+Press Ctrl-C during an answer: every agent stops, and you see what it has cost so far.
+
+## Not yet
+
+- The prompts in `config/roles/` are drafts. Nobody has measured yet whether delegate mode
+  gives *better* answers than single mode; that needs the eval harness (V1.1).
+- An external agent that doesn't stream can't be cancelled: the id of a task only comes with
+  its result. It is sent our deadline, but may ignore it.
+- Workers that start together can overshoot the budget together: none of their costs is known
+  yet.
+- The answer appears all at once. Showing it word by word, `/model`, and follow-up questions
+  come with M4.5.
+- `agent list` still shows only your own models, not external agents.
+
+## Tests that show it
+
+- `tests/test_delegate_flow.py`: the whole flow, difficulty, bad plans, failed workers, both
+  limits, unmerged results, `auto`, `--mode`, `--main`, progress and the usage log.
+- `tests/test_plan.py`: which plans are refused, and what the planner may be told.
+- `tests/test_stopping.py`: stopping a question stops every agent, through real servers.
+- `tests/test_deadline.py`: waiting for a turn doesn't use up a call's time.
+- `tests/test_agent_add.py`, `tests/test_registry.py`, `tests/test_assignment.py`: an external
+  agent's model, price, tier, and who may lead.
+- `tests/test_serve_end_to_end.py`: Ctrl-C in a real `chat` stops a real process.
+
+## Read in this order
+
+1. `leader/modes/delegate.py`: `run()` is the whole flow.
+2. `leader/plan.py`: what happens to untrusted model output before it is used.
+3. `leader/assignment.py`: `assign()`, and what `easy` and `leads` change.
+4. `a2a/client.py`: a task's life, from sending it to cancelling it.
+5. `leader/executor.py`: `cancel()` and `_finish()`, for who ends a task, and when.
