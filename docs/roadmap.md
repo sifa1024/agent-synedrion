@@ -16,11 +16,18 @@ Each branch builds on the one listed before it here, which is the order they wer
 | **M2.5** ✅ | `feat/claude-print-backend` | CLI backend `claude_print` (ADR-0007) | Subscription-based backends, provider terms |
 | **M3.5** ✅ | `feat/single-mode-and-chat` | First usable version: single mode (ADR-0005), assignment, price on the card, budget cap and call limit, `agent-synedrion serve`, `agent-synedrion chat` | Running the pieces together, limits, cost reporting |
 | **M4** | `feat/delegate-mode` | Delegate mode: planner, parallel workers, synthesizer, handoff rules (ADR-0006), streaming progress, cancellation, per-task usage log (ADR-0004 amendment) | Task lifecycle, streaming, cancellation |
+| **M4.5** | `feat/interactive-cli` | `chat` as a full interactive CLI: follow-up questions that remember the conversation, slash commands (`/cost`, `/agents`, `/mode`), input history, multi-line input | Conversations across tasks (`contextId`), terminal UI |
 | **M5** | `feat/init-and-first-run` | `agent-synedrion init`, end-to-end with one real key | Onboarding |
 | **M6** | `feat/more-cli-backends` | CLI backends `codex_exec` and `acp` (ADR-0007) | Other CLIs behind the same interface |
 
 To see one stage's changes: `git diff <previous branch>..<branch>`, for example
 `git diff feat/leader-a2a-server..feat/claude-print-backend`.
+
+**M4.5 needs an ADR first**, for two decisions: how a conversation is remembered (who keeps
+it, how much is sent again with each question, and what that costs), and whether to add a
+dependency for terminal input. It comes after M4 because it shows M4's streaming progress
+and uses its cancellation. Agents still have no tools: reading files and running commands
+stay in V2.
 
 ### V1 is done when
 
@@ -29,7 +36,8 @@ To see one stage's changes: `git diff <previous branch>..<branch>`, for example
 3. Every answer shows its cost with a per-agent breakdown; unknown prices show as "unknown".
 4. An external agent added by card URL receives subtasks that match its tags.
 5. Exceeding the budget cap stops the run and marks the answer budget-limited.
-6. All of the above is covered by tests that use the fake backend.
+6. In `agent-synedrion chat`, a follow-up question can refer to an earlier answer.
+7. All of the above is covered by tests that use the fake backend.
 
 ## V1.1
 
