@@ -15,7 +15,7 @@ Each branch builds on the one listed before it here, which is the order they wer
 | **M3** ✅ | `feat/leader-a2a-server` | Leader as A2A server, registry/allowlist, client pool, `agent-synedrion agent add` | A2A client side, discovery, trust |
 | **M2.5** ✅ | `feat/claude-print-backend` | CLI backend `claude_print` (ADR-0007) | Subscription-based backends, provider terms |
 | **M3.5** ✅ | `feat/single-mode-and-chat` | First usable version: single mode (ADR-0005), assignment, price on the card, budget cap and call limit, `agent-synedrion serve`, `agent-synedrion chat` | Running the pieces together, limits, cost reporting |
-| **M4** ✅ | `feat/delegate-mode` | Delegate mode: a planner that judges how hard a question is and splits it, parallel workers, synthesizer (ADR-0004, 0005, 0006 amendments), `auto` as the default mode, choosing the main agent (`chat --main`), external agents in any role once their model is named, another model taking over when one fails, asking first if that may cost money (ADR-0003 amendment), follow-up questions that remember the conversation (ADR-0001 amendment), streaming progress, cancellation, per-task usage log | Task lifecycle, conversations across tasks (`contextId`), streaming, cancellation |
+| **M4** ✅ | `feat/delegate-mode` | Delegate mode: a main agent that answers itself or hands out work, parallel workers, and a check of their results that can ask for more (ADR-0004, 0005, 0006 amendments), `auto` as the default mode, choosing the main agent (`chat --main`), external agents in any role once their model is named, another model taking over when one fails, asking first if that may cost money (ADR-0003 amendment), follow-up questions that remember the conversation (ADR-0001 amendment), streaming progress, cancellation, per-task usage log | Task lifecycle, conversations across tasks (`contextId`), streaming, cancellation |
 | **M4.5** | `feat/interactive-cli` | `chat` as a full interactive CLI: input history, multi-line input, slash commands (`/cost`, `/usage`: how much of your subscription is used, `/agents`, `/mode`), and `/model`: choose the main agent, or add models by picking from the list your key or Claude Code login offers | Terminal UI |
 | **M5** | `feat/init-and-first-run` | `agent-synedrion init`: guided first setup, using M4.5's model list; end-to-end with one real key | Onboarding |
 | **M6** | `feat/more-cli-backends` | CLI backends `codex_exec` and `acp` (ADR-0007). Antigravity works on subtasks only; as the main agent only behind an experimental flag, off by default | Other CLIs behind the same interface |
@@ -30,9 +30,9 @@ tools: reading files and running commands stay in V2.
 ### V1 is done when
 
 1. With one key, `agent-synedrion init` then `agent-synedrion chat` works.
-2. A question is split into at most N subtasks, assigned, run, and merged into one answer.
+2. A simple question is answered with one call. A broad one is split into at most N subtasks, assigned, run, checked, and turned into one answer.
 3. Every answer shows its cost with a per-agent breakdown; unknown prices show as "unknown".
-4. An external agent added by card URL works on subtasks, and can plan and merge if you name its model.
+4. An external agent added by card URL works on subtasks, and can be the main agent if you name its model.
 5. Exceeding the budget cap, if you set one, stops the run and marks the answer budget-limited.
 6. In `agent-synedrion chat`, a follow-up question can refer to an earlier answer.
 7. All of the above is covered by tests that use the fake backend.
@@ -47,8 +47,8 @@ tools: reading files and running commands stay in V2.
   under an equal total token budget (summed across subtasks from task metadata);
   rule-based scoring where a gold answer exists, otherwise an LLM judge from a
   different provider than the agent being judged; reports quality, cost and latency.
-- **Auto-escalate** (ADR-0005): single mode escalates to delegate mode when the agent's
-  own answer reports it should, using the eval harness to tune the prompt and threshold.
+- **Tuning when to hand out work** (ADR-0005): since M4 the main agent decides that itself. The
+  eval harness measures how well, and its prompt is tuned with that.
 - **Verifier role and clarification** (ADR-0006): a cross-provider verifier checks
   answers against the original question; ambiguous questions get an A2A
   `input-required` round-trip before planning.

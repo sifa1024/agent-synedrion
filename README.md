@@ -9,7 +9,7 @@ A self-hosted chat where several AI agents work on your question together, conne
 ## Four ideas
 
 - **Model**: what thinks. You add your own (any provider LiteLLM supports, or a local model). agent-synedrion ships with none.
-- **Mode**: how the team works. **delegate**: a planner splits the question if that helps, cheap models take the easy parts and strong ones the hard parts, and the results are merged. **single**: the best agent answers alone. By default agent-synedrion picks: delegate as soon as you have two agents.
+- **Mode**: how the team works. **delegate**: the main agent answers simple questions itself. For a broad one it hands out parts, easy ones to cheap models and hard ones to strong models, checks the results, and answers. **single**: the best agent answers, and can't hand out anything. The default is delegate as soon as you have two agents.
 - **Context**: agents remember the conversation, so you can ask follow-up questions. If a model fails or runs out of quota, another one goes on with the same conversation, and you are told. If that could cost you money and the first one didn't, you are asked first.
 - **Cost**: every answer shows what it cost, broken down by agent.
 
@@ -24,7 +24,7 @@ uv run agent-synedrion serve                        # leave this running
 uv run agent-synedrion chat                         # in another terminal; Ctrl-C stops an answer
 ```
 
-`chat --main <agent id>` chooses which agent plans and merges, `chat --mode single` skips the team, and `chat --budget 3` stops a question at $3. Without it there is no limit on money, only on the number of calls and the time; `limits.budget_cap_usd` in `config/agent_synedrion.yaml` sets one for every question. Calls paid by a subscription don't count towards it.
+`chat --main <agent id>` chooses the main agent, `chat --mode single` does without a team, and `chat --budget 3` stops a question at $3. Without it there is no limit on money, only on the number of calls and the time; `limits.budget_cap_usd` in `config/agent_synedrion.yaml` sets one for every question. Calls paid by a subscription don't count towards it.
 
 A model can be an API model, a model on your own machine, or Claude Code signed in with your own account; `config/models.yaml.example` shows each. For Claude Code, costs are shown as an equivalent API cost, and your remaining quota is not visible to agent-synedrion yet: `/usage` in Claude Code shows it.
 

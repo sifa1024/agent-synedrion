@@ -118,7 +118,7 @@ class RegistryEntry:
 
     @property
     def can_lead(self) -> bool:
-        """Whether it may plan, merge or answer alone: not if nobody knows what it is
+        """Whether it may be the main agent: not if nobody knows what it is
         (ADR-0001, M4 amendment).
         """
         return self.trust == "internal" or self.named_model is not None

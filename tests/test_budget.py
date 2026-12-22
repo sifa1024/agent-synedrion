@@ -59,7 +59,7 @@ def test_without_a_cap_only_the_number_of_calls_is_limited(settings: Settings) -
 
     with pytest.raises(LimitReached, match="max_calls_per_question"):
         ledger.start_call(keep_reserve=True)
-    ledger.start_call()  # the call kept for merging
+    ledger.start_call()  # the call kept for the answer
 
 
 def test_subscription_calls_only_count_as_calls(settings: Settings) -> None:

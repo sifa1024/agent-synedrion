@@ -37,25 +37,35 @@ The default with two or more agents; see [M4](milestones/M4-delegate-mode.md) fo
 sequenceDiagram
     actor U as You (agent-synedrion chat)
     participant L as Leader
-    participant P as Agent in planner slot
-    participant W as Agents in worker slots
-    participant S as Agent in synthesizer slot
+    participant M as Main agent
+    participant W as Workers
 
     U->>L: question (streaming)
-    L->>P: task: role=planner, contextId of the conversation with you
-    P-->>L: Plan (validated, at most max_subtasks) + cost
-    L->>L: assign: easy to a cheap agent, hard to the best (ADR-0004)
-    Note over L,S: with one subtask, its result is the answer: no synthesizer
-    par independent subtasks
-        L->>W: task: role=worker, subtask 1, its own contextId
-        L->>W: task: role=worker, subtask 2, its own contextId
+    L->>M: task: role=main, contextId of the conversation with you
+    alt it can answer well itself
+        M-->>L: answer + cost
+    else it wants help
+        loop at most max_rounds times
+            M-->>L: Plan (validated, at most max_subtasks) + cost
+            L->>L: assign: easy to a cheap agent, hard to the best (ADR-0004)
+            par independent subtasks
+                L->>W: task: role=worker, subtask 1, its own contextId
+                L->>W: task: role=worker, subtask 2, its own contextId
+            end
+            W-->>L: results + cost
+            L->>M: the results, same contextId as before
+        end
+        M-->>L: answer + cost
     end
-    W-->>L: results + cost
-    L-->>U: progress: each step as it starts and ends
-    L->>S: task: role=synthesizer, all results, same contextId as the planner
-    S-->>L: answer + cost
     L-->>U: final answer + cost per agent
 ```
+
+The leader process itself doesn't think: whatever needs a model is done by the main agent, over
+A2A. Together they are what you would call the leading agent: the main agent is its brain and
+has its context, the leader process carries out what it decides, within your limits.
+
+A second round is for what is missing or wrong. It can go to a worker of the first round: same
+`contextId`, so that worker knows what it did.
 
 ## When an agent fails
 
@@ -71,18 +81,19 @@ sequenceDiagram
     participant B as my-gemini (paid API)
     participant H as Conversations (agent host)
 
-    L->>A: plan this (contextId c1)
+    L->>A: question (contextId c1)
     A->>H: c1: question, plan
     A-->>L: plan
-    L->>A: merge these results (c1)
+    Note over L: workers do their parts
+    L->>A: their results (c1)
     A-->>L: failed: limit reached
     L-->>U: input-required: my-gemini can take over, but that may cost you money. OK?
     U->>L: yes (a message for the same task)
-    L->>B: merge these results (c1)
+    L->>B: their results (c1)
     H->>B: c1: question, plan
     B->>H: c1: ... results, answer
     B-->>L: answer
-    L-->>U: answer. "my-gemini took over as synthesizer. my-opus: limit reached"
+    L-->>U: answer. "my-gemini took over as main. my-opus: limit reached"
 ```
 
 You are only asked when something that costs nothing would be replaced by something that may

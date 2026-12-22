@@ -7,7 +7,7 @@ Every key is namespaced `agent_synedrion.*` so it never collides with other A2A 
 - agent_synedrion.deadline        when the leader stops waiting, as Unix time; the agent stops
                                   then too, retries and queued calls included (ADR-0003)
 - agent_synedrion.mode            the mode the user wants for this question (ADR-0005)
-- agent_synedrion.main_agent      the agent the user wants to plan and merge (ADR-0001)
+- agent_synedrion.main_agent      the agent the user wants as the main agent (ADR-0001)
 - agent_synedrion.budget_usd      the most the user wants this question to cost (ADR-0003)
 - agent_synedrion.usage           token usage reported by the agent (ADR-0002 §5)
 - agent_synedrion.cost_usd        cost of the model call(s) behind this event; null = unknown

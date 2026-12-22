@@ -396,7 +396,7 @@ def chat(
     mode: str = typer.Option(
         "", help="auto, single or delegate. Without it: leader.default_mode in the settings."
     ),
-    main: str = typer.Option("", help="The id of the agent that should plan and merge."),
+    main: str = typer.Option("", help="The id of the agent that should be the main agent."),
     budget: float | None = typer.Option(
         None,
         help="The most each question may cost, in USD. Without it: limits.budget_cap_usd in the "
