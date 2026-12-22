@@ -13,15 +13,14 @@ import asyncio
 import math
 import os
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
-from uuid import uuid4
 
 import httpx
-from a2a.client import ClientConfig, ClientFactory
-from a2a.types import Artifact, Message, Part, Role, SendMessageRequest, TaskState
+from a2a.types import Artifact, TaskState
 
+from agent_synedrion.a2a.client import run_task
 from agent_synedrion.common.metadata import (
     COST_BILLED,
     COST_USD,
@@ -35,6 +34,8 @@ from agent_synedrion.common.metadata import (
 from agent_synedrion.common.schemas import Price, Usage
 from agent_synedrion.http_client import proxy_mounts
 from agent_synedrion.leader.registry import Registry, RegistryEntry
+
+_CANCEL_TIMEOUT_S = 5.0
 
 
 @dataclass(frozen=True)
@@ -98,6 +99,10 @@ def _unavailable(reason: str) -> ClientReply:
     return ClientReply(output_text="", usage=None, cost_usd=None, succeeded=False, error=reason)
 
 
+async def _nothing() -> None:
+    pass
+
+
 class ClientPool:
     """Sends A2A messages to agents in a `Registry`, with bounded concurrency per agent."""
 
@@ -150,9 +155,8 @@ class ClientPool:
         role_prompt: str,
         text: str,
         timeout: float,  # noqa: ASYNC109 -- the leader sets this per call (ADR-0003 §4-§5)
-        context_id: str | None = None,
         question_deadline: float = math.inf,
-        on_turn: Callable[[], None] = lambda: None,
+        on_turn: Callable[[], Awaitable[None]] = _nothing,
     ) -> ClientReply:
         """`question_deadline` is a Unix time: when the whole question is stopped, which can be
         before `timeout` is over. `on_turn` runs right before the call is sent; if it raises,
@@ -163,14 +167,13 @@ class ClientPool:
             return _unavailable(f"agent not available: {agent_id}")
 
         async with self._semaphore(entry):
-            on_turn()
+            await on_turn()
             deadline = min(time.time() + timeout, question_deadline)
             try:
                 async with asyncio.timeout(timeout):
                     return await self._send_once(
                         entry,
                         text=text,
-                        context_id=context_id,
                         metadata={ROLE: role, ROLE_PROMPT: role_prompt, DEADLINE: deadline},
                     )
             except TimeoutError:
@@ -179,27 +182,16 @@ class ClientPool:
                 return _unavailable(f"{agent_id}: {error}")
 
     async def _send_once(
-        self,
-        entry: RegistryEntry,
-        *,
-        text: str,
-        context_id: str | None,
-        metadata: dict[str, str | float],
+        self, entry: RegistryEntry, *, text: str, metadata: Mapping[str, str | float]
     ) -> ClientReply:
         assert entry.card is not None  # noqa: S101 -- checked by the caller just above
-        config = ClientConfig(streaming=False, httpx_client=self._httpx_client(entry))
-        async with ClientFactory(config).create(entry.card) as client:
-            message = Message(
-                message_id=str(uuid4()),
-                context_id=context_id or str(uuid4()),
-                role=Role.ROLE_USER,
-                parts=[Part(text=text)],
-                metadata=metadata,
-            )
-            request = SendMessageRequest(message=message)
-            responses = [response async for response in client.send_message(request)]
-
-        task = responses[-1].task
+        task = await run_task(
+            entry.card,
+            text,
+            metadata=metadata,
+            httpx_client=self._httpx_client(entry),
+            cancel_timeout_s=_CANCEL_TIMEOUT_S,
+        )
         if task.status.state != TaskState.TASK_STATE_COMPLETED:
             reason = "".join(part.text for part in task.status.message.parts)
             state = TaskState.Name(task.status.state)

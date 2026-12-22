@@ -1,12 +1,17 @@
 """An agent host and a leader in this process, connected by real A2A calls."""
 
-from collections.abc import Mapping, Sequence
-from uuid import uuid4
+import socket
+import threading
+import time
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 
 import httpx
-from a2a.client import ClientConfig, ClientFactory
-from a2a.types import Message, Part, Role, SendMessageRequest, Task
+import uvicorn
+from a2a.types import Task, TaskStatus
+from starlette.types import ASGIApp
 
+from agent_synedrion.a2a.client import run_task
 from agent_synedrion.agent.backends.base import Backend
 from agent_synedrion.agent.card import build_agent_card
 from agent_synedrion.agent.host import build_host_app
@@ -28,6 +33,7 @@ async def ask_leader(
     mode: Mode,
     *,
     metadata: Mapping[str, str] | None = None,
+    on_progress: Callable[[str], None] = lambda _step: None,
 ) -> Task:
     """Asks the leader "why?", with an agent host serving `models` behind it."""
     agents = {
@@ -55,18 +61,45 @@ async def ask_leader(
         base_url=LEADER_URL,
         token=TOKEN,
     )
+
+    def show(status: TaskStatus) -> None:
+        for part in status.message.parts:
+            on_progress(part.text)
+
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=leader), headers={"authorization": f"Bearer {TOKEN}"}
     ) as httpx_client:
-        config = ClientConfig(streaming=False, httpx_client=httpx_client)
-        card = build_leader_card(base_url=LEADER_URL)
-        async with ClientFactory(config).create(card) as client:
-            message = Message(
-                message_id=str(uuid4()),
-                role=Role.ROLE_USER,
-                parts=[Part(text="why?")],
-                metadata=metadata,
-            )
-            request = SendMessageRequest(message=message)
-            responses = [response async for response in client.send_message(request)]
-    return responses[-1].task
+        return await run_task(
+            build_leader_card(base_url=LEADER_URL),
+            "why?",
+            metadata=metadata or {},
+            httpx_client=httpx_client,
+            cancel_timeout_s=1,
+            on_status=show,
+        )
+
+
+def free_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port: int = probe.getsockname()[1]
+        return port
+
+
+@contextmanager
+def serving(app: ASGIApp, *, port: int) -> Iterator[None]:
+    """`app` on a real port of this machine. `httpx.ASGITransport` holds a response back until
+    it is complete, so it can't show what happens in the middle of one.
+    """
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error"))
+    thread = threading.Thread(target=server.run)
+    thread.start()
+    try:
+        deadline = time.monotonic() + 10
+        while not server.started:
+            assert time.monotonic() < deadline, "the server did not start"
+            time.sleep(0.02)
+        yield
+    finally:
+        server.should_exit = True
+        thread.join()

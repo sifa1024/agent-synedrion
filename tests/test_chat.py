@@ -56,7 +56,9 @@ async def _ask(settings: Settings, question: str, *, token: str = TOKEN) -> Answ
         transport=httpx.ASGITransport(app=leader), headers={"authorization": f"Bearer {token}"}
     ) as httpx_client:
         card = await fetch_leader_card(httpx_client, leader_url=LEADER_URL)
-        return await ask(question, card=card, httpx_client=httpx_client)
+        return await ask(
+            question, card=card, httpx_client=httpx_client, asked_for={}, on_progress=print
+        )
 
 
 async def test_answer_arrives_with_its_cost_report(settings: Settings) -> None:
@@ -155,6 +157,35 @@ def test_failed_one_shot_question_exits_non_zero(
 
     assert result.exit_code == 1
     assert "[bold]no agent[/bold]" in result.output  # shown as text, not used as styling
+
+
+@pytest.mark.parametrize("one_shot", [True, False])
+def test_stopped_question_shows_its_cost(
+    monkeypatch: pytest.MonkeyPatch, settings: Settings, one_shot: bool
+) -> None:
+    """A single question then ends `chat`; at the prompt, the user can ask the next one."""
+    report = CostReport(calls=[_call(0.002)], total_usd=0.002, known_usd=0.002)
+    answers = [
+        Answer(text="stopped", failed=True, cost=report, stopped=True),
+        Answer(text="the next answer", failed=False, cost=None),
+    ]
+
+    async def fake_card(*_: object, **__: object) -> None:
+        return None
+
+    async def fake_ask(*_: object, **__: object) -> Answer:
+        return answers.pop(0)
+
+    monkeypatch.setattr(cli, "_load_settings_and_token", lambda: (settings, TOKEN))
+    monkeypatch.setattr(cli, "fetch_leader_card", fake_card)
+    monkeypatch.setattr(cli, "ask", fake_ask)
+
+    arguments = ["chat", "why?"] if one_shot else ["chat"]
+    result = CliRunner().invoke(app, arguments, input="why?\nand now?\n\n")
+
+    assert "$0.0020" in result.output
+    assert ("the next answer" in result.output) == (not one_shot)
+    assert result.exit_code == (130 if one_shot else 0)
 
 
 def test_first_ctrl_c_at_the_prompt_exits(settings: Settings) -> None:

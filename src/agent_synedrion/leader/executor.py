@@ -1,18 +1,19 @@
 """Leader AgentExecutor.
 
 Receives a user question, runs the injected `Mode`, and returns the final answer as an
-artifact, with its cost report and team in `agent_synedrion.*` metadata. Whoever builds
-this executor picks the mode (`leader/__main__.py`).
+artifact, with its cost report and team in `agent_synedrion.*` metadata. Every step on the
+way is a status update. Whoever builds this executor picks the mode (`leader/__main__.py`).
 """
 
 import asyncio
+from dataclasses import dataclass, field
 from typing import Any
 
 from a2a.helpers import new_task_from_user_message
 from a2a.server.agent_execution import AgentExecutor, RequestContext
 from a2a.server.events import EventQueue
 from a2a.server.tasks import TaskUpdater
-from a2a.types import Part
+from a2a.types import Message, Part, TaskState
 
 from agent_synedrion.common.metadata import COST_REPORT, COST_USD, MAIN_AGENT, MODE, NOTES, TEAM
 from agent_synedrion.config import Settings
@@ -38,6 +39,19 @@ def _text(value: object) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
+def _message(updater: TaskUpdater, text: str, run: QuestionRun) -> Message:
+    return updater.new_agent_message([Part(text=text)], metadata=_run_metadata(run))
+
+
+@dataclass
+class _Question:
+    """One question that is being answered."""
+
+    answering: asyncio.Task[str]
+    stopped_by_user: bool = False
+    ended: asyncio.Event = field(default_factory=asyncio.Event)
+
+
 class LeaderAgentExecutor(AgentExecutor):
     """Runs the leader's `Mode` for each question it receives."""
 
@@ -48,6 +62,7 @@ class LeaderAgentExecutor(AgentExecutor):
         self._registry = registry
         self._client_pool = client_pool
         self._settings = settings
+        self._questions: dict[str, _Question] = {}  # by task id
 
     def _updater(self, context: RequestContext, event_queue: EventQueue) -> TaskUpdater:
         task_id, context_id = context.task_id, context.context_id
@@ -67,35 +82,59 @@ class LeaderAgentExecutor(AgentExecutor):
         await updater.start_work()
 
         asked_for = dict(message.metadata)
+
+        async def show(progress: str) -> None:
+            await updater.update_status(
+                TaskState.TASK_STATE_WORKING,
+                message=updater.new_agent_message([Part(text=progress)]),
+            )
+
         run = QuestionRun(
             registry=self._registry,
             client_pool=self._client_pool,
             settings=self._settings,
             requested_mode=_text(asked_for.get(MODE)),
             main_agent=_text(asked_for.get(MAIN_AGENT)),
+            on_progress=show,
         )
+        answering = asyncio.create_task(self._mode.run(question=context.get_user_input(), run=run))
+        question = self._questions[updater.task_id] = _Question(answering)
+        try:
+            await self._finish(question, updater, run)
+        finally:
+            del self._questions[updater.task_id]
+            question.ended.set()
+
+    async def _finish(self, question: _Question, updater: TaskUpdater, run: QuestionRun) -> None:
+        """Waits for the answer, and ends the task with it or with the reason there is none."""
         timeout_s = self._settings.limits.question_timeout_s
         try:
             async with asyncio.timeout(timeout_s):
-                answer = await self._mode.run(question=context.get_user_input(), run=run)
+                answer = await question.answering
         except QuestionError as error:
-            await self._fail(updater, str(error), run)
-            return
+            await updater.failed(_message(updater, str(error), run))
         except TimeoutError:
-            await self._fail(
-                updater, f"no answer within {timeout_s:g}s (limits.question_timeout_s)", run
+            reason = f"no answer within {timeout_s:g}s (limits.question_timeout_s)"
+            await updater.failed(_message(updater, reason, run))
+        except asyncio.CancelledError:
+            if not question.stopped_by_user:
+                raise  # the leader itself is shutting down
+            await updater.cancel(_message(updater, "stopped", run))
+        else:
+            await updater.add_artifact(
+                parts=[Part(text=answer)], name="answer", metadata=_run_metadata(run)
             )
-            return
-
-        await updater.add_artifact(
-            parts=[Part(text=answer)], name="answer", metadata=_run_metadata(run)
-        )
-        await updater.complete()
-
-    async def _fail(self, updater: TaskUpdater, reason: str, run: QuestionRun) -> None:
-        await updater.failed(
-            updater.new_agent_message([Part(text=reason)], metadata=_run_metadata(run))
-        )
+            await updater.complete()
 
     async def cancel(self, context: RequestContext, event_queue: EventQueue) -> None:
-        await self._updater(context, event_queue).cancel()
+        """Stops a question, and with it every agent working on it. `execute` ends the task,
+        once they have stopped, so that the user sees what was spent.
+        """
+        updater = self._updater(context, event_queue)
+        question = self._questions.get(updater.task_id)
+        if question is None:  # it had not really started yet
+            await updater.cancel()
+            return
+        question.stopped_by_user = True
+        question.answering.cancel()
+        await question.ended.wait()

@@ -59,7 +59,7 @@ def build_card(
             )
         ],
         capabilities=AgentCapabilities(
-            streaming=False, push_notifications=False, extensions=extensions
+            streaming=True, push_notifications=False, extensions=extensions
         ),
         default_input_modes=_TEXT_ONLY,
         default_output_modes=_TEXT_ONLY,

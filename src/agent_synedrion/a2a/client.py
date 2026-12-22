@@ -1,0 +1,81 @@
+"""Runs one A2A task on another server and waits for it to end, with the official SDK.
+
+The leader calls agents this way, and `chat` calls the leader.
+"""
+
+import asyncio
+import contextlib
+from collections.abc import Callable, Mapping
+from uuid import uuid4
+
+import httpx
+from a2a.client import ClientConfig, ClientFactory
+from a2a.types import (
+    AgentCard,
+    CancelTaskRequest,
+    GetTaskRequest,
+    Message,
+    Part,
+    Role,
+    SendMessageRequest,
+    Task,
+    TaskState,
+    TaskStatus,
+)
+
+_UNFINISHED = (
+    TaskState.TASK_STATE_UNSPECIFIED,
+    TaskState.TASK_STATE_SUBMITTED,
+    TaskState.TASK_STATE_WORKING,
+)
+
+
+def _ignore(_status: TaskStatus) -> None:
+    pass
+
+
+async def run_task(
+    card: AgentCard,
+    text: str,
+    *,
+    metadata: Mapping[str, str | float],
+    httpx_client: httpx.AsyncClient,
+    cancel_timeout_s: float,
+    on_status: Callable[[TaskStatus], None] = _ignore,
+) -> Task:
+    """Sends `text` as a new task (one piece of work with its own id and state) to the server
+    `card` describes, and returns the task when it has ended. `on_status` gets every status
+    update on the way.
+
+    If the caller stops waiting (it is cancelled, or its `asyncio.timeout` ends), the server is
+    told to cancel the task, for at most `cancel_timeout_s`: otherwise it would go on, and cost
+    money, for nobody. That needs a server that streams its updates. From any other one, the
+    id of the task only comes with its result.
+    """
+    message = Message(
+        message_id=str(uuid4()),
+        context_id=str(uuid4()),  # a conversation of its own (ADR-0001 §2)
+        role=Role.ROLE_USER,
+        parts=[Part(text=text)],
+        metadata=metadata,
+    )
+    config = ClientConfig(streaming=True, httpx_client=httpx_client)
+    async with ClientFactory(config).create(card) as client:
+        task = Task()
+        try:
+            async for event in client.send_message(SendMessageRequest(message=message)):
+                if event.HasField("task"):
+                    task = event.task
+                elif event.HasField("status_update"):
+                    on_status(event.status_update.status)
+            if task.id and task.status.state in _UNFINISHED:  # streamed: now get all of it
+                task = await client.get_task(GetTaskRequest(id=task.id))
+        except asyncio.CancelledError:
+            if task.id:
+                # Whatever goes wrong here, the caller has already stopped waiting.
+                with contextlib.suppress(Exception):
+                    async with asyncio.timeout(cancel_timeout_s):
+                        cancelled = await client.cancel_task(CancelTaskRequest(id=task.id))
+                    on_status(cancelled.status)
+            raise
+    return task

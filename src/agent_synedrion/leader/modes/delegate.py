@@ -54,12 +54,16 @@ class DelegateMode(Mode):
             slots.append(build_slot(self._slots["synthesizer"], leads=True))
         team = run.assign(slots)
 
-        results = await asyncio.gather(
-            *(
-                self._work(question, subtask, assignment, run, keep_reserve=needs_merging)
+        # A TaskGroup, not `gather`: if the user stops the question, it waits until every agent
+        # has been told to stop.
+        async with asyncio.TaskGroup() as group:
+            working = [
+                group.create_task(
+                    self._work(question, subtask, assignment, run, keep_reserve=needs_merging)
+                )
                 for subtask, assignment in zip(plan.subtasks, team, strict=False)
-            )
-        )
+            ]
+        results = [task.result() for task in working]
         if all(result.output is None for result in results):
             reasons = "; ".join(f"{result.subtask.title}: {result.error}" for result in results)
             raise AgentCallFailed(f"no agent could answer. {reasons}")
@@ -83,7 +87,7 @@ class DelegateMode(Mode):
         asked = marked("the user's question", question, marker=new_marker())
         text, reason = asked, ""
         for _attempt in range(2):
-            reply = await run.call(planner, role, text=text)
+            reply = await run.call(planner, role, text=text, step="Planning")
             if not reply.succeeded:
                 raise AgentCallFailed(f"the planner could not answer. {reply.error}")
             try:
@@ -114,7 +118,11 @@ class DelegateMode(Mode):
         )
         try:
             reply = await run.call(
-                assignment, self._roles["worker"], text=text, keep_reserve=keep_reserve
+                assignment,
+                self._roles["worker"],
+                text=text,
+                step=f"Working on: {subtask.title}",
+                keep_reserve=keep_reserve,
             )
         except LimitReached as error:
             return _Result(subtask, output=None, error=str(error))
@@ -136,7 +144,9 @@ class DelegateMode(Mode):
             )
             parts += [title, output]
         try:
-            reply = await run.call(assignment, self._roles["synthesizer"], text="\n\n".join(parts))
+            reply = await run.call(
+                assignment, self._roles["synthesizer"], text="\n\n".join(parts), step="Merging"
+            )
             if reply.succeeded:
                 return reply.output_text
             reason = reply.error

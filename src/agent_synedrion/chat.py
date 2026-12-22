@@ -3,18 +3,21 @@
 It holds no state and no model keys, only the shared bearer token.
 """
 
-from collections.abc import Mapping
+import asyncio
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from uuid import uuid4
 
 import httpx
-from a2a.client import A2ACardResolver, AgentCardResolutionError, ClientConfig, ClientFactory
+from a2a.client import A2ACardResolver, AgentCardResolutionError
 from a2a.client.errors import A2AClientError
-from a2a.types import AgentCard, Message, Part, Role, SendMessageRequest, TaskState
+from a2a.types import AgentCard, Artifact, Message, TaskState, TaskStatus
 from google.protobuf.json_format import MessageToDict  # type: ignore[import-untyped]
 
+from agent_synedrion.a2a.client import run_task
 from agent_synedrion.common.metadata import COST_REPORT, NOTES
 from agent_synedrion.common.schemas import CallCost, CostReport
+
+_CANCEL_TIMEOUT_S = 10.0  # the leader first waits for its agents to stop
 
 
 class ChatError(Exception):
@@ -31,6 +34,7 @@ class Answer:
     failed: bool
     cost: CostReport | None
     notes: list[str] = field(default_factory=list)  # what to know about it: a missing part, ...
+    stopped: bool = False  # by the user
 
 
 def _amount(calls: list[CallCost]) -> str:
@@ -87,39 +91,55 @@ async def fetch_leader_card(httpx_client: httpx.AsyncClient, *, leader_url: str)
         ) from error
 
 
+def _answer(state: TaskState, source: Artifact | Message) -> Answer:
+    metadata = MessageToDict(source.metadata)
+    report = metadata.get(COST_REPORT)
+    return Answer(
+        text="".join(part.text for part in source.parts) or TaskState.Name(state),
+        failed=state != TaskState.TASK_STATE_COMPLETED,
+        cost=CostReport.model_validate(report) if report else None,
+        notes=metadata.get(NOTES, []),
+        stopped=state == TaskState.TASK_STATE_CANCELED,
+    )
+
+
 async def ask(
     question: str,
     *,
     card: AgentCard,
     httpx_client: httpx.AsyncClient,
-    asked_for: Mapping[str, str] | None = None,
+    asked_for: Mapping[str, str],
+    on_progress: Callable[[str], None],
 ) -> Answer:
     """Sends one question as a new A2A task and waits for it to finish. `asked_for` is the
     mode and the main agent the user chose, as metadata.
+
+    When it is cancelled, which is what Ctrl-C does, the leader stops every agent. What that
+    question has cost by then is still an answer worth showing, so it is returned as one.
     """
-    config = ClientConfig(streaming=False, httpx_client=httpx_client)
-    message = Message(
-        message_id=str(uuid4()),
-        role=Role.ROLE_USER,
-        parts=[Part(text=question)],
-        metadata=asked_for,
-    )
+    stopped: Answer | None = None
+
+    def on_status(status: TaskStatus) -> None:
+        nonlocal stopped
+        if status.state == TaskState.TASK_STATE_CANCELED:
+            stopped = _answer(status.state, status.message)
+        elif status.state == TaskState.TASK_STATE_WORKING and status.message.parts:
+            on_progress("".join(part.text for part in status.message.parts))
+
     try:
-        async with ClientFactory(config).create(card) as client:
-            request = SendMessageRequest(message=message)
-            responses = [response async for response in client.send_message(request)]
+        task = await run_task(
+            card,
+            question,
+            metadata=asked_for,
+            httpx_client=httpx_client,
+            cancel_timeout_s=_CANCEL_TIMEOUT_S,
+            on_status=on_status,
+        )
     except A2AClientError as error:
         raise ChatError(f"lost the connection to the leader: {error}") from error
+    except asyncio.CancelledError:
+        unconfirmed = "stopped, but the leader did not confirm it: agents may still be working"
+        return stopped or Answer(text=unconfirmed, failed=True, cost=None, stopped=True)
 
-    task = responses[-1].task
-    failed = task.status.state != TaskState.TASK_STATE_COMPLETED
-    source = task.status.message if failed else task.artifacts[0]
-    metadata = MessageToDict(source.metadata)
-    report = metadata.get(COST_REPORT)
-    text = "".join(part.text for part in source.parts)
-    return Answer(
-        text=text or TaskState.Name(task.status.state),
-        failed=failed,
-        cost=CostReport.model_validate(report) if report else None,
-        notes=metadata.get(NOTES, []),
-    )
+    completed = task.status.state == TaskState.TASK_STATE_COMPLETED
+    return _answer(task.status.state, task.artifacts[0] if completed else task.status.message)

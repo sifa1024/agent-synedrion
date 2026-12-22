@@ -396,7 +396,10 @@ def chat(
     ),
     main: str = typer.Option("", help="The id of the agent that should plan and merge."),
 ) -> None:
-    """Ask the leader questions. Needs `agent-synedrion serve` in another terminal."""
+    """Ask the leader questions. Needs `agent-synedrion serve` in another terminal.
+
+    Ctrl-C stops the question that is being answered.
+    """
     settings, token = _load_settings_and_token()
     try:
         asked_for = {key: value for key, value in ((MODE, mode), (MAIN_AGENT, main)) if value}
@@ -417,6 +420,7 @@ def _chat(question: str, *, settings: Settings, token: str, asked_for: Mapping[s
     Waits for the user outside asyncio, which would hold back a Ctrl-C until they press Enter.
     """
     console = Console()
+    progress = Console(stderr=True)  # so that only the answer goes to `chat "..." > file`
 
     def leader() -> httpx.AsyncClient:
         # The leader stops a question after `question_timeout_s`; waiting a little longer than
@@ -433,14 +437,22 @@ def _chat(question: str, *, settings: Settings, token: str, asked_for: Mapping[s
 
     async def ask_leader(question: str) -> Answer:
         async with leader() as httpx_client:
-            with console.status("Thinking ..."):
+            with progress.status("Thinking ... (Ctrl-C stops)"):
                 return await ask(
-                    question, card=card, httpx_client=httpx_client, asked_for=asked_for
+                    question,
+                    card=card,
+                    httpx_client=httpx_client,
+                    asked_for=asked_for,
+                    on_progress=lambda step: progress.print(literal(step), style="dim"),
                 )
 
     card = asyncio.run(fetch_card_of_leader())
     if question:
-        return _show(asyncio.run(ask_leader(question)), console)
+        answer = asyncio.run(ask_leader(question))
+        answered = _show(answer, console)
+        if answer.stopped:
+            raise KeyboardInterrupt  # there is no other question to go on with
+        return answered
 
     console.print("Each question is answered on its own. An empty line quits.")
     while question := _next_question(console):

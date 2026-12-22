@@ -134,7 +134,7 @@ async def test_http_client_does_not_cut_off_slow_answers() -> None:
     pool = _pool(card, transport=_RecordingTransport(app=app))
     await pool.send(AGENT_ID, role="worker", role_prompt="p", text="?", timeout=5.0)
 
-    assert [timeout["read"] for timeout in seen] == [None]
+    assert {timeout["read"] for timeout in seen} == {None}
 
 
 async def test_send_to_unregistered_agent_fails_without_raising() -> None:

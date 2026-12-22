@@ -74,6 +74,10 @@ def _agent(backend: Backend, *, max_concurrent: int = 2) -> tuple[Registry, Clie
     return registry, ClientPool(registry, internal_token=TOKEN, transport=transport)
 
 
+async def _ignore(_step: str) -> None:
+    pass
+
+
 async def _requests_after(count: Callable[[], int]) -> int:
     """How many more paid requests start in the time a few retries would take."""
     before = count()
@@ -120,12 +124,12 @@ async def test_question_timeout_also_stops_the_agent(settings: Settings) -> None
     settings.limits.question_timeout_s = 0.3  # much less than the 5s a call may take
     backend = _KeepsRetrying()
     registry, pool = _agent(backend)
-    run = QuestionRun(registry=registry, client_pool=pool, settings=settings)
+    run = QuestionRun(registry=registry, client_pool=pool, settings=settings, on_progress=_ignore)
     assignment = Assignment(slot_id="s", role="r", agent_id="a", pinned=False, score=0, terms={})
     role = RoleConfig(id="r", function="f", description="d", prompt="p")
 
     with pytest.raises(TimeoutError):  # as `leader/executor.py` stops a question
         async with asyncio.timeout(settings.limits.question_timeout_s):
-            await run.call(assignment, role, text="?")
+            await run.call(assignment, role, text="?", step="s")
 
     assert await _requests_after(lambda: backend.paid_requests) == 0

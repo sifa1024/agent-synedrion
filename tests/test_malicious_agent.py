@@ -13,9 +13,6 @@ it writes, and reports nonsense as usage and cost.
 
 import asyncio
 import shutil
-import socket
-import threading
-import time
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from functools import partial
@@ -24,12 +21,12 @@ from typing import Any
 
 import httpx
 import pytest
-import uvicorn
 import yaml
 from a2a.types import AgentCard
 from click.testing import Result
 from external_agent import CARD_URL, AnswersWith, card_json
 from google.protobuf.json_format import ParseDict
+from in_process import free_port, serving
 from typer.testing import CliRunner
 
 from agent_synedrion import cli
@@ -149,9 +146,7 @@ def _agent_add(answers: str) -> Result:
 @contextmanager
 def _leader(settings: Settings, network: _Network) -> Iterator[None]:
     """A real leader on a free port of this machine, that reaches agents through `network`."""
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        settings.leader.port = probe.getsockname()[1]
+    settings.leader.port = free_port()
     registry = asyncio.run(
         build_registry(
             models=load_model_entries(Path("config/models.yaml")),
@@ -172,20 +167,8 @@ def _leader(settings: Settings, network: _Network) -> Iterator[None]:
         base_url=settings.leader.base_url,
         token=OUR_TOKEN,
     )
-    server = uvicorn.Server(
-        uvicorn.Config(app, host="127.0.0.1", port=settings.leader.port, log_level="error")
-    )
-    thread = threading.Thread(target=server.run)
-    thread.start()
-    try:
-        deadline = time.monotonic() + 10
-        while not server.started:
-            assert time.monotonic() < deadline, "the leader did not start"
-            time.sleep(0.02)
+    with serving(app, port=settings.leader.port):
         yield
-    finally:
-        server.should_exit = True
-        thread.join()
 
 
 def _chat(monkeypatch: pytest.MonkeyPatch, settings: Settings) -> str:

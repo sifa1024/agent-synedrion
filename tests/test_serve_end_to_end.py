@@ -6,6 +6,7 @@ The one test that starts real processes, because these can only go wrong there:
 - an agent that fails gives the user a reason, and the log no stack trace.
 - the leader process has no model key in its environment, from `.env` or from the shell.
 - a proxy set in the shell is not used between our own processes.
+- Ctrl-C in `chat` stops the `claude` that was answering, and `serve` goes on.
 - stopping `serve` leaves nothing running, not even a `claude` in the middle of a call.
 
 `claude` is a stand-in script: no real model, no subscription used.
@@ -20,6 +21,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Iterator
+from functools import partial
 from pathlib import Path
 
 import httpx
@@ -119,6 +121,32 @@ def _children(process: subprocess.Popen[bytes]) -> dict[str, int]:
     return {(_PROC / str(pid) / "cmdline").read_text().split("\0")[2]: pid for pid in pids}
 
 
+def _start_chat(project: Path, question: str) -> subprocess.Popen[bytes]:
+    # A shell starts background jobs, so perhaps this test run, with Ctrl-C switched off.
+    code = """
+import signal
+signal.signal(signal.SIGINT, signal.default_int_handler)
+from agent_synedrion.cli import main
+main()
+"""
+    return subprocess.Popen(  # noqa: S603
+        [sys.executable, "-c", code, "chat", question],
+        cwd=project,
+        env={key: value for key, value in os.environ.items() if key != "AGENT_SYNEDRION_TOKEN"},
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+    )
+
+
+async def _claude_pid(project: Path) -> int:
+    """The process id of the stand-in `claude`, once it is in the middle of a call."""
+    path = project / "claude.pid"
+    await asyncio.to_thread(_wait_for, lambda: path.exists() and path.read_text(), timeout_s=30)
+    pid = int(path.read_text())
+    path.unlink()
+    return pid
+
+
 async def test_serve_answers_isolates_keys_and_leaves_nothing_running(
     project: Path, serving: subprocess.Popen[bytes]
 ) -> None:
@@ -137,24 +165,30 @@ async def test_serve_answers_isolates_keys_and_leaves_nothing_running(
     headers = {"authorization": f"Bearer {TOKEN}"}
     async with httpx.AsyncClient(headers=headers, timeout=30) as httpx_client:
         card = await fetch_leader_card(httpx_client, leader_url=leader_url)
-        answer = await ask("- hello", card=card, httpx_client=httpx_client)
+        ask_leader = partial(
+            ask, card=card, httpx_client=httpx_client, asked_for={}, on_progress=print
+        )
+        answer = await ask_leader("- hello")
         assert (answer.failed, answer.text) == (False, "echo - hello")
         assert answer.cost is not None
         assert answer.cost.total_usd == 0.01
         assert not answer.cost.calls[0].billed
 
-        failure = await ask("break", card=card, httpx_client=httpx_client)
+        failure = await ask_leader("break")
         assert failure.failed
         assert "worker: claude -p exited 1: simulated failure" in failure.text
         # Checked before stopping: cutting off a request below makes uvicorn log a trace.
         assert "Traceback" not in (project / "serve.log").read_text()
 
-        hanging = asyncio.create_task(ask("hang", card=card, httpx_client=httpx_client))
-        pid_path = project / "claude.pid"
-        await asyncio.to_thread(
-            _wait_for, lambda: pid_path.exists() and pid_path.read_text(), timeout_s=20
-        )
-        claude_pid = int(pid_path.read_text())
+        chat = _start_chat(project, "hang")
+        stopped_pid = await _claude_pid(project)
+        chat.send_signal(signal.SIGINT)
+        output, _ = await asyncio.to_thread(chat.communicate, timeout=20)
+        assert (chat.returncode, b"No answer: stopped" in output) == (130, True), output
+        assert not is_running(stopped_pid)
+
+        hanging = asyncio.create_task(ask_leader("hang"))
+        claude_pid = await _claude_pid(project)
         assert is_running(claude_pid)
 
         serving.send_signal(signal.SIGTERM)

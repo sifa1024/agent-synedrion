@@ -76,7 +76,7 @@ class _EveryAgentInTurn(Mode):
             assignment = Assignment(
                 slot_id=agent_id, role=role.id, agent_id=agent_id, pinned=False, score=0, terms={}
             )
-            await run.call(assignment, role, text=question)
+            await run.call(assignment, role, text=question, step=agent_id)
         return "done"
 
 

@@ -5,7 +5,7 @@ call that skips the limits or goes missing from the cost report (AGENTS.md §7).
 """
 
 import time
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 
 from agent_synedrion.common.schemas import Assignment, CallCost, CostReport
 from agent_synedrion.config import RoleConfig, Settings
@@ -28,6 +28,7 @@ class QuestionRun:
         settings: Settings,
         requested_mode: str | None = None,
         main_agent: str | None = None,
+        on_progress: Callable[[str], Awaitable[None]],
     ) -> None:
         self._registry = registry
         self._client_pool = client_pool
@@ -35,6 +36,7 @@ class QuestionRun:
         self._ledger = Ledger(settings.limits)
         self._deadline = time.time() + settings.limits.question_timeout_s
         self._main_agent = main_agent
+        self._on_progress = on_progress
         self.requested_mode = requested_mode
         self.limits = settings.limits
         self.team: list[Assignment] = []
@@ -56,18 +58,25 @@ class QuestionRun:
         return assignments
 
     async def call(
-        self, assignment: Assignment, role: RoleConfig, *, text: str, keep_reserve: bool = False
+        self,
+        assignment: Assignment,
+        role: RoleConfig,
+        *,
+        text: str,
+        step: str,
+        keep_reserve: bool = False,
     ) -> ClientReply:
         """Sends `text` to the assigned agent. Raises `LimitReached` instead of sending when
         a limit is reached; a failed call comes back as a reply with `succeeded=False`.
-        `keep_reserve`: see `Ledger.start_call`.
+        `step` is what the user sees this call as. `keep_reserve`: see `Ledger.start_call`.
         """
-        started = False
+        started_at: float | None = None
 
-        def start() -> None:
-            nonlocal started
+        async def start() -> None:
+            nonlocal started_at
             self._ledger.start_call(keep_reserve=keep_reserve)
-            started = True
+            started_at = time.monotonic()
+            await self._on_progress(f"{step} ({assignment.agent_id}) ...")
 
         cost = CallCost(agent_id=assignment.agent_id, role=role.id, usage=None, cost_usd=None)
         try:
@@ -92,8 +101,11 @@ class QuestionRun:
         finally:
             # Also when the question is stopped during the call: it may have been paid for, so
             # it is reported, with an unknown cost.
-            if started:
+            if started_at is not None:
                 self._ledger.record(cost)
+        if started_at is not None:
+            outcome = "done" if reply.succeeded else "failed"
+            await self._on_progress(f"{step}: {outcome} ({time.monotonic() - started_at:.0f}s)")
         return reply
 
     def cost_report(self) -> CostReport:

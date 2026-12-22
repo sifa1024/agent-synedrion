@@ -9,12 +9,14 @@
   question fails
 - subtasks stop before the budget cap, so that merging can still happen; if results can't be
   merged, the user gets each one in full
+- the user sees each step when it starts and when it ends
 - `auto` uses the team only if there is more than one agent; the user can choose the mode and
   the main agent for one question
 """
 
 import asyncio
 import json
+from collections.abc import Callable
 from pathlib import Path
 
 import litellm
@@ -106,6 +108,7 @@ async def _ask(
     *,
     models: list[ModelEntry] = MODELS,
     default_mode: str = "auto",
+    on_progress: Callable[[str], None] = lambda _step: None,
     **metadata: str,
 ) -> Task:
     modes, roles = CONFIG / "modes", CONFIG / "roles"
@@ -120,7 +123,9 @@ async def _ask(
         default=default_mode,
     )
     backends = {model.id: agents.backend(model.id) for model in models}
-    return await ask_leader(settings, models, backends, mode, metadata=metadata)
+    return await ask_leader(
+        settings, models, backends, mode, metadata=metadata, on_progress=on_progress
+    )
 
 
 def _answer(task: Task) -> str:
@@ -180,6 +185,18 @@ async def test_everyone_sees_the_question_and_others_text_is_marked(settings: Se
     assert len(marker) >= 8
     assert marker not in fake_end
     assert f"{fake_end}\n<<<end {marker}>>>" in merging
+
+
+async def test_every_step_is_shown(settings: Settings) -> None:
+    steps: list[str] = []
+    agents = _Agents(planner=[_plan("easy", "hard")], worker=["fine", RuntimeError("outage")])
+
+    await _ask(settings, agents, on_progress=steps.append)
+
+    assert (steps[0], steps[-1]) == ("Planning (strong) ...", "Merging: done (0s)")
+    assert {"Working on: Part 1 (cheap) ...", "Working on: Part 2 (strong) ..."} <= set(steps)
+    ended = [step.rsplit(": ", 1)[1] for step in steps if step.endswith("s)")]
+    assert sorted(ended) == ["done (0s)", "done (0s)", "done (0s)", "failed (0s)"]
 
 
 async def test_unusable_plan_is_sent_back_once(settings: Settings) -> None:

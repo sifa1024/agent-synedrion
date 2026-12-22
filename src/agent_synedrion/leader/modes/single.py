@@ -23,7 +23,7 @@ class SingleMode(Mode):
 
     async def run(self, *, question: str, run: QuestionRun) -> str:
         [assignment] = run.assign([self._slot])
-        reply = await run.call(assignment, self._role, text=question)
+        reply = await run.call(assignment, self._role, text=question, step="Answering")
         if not reply.succeeded:
             raise AgentCallFailed(f"the agent could not answer. {reply.error}")
         return reply.output_text
