@@ -103,3 +103,21 @@ were paid for, with nobody to read the answer.
 - A call that is interrupted because the question ran out of time is in the cost report with
   an unknown cost, like any other call that timed out. It used to be missing, so the question
   was reported to cost $0. The total is shown as "$0.0020 + unknown".
+
+## Amendment (2026-12-22, M4)
+
+**Part of the budget is kept for merging.** With one cap for everything, workers could use it
+up, and their paid results could not be merged any more.
+
+- Workers start only while known spend is below `limits.worker_budget_share` (0.7) of
+  `limits.budget_cap_usd`, and one call of `limits.max_calls_per_question` is kept back too.
+- Merging is checked against the full cap. If that is reached as well, no model is called: the
+  user gets every result in full, unmerged, marked as budget-limited.
+- Workers that start together can still overshoot together: none of their costs is known yet.
+
+**A call's time starts when its turn comes** (replaces "`limits.subtask_timeout_s` includes
+the time a call waits for its turn"). `claude_print` runs one call at a time, so five workers
+on it had 120 seconds together, and the last ones timed out without having started.
+`limits.question_timeout_s` still covers waiting, so nothing can wait forever. How many calls
+a model runs at once can be set in `models.yaml` (`max_concurrent`); 1 stays the default for
+`claude_print` (ADR-0007 §3).

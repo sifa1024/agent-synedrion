@@ -159,3 +159,21 @@ M3.5 adds `serve` and the first real mode.
 - **A card must have what the A2A spec requires.** The SDK turns any JSON object into a card
   and leaves out what it doesn't know, so `{}` was accepted. The SDK's own check for required
   fields now runs after each fetch.
+
+## Amendment (2026-12-22, M4)
+
+**`agent add` asks which model the external agent runs**, and requires an answer. Without it
+its cost and tier can't be known, so it was always the last choice, however good it was.
+
+- The user names the model. The card's own claim doesn't count (ADR-0004, amended after code
+  review): whoever wrote it could claim anything.
+- The name is looked up in LiteLLM's price map, with suggestions for a typo. The model and its
+  price are stored in `registry.yaml`, because the leader doesn't use LiteLLM.
+- Its tier compares that price with the user's own most expensive model. An external agent
+  never changes the tier of the user's own models.
+- `unknown` is a valid answer, but has to be typed. Such an agent stays `unclassified`, with an
+  unknown price, and only works on subtasks (ADR-0001 amendment). Entries written before this
+  amendment count as `unknown`.
+- **Its cost.** If the agent reports tokens but no cost, the cost is tokens times the stored
+  price, shown as an equivalent and not a bill: we don't know who pays for its calls. If it
+  reports no tokens either, the cost stays unknown.

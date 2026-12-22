@@ -277,3 +277,32 @@ priced at 0. For every other model:
   priced in another way than per token, that cost is used.
 - **A listed or configured price of 0: `fast`**, with a cost of $0. It is free, but it is
   still somebody else's server.
+
+## Amendment (2026-12-22, M4)
+
+**Easy subtasks go to cheap models.** §6 gives every slot the best score, so with Opus, Sonnet
+and Haiku all three workers were Opus: about 5 times the price of one answer, and the "cheap
+models handle easy subtasks" of ADR-0005 never happened.
+
+- The planner marks each subtask `easy` or `hard`. Without a valid mark it is `hard`.
+- For a hard subtask the score is unchanged. For an easy one the `Q(tier)` term is left out, so
+  the cheapest suitable agent wins.
+- The user never has to mark anything.
+
+Estimated cost of one question, with assumed token counts and without reasoning tokens (one
+Opus answer: $0.040):
+
+| Question | Team | Cost |
+|---|---|---|
+| Easy | planner, one cheap worker | $0.021 |
+| Hard, not worth splitting | planner, one strong worker | $0.053 |
+| Broad: one hard part, two easy | planner, three workers, synthesizer | $0.13 |
+
+**LiteLLM's `complexity_router` was considered** for judging difficulty: it is free, local and
+needs no proxy. It scores English keywords, though. "Design a distributed database across three
+regions..." is in its hardest class in English and in its easiest in Chinese, and a hard
+question without technical words is easiest in both. Its other classifiers cost a model call,
+which the planner already is.
+
+**`diversity` counts the whole team.** The planner is picked before the plan exists and the
+workers after it, and the second pick used to start again without knowing the first.

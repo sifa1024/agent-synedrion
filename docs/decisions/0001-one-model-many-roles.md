@@ -70,3 +70,15 @@ An external agent added by card URL (ADR-0002, level 3) has a fixed behaviour we
 ## Open questions
 
 - Should a mode be able to demand "a different model from slot X" (hard diversity constraint), or only score it (soft)? Start soft.
+
+## Amendment (2026-12-22, M4)
+
+**An external agent can play any role, if the user says which model it is** (replaces §7's
+"can only fill slots that match its `role:` tags"). What matters is how capable it is, not who
+runs it. See ADR-0008's amendment of the same date for how the model is named. An agent whose
+model is unknown only works on subtasks, unless the user pins it to another role.
+
+**The user can choose the main agent**: the one that plans and merges (roles `planner` and
+`synthesizer`). `chat --main <agent id>` chooses it for one question, `assignment.pins` for
+every question, and separately per role if wanted. If the chosen agent isn't available, the
+question fails with the reason. It never falls back to another agent silently.

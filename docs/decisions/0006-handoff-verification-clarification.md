@@ -75,3 +75,21 @@ planning, rather than guessing and planning anyway. The CLI chat client must han
 - Should the verifier's verdict be allowed to trigger a retry (send the subtask back to
   a worker) in V1.1, or only surface the verdict to the user? Left for M4/V1.1
   implementation.
+
+## Amendment (2026-12-22, M4)
+
+**Results are never shortened** (replaces `limits.handoff_max_chars` and its summary fallback
+in §1). A summary is one more paid call, and cutting text loses exactly what the user may have
+asked for. Both would also rarely be needed: five results are some 10,000 tokens, and current
+models read 200,000 to 1,000,000.
+
+If merging fails for any reason, such as results too long for the synthesizer, a reached budget
+or an unavailable agent, the user gets every result in full, unmerged, with the reason.
+
+**Subtasks don't depend on each other.** An early sketch had `depends_on`, while the planner
+prompt asks for subtasks that can be answered on their own. Steps that need each other ("find
+the three most used databases, then compare their prices") belong in one subtask, done by one
+worker. Dependencies can come back when a real question needs them.
+
+**A failed worker doesn't fail the question.** The synthesizer gets the other results and is
+told which part is missing. Only if every worker fails does the question fail.

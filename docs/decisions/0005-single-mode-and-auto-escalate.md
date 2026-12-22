@@ -93,3 +93,25 @@ Single mode is implemented (M3.5), with two details §1 left open:
   single mode an unfairly weak baseline.
 - **`leader.default_mode` is `single` until delegate mode exists (M4).** The per-question
   CLI flag arrives with M4 too, when there is a second mode to choose.
+
+## Amendment (2026-12-22, M4)
+
+**`leader.default_mode` is `auto`: the user doesn't have to choose a mode per question.** The
+planner decides, by how many subtasks it returns:
+
+- **One subtask: that worker's result is the answer.** There is nothing to merge, so no
+  synthesizer runs. An easy question then costs less than in single mode, because a cheap model
+  answers it (table in ADR-0004's amendment of the same date).
+- **Several: the full team.**
+
+`auto` means delegate mode when at least two agents are available, and single mode otherwise.
+With one model there is no cheaper one to choose, so a planner would only add its own cost.
+`chat --mode single` or `--mode delegate` overrides it for one question.
+
+This is not §2's auto-escalate: no agent judges its own answer. It also answers the objection
+to "default to `delegate` always" above. The overhead for a simple question is one short
+planner call, not a whole team. Whether answers get *better* is still unproven until the eval
+harness exists (V1.1).
+
+**An invalid plan is retried once**, with what was wrong. If the second is invalid too, the
+question fails and says so. Nothing from an invalid plan ever runs.
