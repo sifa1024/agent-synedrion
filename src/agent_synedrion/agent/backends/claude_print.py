@@ -28,10 +28,6 @@ from agent_synedrion.common.schemas import Usage
 # `limits.subtask_timeout_s` instead.
 _DEFAULT_TIMEOUT_S = 120.0
 
-# ADR-0007 §3: a subscription CLI is a shared, rate-limited resource in a way a paid API
-# key usually isn't -- cap how many `claude` processes this backend runs at once.
-_DEFAULT_MAX_CONCURRENT = 1
-
 # `--restricted` alone is not enough: it leaves WebSearch, Write, Skill and others on offer,
 # and still loads MCP servers. `--tools ""` and `--strict-mcp-config` remove both.
 _SANDBOX_FLAGS = ("--restricted", "--strict-mcp-config", "--tools", "")
@@ -134,7 +130,7 @@ class ClaudePrintBackend(Backend):
         *,
         model: str,
         timeout: float = _DEFAULT_TIMEOUT_S,
-        max_concurrent: int = _DEFAULT_MAX_CONCURRENT,
+        max_concurrent: int = 1,
     ) -> None:
         self._model = model
         self._timeout = timeout

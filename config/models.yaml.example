@@ -18,6 +18,7 @@ models:
   #   backend: claude_print
   #   litellm: claude-<name>-<version>  # the full name; `sonnet` moves with every release
   #   pricing_ref: anthropic/<model-id> # only if `agent list` finds no price for that name
+  #   max_concurrent: 2                 # how many it answers at once; 1 for Claude Code, else 2
 
   # Claude through the API instead, paid per call with your own key.
   # - id: claude-api

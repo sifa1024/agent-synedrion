@@ -241,6 +241,20 @@ async def test_subtasks_leave_money_for_merging(settings: Settings) -> None:
     assert agents.by_role("worker") == []
 
 
+async def test_waiting_subtask_sees_what_the_ones_before_it_cost(settings: Settings) -> None:
+    """0.1 for the plan and 0.1 for one worker: the next would be over the share (0.175)."""
+    agents = _Agents(cost_usd=0.1, planner=[_plan("easy", "easy")], synthesizer=["merged"])
+    models = [model.model_copy(update={"max_concurrent": 1}) for model in MODELS]
+
+    task = await _ask(settings, agents, models=models)
+
+    assert _answer(task) == "merged"
+    assert agents.by_role("worker") == ["cheap"]
+    assert "worker_budget_share" in _notes(task)
+    report = CostReport.model_validate(MessageToDict(task.artifacts[0].metadata)[COST_REPORT])
+    assert len(report.calls) == 3  # the one that never ran isn't listed
+
+
 async def test_subtasks_leave_one_call_for_merging(settings: Settings) -> None:
     settings.limits.max_calls_per_question = 3
     agents = _Agents(planner=[_plan("easy", "easy")], synthesizer=["merged"])

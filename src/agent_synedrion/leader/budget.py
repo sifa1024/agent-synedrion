@@ -21,7 +21,8 @@ class Ledger:
 
     def start_call(self, *, keep_reserve: bool = False) -> None:
         """Claims one call, or raises `LimitReached`. Claiming before the call is sent is
-        what keeps calls that run at the same time from all slipping under the limit.
+        what keeps calls that run at the same time from all slipping under the limit. A call
+        that has to wait claims when its turn comes: the ones before it may have cost a lot.
 
         `keep_reserve` is for a call whose result still has to be merged: it leaves money
         and one call for that.

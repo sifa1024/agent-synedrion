@@ -12,7 +12,7 @@ import os
 import re
 from collections.abc import Iterable
 from pathlib import Path
-from typing import Annotated, Literal, Self
+from typing import Annotated, Any, Literal, Self
 
 import yaml
 from dotenv import dotenv_values
@@ -208,6 +208,13 @@ def load_role(roles_dir: Path, role_id: str) -> RoleConfig:
     return _load(roles_dir / f"{role_id}.yaml", RoleConfig)
 
 
+def _default_max_concurrent(entry: dict[str, Any]) -> int:
+    """One `claude -p` at a time: a subscription's limits are shared with the user's own work
+    (ADR-0007 §3).
+    """
+    return 1 if entry.get("backend") == "claude_print" else 2
+
+
 class ModelEntry(BaseModel):
     """One line of `config/models.yaml`: a model the user has added.
 
@@ -227,6 +234,7 @@ class ModelEntry(BaseModel):
     pricing: Price | None = None  # overrides whatever LiteLLM's metadata says (ADR-0002 §2)
     pricing_ref: str | None = None
     tier: str | None = None
+    max_concurrent: int = Field(default_factory=_default_max_concurrent, ge=1)
     labels_add: list[Label] = []
 
     @model_validator(mode="after")

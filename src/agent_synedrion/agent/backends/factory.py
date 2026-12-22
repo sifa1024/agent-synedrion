@@ -25,7 +25,9 @@ def build_backend_for_entry(
     no retry logic of its own to apply it to.
     """
     if entry.backend == "claude_print":
-        return ClaudePrintBackend(model=entry.litellm, timeout=timeout)
+        return ClaudePrintBackend(
+            model=entry.litellm, timeout=timeout, max_concurrent=entry.max_concurrent
+        )
     if num_retries is None:
         return build_litellm(entry, profile, timeout=timeout)
     return build_litellm(entry, profile, timeout=timeout, num_retries=num_retries)

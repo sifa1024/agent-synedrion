@@ -113,7 +113,8 @@ up, and their paid results could not be merged any more.
   `limits.budget_cap_usd`, and one call of `limits.max_calls_per_question` is kept back too.
 - Merging is checked against the full cap. If that is reached as well, no model is called: the
   user gets every result in full, unmerged, marked as budget-limited.
-- Workers that start together can still overshoot together: none of their costs is known yet.
+- A worker that has to wait for its turn is checked when the turn comes. Workers that start
+  together can still overshoot together: none of their costs is known yet.
 
 **A call's time starts when its turn comes** (replaces "`limits.subtask_timeout_s` includes
 the time a call waits for its turn"). `claude_print` runs one call at a time, so five workers

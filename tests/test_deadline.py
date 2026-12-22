@@ -2,6 +2,8 @@
 
 - an agent stops retrying when the leader gives up on the call.
 - a call still queued behind another one at that point never starts.
+- time spent waiting for the leader to send a call doesn't count: `max_concurrent` says how
+  many calls an agent gets at once.
 - when the question's own time runs out first, that is what counts.
 """
 
@@ -54,7 +56,7 @@ class _OneAtATime(Backend):
         return BackendReply(output_text="late", usage=DEFAULT_USAGE, cost_usd=0.01)
 
 
-def _agent(backend: Backend) -> tuple[Registry, ClientPool]:
+def _agent(backend: Backend, *, max_concurrent: int = 2) -> tuple[Registry, ClientPool]:
     price = Price(input_per_mtok=1, output_per_mtok=1)
     [profile] = build_profiles([ModelEntry(id="a", litellm="acme/x", pricing=price)])
     card = build_agent_card(profile, base_url=BASE_URL)
@@ -62,10 +64,8 @@ def _agent(backend: Backend) -> tuple[Registry, ClientPool]:
         id="a",
         base_url=BASE_URL,
         trust="internal",
-        token_env=None,
-        labels_add=(),
+        max_concurrent=max_concurrent,
         available=True,
-        unavailable_reason=None,
         card=card,
     )
     registry = Registry([entry])
@@ -104,6 +104,16 @@ async def test_queued_call_never_starts_after_the_leader_gave_up() -> None:
     assert (await running).succeeded
     assert await _requests_after(lambda: backend.paid_requests) == 0
     assert backend.paid_requests == 1
+
+
+async def test_waiting_for_a_turn_does_not_count() -> None:
+    backend = _OneAtATime()
+    _registry, pool = _agent(backend, max_concurrent=1)
+
+    calls = [pool.send("a", role="r", role_prompt="p", text="?", timeout=1) for _ in range(3)]
+    replies = await asyncio.gather(*calls)  # 0.6s each, so 1.8s together
+
+    assert [reply.error for reply in replies] == [None, None, None]
 
 
 async def test_question_timeout_also_stops_the_agent(settings: Settings) -> None:

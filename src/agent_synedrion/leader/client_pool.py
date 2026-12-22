@@ -1,8 +1,8 @@
 """A2A clients for registered agents (ADR-0001 §2, M3).
 
 - One httpx client (and so one connection) per agent id, built lazily and reused.
-- A per-call timeout and a per-agent concurrency cap (`asyncio.Semaphore`). The timeout
-  includes waiting for a turn, and the agent is told when it ends, so that it stops too.
+- A per-agent concurrency cap (`asyncio.Semaphore`), and a timeout that starts when it is the
+  call's turn. The agent is told when its time ends, so that it stops too.
 - A failed, timed-out, or non-completed send never raises out of `send()`: it comes back
   as `ClientReply(succeeded=False, error=...)`. An agent's unavailability is data to act
   on, not a crash -- true for an untrusted external agent, and just as true for an
@@ -13,7 +13,7 @@ import asyncio
 import math
 import os
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 from uuid import uuid4
@@ -35,8 +35,6 @@ from agent_synedrion.common.metadata import (
 from agent_synedrion.common.schemas import Price, Usage
 from agent_synedrion.http_client import proxy_mounts
 from agent_synedrion.leader.registry import Registry, RegistryEntry
-
-_DEFAULT_MAX_CONCURRENT_PER_AGENT = 2
 
 
 @dataclass(frozen=True)
@@ -108,21 +106,19 @@ class ClientPool:
         registry: Registry,
         *,
         internal_token: str,
-        max_concurrent_per_agent: int = _DEFAULT_MAX_CONCURRENT_PER_AGENT,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self._registry = registry
         self._internal_token = internal_token
-        self._max_concurrent_per_agent = max_concurrent_per_agent
         self._transport = transport
         self._semaphores: dict[str, asyncio.Semaphore] = {}
         self._httpx_clients: dict[str, httpx.AsyncClient] = {}
 
-    def _semaphore(self, agent_id: str) -> asyncio.Semaphore:
-        semaphore = self._semaphores.get(agent_id)
+    def _semaphore(self, entry: RegistryEntry) -> asyncio.Semaphore:
+        semaphore = self._semaphores.get(entry.id)
         if semaphore is None:
-            semaphore = asyncio.Semaphore(self._max_concurrent_per_agent)
-            self._semaphores[agent_id] = semaphore
+            semaphore = asyncio.Semaphore(entry.max_concurrent)
+            self._semaphores[entry.id] = semaphore
         return semaphore
 
     def _bearer_token(self, entry: RegistryEntry) -> str | None:
@@ -156,27 +152,31 @@ class ClientPool:
         timeout: float,  # noqa: ASYNC109 -- the leader sets this per call (ADR-0003 §4-§5)
         context_id: str | None = None,
         question_deadline: float = math.inf,
+        on_turn: Callable[[], None] = lambda: None,
     ) -> ClientReply:
         """`question_deadline` is a Unix time: when the whole question is stopped, which can be
-        before `timeout` is over.
+        before `timeout` is over. `on_turn` runs right before the call is sent; if it raises,
+        nothing is sent and the error is the caller's.
         """
         entry = self._registry.by_id(agent_id)
         if entry is None or not entry.available or entry.card is None:
             return _unavailable(f"agent not available: {agent_id}")
 
-        deadline = min(time.time() + timeout, question_deadline)
-        try:
-            async with asyncio.timeout(timeout), self._semaphore(agent_id):
-                return await self._send_once(
-                    entry,
-                    text=text,
-                    context_id=context_id,
-                    metadata={ROLE: role, ROLE_PROMPT: role_prompt, DEADLINE: deadline},
-                )
-        except TimeoutError:
-            return _unavailable(f"{agent_id} did not respond within {timeout}s")
-        except Exception as error:  # noqa: BLE001 -- an agent's failure is data, not a crash
-            return _unavailable(f"{agent_id}: {error}")
+        async with self._semaphore(entry):
+            on_turn()
+            deadline = min(time.time() + timeout, question_deadline)
+            try:
+                async with asyncio.timeout(timeout):
+                    return await self._send_once(
+                        entry,
+                        text=text,
+                        context_id=context_id,
+                        metadata={ROLE: role, ROLE_PROMPT: role_prompt, DEADLINE: deadline},
+                    )
+            except TimeoutError:
+                return _unavailable(f"{agent_id} did not respond within {timeout:g}s")
+            except Exception as error:  # noqa: BLE001 -- an agent's failure is data, not a crash
+                return _unavailable(f"{agent_id}: {error}")
 
     async def _send_once(
         self,

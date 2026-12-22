@@ -62,7 +62,13 @@ class QuestionRun:
         a limit is reached; a failed call comes back as a reply with `succeeded=False`.
         `keep_reserve`: see `Ledger.start_call`.
         """
-        self._ledger.start_call(keep_reserve=keep_reserve)
+        started = False
+
+        def start() -> None:
+            nonlocal started
+            self._ledger.start_call(keep_reserve=keep_reserve)
+            started = True
+
         cost = CallCost(agent_id=assignment.agent_id, role=role.id, usage=None, cost_usd=None)
         try:
             reply = await self._client_pool.send(
@@ -72,6 +78,7 @@ class QuestionRun:
                 text=text,
                 timeout=self._settings.limits.subtask_timeout_s,
                 question_deadline=self._deadline,
+                on_turn=start,
             )
             cost = cost.model_copy(
                 update={
@@ -85,7 +92,8 @@ class QuestionRun:
         finally:
             # Also when the question is stopped during the call: it may have been paid for, so
             # it is reported, with an unknown cost.
-            self._ledger.record(cost)
+            if started:
+                self._ledger.record(cost)
         return reply
 
     def cost_report(self) -> CostReport:

@@ -3,6 +3,7 @@
 - `config/agent_synedrion.yaml`, every mode and every role it ships with are valid.
 - models.yaml and registry.yaml may be missing or list nothing.
 - a server can't be configured to listen beyond this machine (AGENTS.md §7).
+- Claude Code gets one call at a time by default, other models two.
 - IPv6 is refused with a message that says what to use: `serve` can't handle it.
 - a limit can't be zero, negative or infinite, which would switch it off.
 - a wrong file is explained by file, line and field, never by its content: a key pasted in
@@ -25,6 +26,7 @@ from typer.testing import CliRunner
 from agent_synedrion.cli import app
 from agent_synedrion.config import (
     ConfigError,
+    ModelEntry,
     Settings,
     load_external_agents,
     load_mode,
@@ -56,6 +58,15 @@ def test_no_models_and_no_external_agents_is_valid(tmp_path: Path, content: str 
 
     assert load_model_entries(path) == []
     assert load_external_agents(path) == []
+
+
+def test_claude_code_answers_one_call_at_a_time_unless_the_user_says_so() -> None:
+    entries = [
+        ModelEntry(id="a", litellm="acme/x"),
+        ModelEntry(id="b", litellm="sonnet", backend="claude_print"),
+        ModelEntry(id="c", litellm="sonnet", backend="claude_print", max_concurrent=3),
+    ]
+    assert [entry.max_concurrent for entry in entries] == [2, 1, 3]
 
 
 @pytest.mark.parametrize("address", ["0.0.0.0", "192.168.1.10", "::"])  # noqa: S104

@@ -49,6 +49,7 @@ class RegistryEntry:
     card: AgentCard | None = None
     named_model: str | None = None
     named_price: Price | None = None
+    max_concurrent: int = 2  # how many calls it gets at once; more wait for their turn
 
     def tags(self) -> frozenset[str]:
         """Every label on this agent: its card's skill tags, plus any `labels_add`.
@@ -178,7 +179,12 @@ async def build_registry(
     internal = await asyncio.gather(
         *(
             _with_card(
-                RegistryEntry(id=model.id, base_url=base_url, trust="internal"),
+                RegistryEntry(
+                    id=model.id,
+                    base_url=base_url,
+                    trust="internal",
+                    max_concurrent=model.max_concurrent,
+                ),
                 card_url=f"{base_url}.well-known/agent-card.json",
                 bearer_token=internal_token,
                 transport=transport,

@@ -85,14 +85,11 @@ def _pool(
     card: object,
     *,
     transport: httpx.ASGITransport,
-    max_concurrent: int = 2,
     trust: Literal["internal", "external"] = "internal",
     price: Price | None = None,
 ) -> ClientPool:
     registry = _registry(card, trust=trust, price=price)
-    return ClientPool(
-        registry, internal_token=TOKEN, max_concurrent_per_agent=max_concurrent, transport=transport
-    )
+    return ClientPool(registry, internal_token=TOKEN, transport=transport)
 
 
 async def test_successful_send_maps_usage_and_cost() -> None:
@@ -186,7 +183,7 @@ async def test_concurrent_sends_are_capped_per_agent() -> None:
     backend = _ConcurrencyTrackingBackend()
     app = build_host_app({AGENT_ID: (card, backend)}, token=TOKEN)
     transport = httpx.ASGITransport(app=app)
-    pool = _pool(card, transport=transport, max_concurrent=2)
+    pool = _pool(card, transport=transport)
 
     await asyncio.gather(
         *(
