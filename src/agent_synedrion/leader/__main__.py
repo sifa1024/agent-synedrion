@@ -11,7 +11,7 @@ import os
 import httpx
 import uvicorn
 
-from agent_synedrion.common.settings import (
+from agent_synedrion.config import (
     MODELS_PATH,
     MODES_DIR,
     REGISTRY_PATH,

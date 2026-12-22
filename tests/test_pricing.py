@@ -27,7 +27,7 @@ from agent_synedrion.agent.backends.base import BackendMessage
 from agent_synedrion.agent.backends.litellm_sdk import build_backend
 from agent_synedrion.agent.profile import build_profiles
 from agent_synedrion.common.schemas import Price
-from agent_synedrion.common.settings import ModelEntry
+from agent_synedrion.config import ModelEntry
 
 _REF_INFO = {
     "input_cost_per_token": 5e-6,

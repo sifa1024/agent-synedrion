@@ -20,7 +20,7 @@ import os
 # remote fetch can silently fall back to the bundled map on failure, so the same machine
 # could tier the same models differently across runs. A fixed assignment, not
 # `setdefault`: this is the project's policy, not a value that yields to the user's own
-# shell (contrast `common.settings.load_dotenv`, which deliberately does yield).
+# shell (contrast `config.load_dotenv`, which deliberately does yield).
 os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] = "True"
 
 from dataclasses import dataclass
@@ -33,7 +33,7 @@ from litellm.types.utils import ModelInfo
 
 from agent_synedrion.common.labels import validate_label
 from agent_synedrion.common.schemas import Price
-from agent_synedrion.common.settings import ModelEntry
+from agent_synedrion.config import ModelEntry
 
 # Every path that can reach LiteLLM builds a profile first (a backend needs one to be
 # built at all), so this is the one guaranteed-first place for process-wide LiteLLM

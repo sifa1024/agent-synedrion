@@ -2,7 +2,7 @@
 
 import pytest
 
-from agent_synedrion.common.settings import Settings
+from agent_synedrion.config import Settings
 
 
 @pytest.fixture

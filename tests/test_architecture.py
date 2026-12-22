@@ -14,10 +14,10 @@ import agent_synedrion
 SRC = Path(__file__).resolve().parents[1] / "src" / "agent_synedrion"
 
 
-def _imported_modules(package_dir: Path) -> set[str]:
-    """Every absolute module name imported anywhere under package_dir."""
+def _imported_modules(target: Path) -> set[str]:
+    """Every absolute module name imported by a module, or anywhere under a package."""
     names: set[str] = set()
-    for path in package_dir.rglob("*.py"):
+    for path in [target] if target.is_file() else target.rglob("*.py"):
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
@@ -55,14 +55,14 @@ def test_common_imports_no_package_with_logic() -> None:
     assert not offenders, f"common holds shared contracts only, found: {offenders}"
 
 
-@pytest.mark.parametrize("package", ["a2a", "middleware"])
-def test_packages_used_by_both_sides_import_neither(package: str) -> None:
+@pytest.mark.parametrize("name", ["a2a", "middleware", "config.py"])
+def test_code_used_by_both_sides_imports_neither(name: str) -> None:
     offenders = {
         m
-        for m in _imported_modules(SRC / package)
+        for m in _imported_modules(SRC / name)
         if m.startswith(("agent_synedrion.agent", "agent_synedrion.leader"))
     }
-    assert not offenders, f"{package} must not depend on either side, found: {offenders}"
+    assert not offenders, f"{name} must not depend on either side, found: {offenders}"
 
 
 def test_cli_and_leader_start_without_litellm() -> None:

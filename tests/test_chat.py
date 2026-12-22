@@ -14,7 +14,7 @@ from agent_synedrion import cli
 from agent_synedrion.chat import Answer, ChatError, ask, cost_lines, fetch_leader_card, printable
 from agent_synedrion.cli import app
 from agent_synedrion.common.schemas import CallCost, CostReport, Usage
-from agent_synedrion.common.settings import Settings
+from agent_synedrion.config import Settings
 from agent_synedrion.leader.client_pool import ClientPool
 from agent_synedrion.leader.errors import QuestionError
 from agent_synedrion.leader.modes.base import Mode

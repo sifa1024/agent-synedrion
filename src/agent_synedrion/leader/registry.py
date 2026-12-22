@@ -24,7 +24,7 @@ from pydantic import ValidationError
 
 from agent_synedrion.common.metadata import PRICING_EXTENSION_URI
 from agent_synedrion.common.schemas import Price
-from agent_synedrion.common.settings import load_external_agents, load_model_entries
+from agent_synedrion.config import load_external_agents, load_model_entries
 
 
 @dataclass(frozen=True)

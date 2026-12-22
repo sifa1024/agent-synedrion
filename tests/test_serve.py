@@ -16,7 +16,7 @@ from agent_synedrion.agent.__main__ import build_agents
 from agent_synedrion.agent.backends.claude_print import ClaudePrintBackend
 from agent_synedrion.agent.backends.litellm_sdk import LiteLLMBackend
 from agent_synedrion.cli import app
-from agent_synedrion.common.settings import ExternalAgentEntry, ModelEntry, Settings
+from agent_synedrion.config import ExternalAgentEntry, ModelEntry, Settings
 from agent_synedrion.serve import ServeError, leader_environment, run_services
 
 CONFIG = Path(__file__).resolve().parents[1] / "config"

@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from agent_synedrion.common.settings import Settings, load_mode, load_role, load_settings
+from agent_synedrion.config import Settings, load_mode, load_role, load_settings
 
 CONFIG = Path(__file__).resolve().parents[1] / "config"
 

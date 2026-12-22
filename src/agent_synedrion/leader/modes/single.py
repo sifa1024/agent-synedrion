@@ -6,7 +6,7 @@ and the baseline that any claim about delegate mode has to beat.
 
 from pathlib import Path
 
-from agent_synedrion.common.settings import load_mode, load_role
+from agent_synedrion.config import load_mode, load_role
 from agent_synedrion.leader.assignment import Slot
 from agent_synedrion.leader.errors import AgentCallFailed
 from agent_synedrion.leader.modes.base import Mode

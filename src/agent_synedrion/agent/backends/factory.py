@@ -8,7 +8,7 @@ from agent_synedrion.agent.backends.base import Backend
 from agent_synedrion.agent.backends.claude_print import ClaudePrintBackend
 from agent_synedrion.agent.backends.litellm_sdk import build_backend as build_litellm
 from agent_synedrion.agent.profile import ModelProfile
-from agent_synedrion.common.settings import ModelEntry
+from agent_synedrion.config import ModelEntry
 
 
 def build_backend_for_entry(

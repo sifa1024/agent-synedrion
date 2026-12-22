@@ -21,7 +21,7 @@ from agent_synedrion.agent.backends.fake import FakeBackend
 from agent_synedrion.agent.card import build_agent_card
 from agent_synedrion.agent.host import build_host_app
 from agent_synedrion.agent.profile import build_profiles
-from agent_synedrion.common.settings import ModelEntry
+from agent_synedrion.config import ModelEntry
 from agent_synedrion.leader.registry import build_registry
 
 TOKEN = "internal-test-token"  # noqa: S105 -- not a real secret, test fixture only

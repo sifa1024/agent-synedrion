@@ -29,7 +29,7 @@ from rich.table import Table
 
 from agent_synedrion.chat import ChatError, ask, cost_lines, fetch_leader_card
 from agent_synedrion.common.labels import validate_label
-from agent_synedrion.common.settings import (
+from agent_synedrion.config import (
     ENV_PATH,
     MODELS_PATH,
     REGISTRY_PATH,

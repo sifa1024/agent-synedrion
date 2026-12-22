@@ -13,7 +13,7 @@ import pytest
 from a2a.client import A2ACardResolver, ClientConfig, ClientFactory
 from a2a.types import Message, Part, Role, SendMessageRequest, TaskState
 
-from agent_synedrion.common.settings import Settings
+from agent_synedrion.config import Settings
 from agent_synedrion.leader.client_pool import ClientPool
 from agent_synedrion.leader.modes.base import Mode
 from agent_synedrion.leader.registry import Registry

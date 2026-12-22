@@ -14,7 +14,7 @@ from agent_synedrion.agent.backends.factory import build_backend_for_entry
 from agent_synedrion.agent.card import build_agent_card
 from agent_synedrion.agent.host import build_host_app
 from agent_synedrion.agent.profile import build_profiles
-from agent_synedrion.common.settings import (
+from agent_synedrion.config import (
     MODELS_PATH,
     SETTINGS_PATH,
     ModelEntry,

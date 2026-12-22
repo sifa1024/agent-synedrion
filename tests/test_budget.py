@@ -8,7 +8,7 @@
 import pytest
 
 from agent_synedrion.common.schemas import CallCost
-from agent_synedrion.common.settings import Settings
+from agent_synedrion.config import Settings
 from agent_synedrion.leader.budget import Ledger
 from agent_synedrion.leader.errors import LimitReached
 

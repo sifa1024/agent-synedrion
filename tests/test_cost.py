@@ -25,7 +25,7 @@ from agent_synedrion.agent.card import build_agent_card
 from agent_synedrion.agent.host import build_host_app
 from agent_synedrion.agent.profile import build_profiles
 from agent_synedrion.common.metadata import COST_USD, ROLE, ROLE_PROMPT
-from agent_synedrion.common.settings import ModelEntry
+from agent_synedrion.config import ModelEntry
 
 TOKEN = "test-token"  # noqa: S105 -- not a real secret, just this test's fixed bearer token
 AGENT_ID = "frontier-model"

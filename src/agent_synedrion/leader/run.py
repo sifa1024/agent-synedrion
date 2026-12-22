@@ -7,7 +7,7 @@ call that skips the limits or goes missing from the cost report (AGENTS.md §7).
 from collections.abc import Sequence
 
 from agent_synedrion.common.schemas import Assignment, CallCost, CostReport
-from agent_synedrion.common.settings import RoleConfig, Settings
+from agent_synedrion.config import RoleConfig, Settings
 from agent_synedrion.leader.assignment import Slot, assign
 from agent_synedrion.leader.budget import Ledger
 from agent_synedrion.leader.client_pool import ClientPool, ClientReply

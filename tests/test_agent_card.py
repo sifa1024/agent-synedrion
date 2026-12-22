@@ -27,7 +27,7 @@ from agent_synedrion.common.metadata import (
     USAGE,
 )
 from agent_synedrion.common.schemas import Price
-from agent_synedrion.common.settings import ModelEntry
+from agent_synedrion.config import ModelEntry
 
 TOKEN = "test-token"  # noqa: S105 -- not a real secret, just this test's fixed bearer token
 

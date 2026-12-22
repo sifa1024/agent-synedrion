@@ -17,7 +17,7 @@ from litellm.types.utils import CostPerToken
 from agent_synedrion.agent.backends.base import Backend, BackendMessage, BackendReply
 from agent_synedrion.agent.profile import ModelProfile
 from agent_synedrion.common.schemas import Usage
-from agent_synedrion.common.settings import ModelEntry
+from agent_synedrion.config import ModelEntry
 
 # Effort presets (ADR-0003) are deferred to V2; this fixed value is the V1 stand-in
 # for every model with cap:reasoning until effort becomes user-configurable.

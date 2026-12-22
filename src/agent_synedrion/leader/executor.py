@@ -15,7 +15,7 @@ from a2a.server.tasks import TaskUpdater
 from a2a.types import Part
 
 from agent_synedrion.common.metadata import COST_REPORT, COST_USD, TEAM
-from agent_synedrion.common.settings import Settings
+from agent_synedrion.config import Settings
 from agent_synedrion.leader.client_pool import ClientPool
 from agent_synedrion.leader.errors import QuestionError
 from agent_synedrion.leader.modes.base import Mode

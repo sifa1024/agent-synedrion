@@ -13,7 +13,7 @@ import pytest
 from a2a.types import AgentCapabilities, AgentCard, AgentExtension, AgentSkill
 
 from agent_synedrion.common.metadata import PRICING_EXTENSION_URI
-from agent_synedrion.common.settings import Settings
+from agent_synedrion.config import Settings
 from agent_synedrion.leader.assignment import Slot, assign
 from agent_synedrion.leader.errors import AssignmentError
 from agent_synedrion.leader.registry import Registry, RegistryEntry

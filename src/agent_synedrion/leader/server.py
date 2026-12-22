@@ -13,7 +13,7 @@ from starlette.middleware import Middleware
 
 from agent_synedrion.a2a.agent_card import build_card
 from agent_synedrion.a2a.server import build_a2a_app
-from agent_synedrion.common.settings import Settings
+from agent_synedrion.config import Settings
 from agent_synedrion.leader.client_pool import ClientPool
 from agent_synedrion.leader.executor import LeaderAgentExecutor
 from agent_synedrion.leader.modes.base import Mode

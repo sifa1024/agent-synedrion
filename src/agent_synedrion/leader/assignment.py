@@ -14,7 +14,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from agent_synedrion.common.schemas import Assignment
-from agent_synedrion.common.settings import AssignmentSettings
+from agent_synedrion.config import AssignmentSettings
 from agent_synedrion.leader.errors import AssignmentError
 from agent_synedrion.leader.registry import Registry, RegistryEntry
 

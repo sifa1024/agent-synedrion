@@ -13,7 +13,7 @@ import yaml
 from a2a.client import A2ACardResolver, AgentCardResolutionError
 from a2a.types import AgentCard
 
-from agent_synedrion.common.settings import ExternalAgentEntry
+from agent_synedrion.config import ExternalAgentEntry
 from agent_synedrion.middleware.loopback_auth import is_loopback_host
 
 

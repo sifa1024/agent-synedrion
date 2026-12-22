@@ -26,7 +26,7 @@ from agent_synedrion.agent.host import build_host_app
 from agent_synedrion.agent.profile import build_profiles
 from agent_synedrion.common.metadata import COST_REPORT, COST_USD, TEAM
 from agent_synedrion.common.schemas import CostReport, Price
-from agent_synedrion.common.settings import ModelEntry, Settings
+from agent_synedrion.config import ModelEntry, Settings
 from agent_synedrion.leader.client_pool import ClientPool
 from agent_synedrion.leader.modes.single import SingleMode
 from agent_synedrion.leader.registry import Registry, RegistryEntry

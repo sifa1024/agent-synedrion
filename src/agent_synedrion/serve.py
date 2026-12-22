@@ -15,7 +15,7 @@ from types import FrameType
 
 import httpx
 
-from agent_synedrion.common.settings import (
+from agent_synedrion.config import (
     ExternalAgentEntry,
     ModelEntry,
     ServiceSettings,

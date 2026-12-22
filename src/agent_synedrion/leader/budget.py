@@ -7,7 +7,7 @@
 """
 
 from agent_synedrion.common.schemas import CallCost, CostReport
-from agent_synedrion.common.settings import Limits
+from agent_synedrion.config import Limits
 from agent_synedrion.leader.errors import LimitReached
 
 
