@@ -4,7 +4,8 @@ The one test that starts real processes, because these can only go wrong there:
 
 - a question reaches the agent and its answer and cost come back.
 - an agent that fails gives the user a reason, and the log no stack trace.
-- the leader process has no model key in its environment.
+- the leader process has no model key in its environment, from `.env` or from the shell.
+- a proxy set in the shell is not used between our own processes.
 - stopping `serve` leaves nothing running, not even a `claude` in the middle of a call.
 
 `claude` is a stand-in script: no real model, no subscription used.
@@ -87,6 +88,10 @@ def serving(project: Path) -> Iterator[subprocess.Popen[bytes]]:
     environment = {
         name: value for name, value in os.environ.items() if name != "AGENT_SYNEDRION_TOKEN"
     }
+    environment["OPENAI_API_KEY"] = "not-a-real-key"  # exported in the shell, in no config file
+    # Nothing listens there: a request to our own servers that went through it would fail.
+    for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
+        environment[name] = "http://127.0.0.1:9"
     environment["PATH"] = f"{project / 'bin'}{os.pathsep}{environment['PATH']}"
     log = project / "serve.log"
     with log.open("wb") as output:
@@ -124,7 +129,8 @@ async def test_serve_answers_isolates_keys_and_leaves_nothing_running(
         for name in ("agent_synedrion.agent", "agent_synedrion.leader")
     )
     assert "SOME_API_KEY=" in agent_env
-    assert "SOME_API_KEY=" not in leader_env
+    for name in ("SOME_API_KEY", "OPENAI_API_KEY"):
+        assert f"{name}=" not in leader_env
 
     raw = yaml.safe_load((project / "config" / "agent_synedrion.yaml").read_text())
     leader_url = f"http://127.0.0.1:{raw['leader']['port']}"

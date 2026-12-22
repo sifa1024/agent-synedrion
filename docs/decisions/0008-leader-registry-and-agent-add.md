@@ -130,3 +130,19 @@ M3.5 adds `serve` and the first real mode.
   instead of the raw client pool so that no mode can skip the limits.
 - **Costs reported by agents are validated.** A negative, non-finite or non-numeric
   `cost_usd` is treated as unknown; a negative one would otherwise raise the budget cap.
+
+## Amendment (2026-12-22, after code review)
+
+- **The leader's environment is an allowlist.** The amendment above removed the variables
+  named in `.env` or in a `key_env`. That missed a key exported in the shell for a model
+  without a `key_env`: LiteLLM finds those by their usual name, so nothing in our config
+  mentions them. `serve` now passes the leader only what Python needs to run, proxy and
+  certificate settings, and the bearer tokens for calling agents.
+- **§4 covers the whole card, every time it is fetched.** The card's own URLs decide where
+  questions and tokens go, and they were not checked. Now every URL in a card must be
+  `https`, or `http` on this machine, and the agent must answer on the server the user
+  registered: same scheme, host and port. Otherwise the card is refused, also when the agent
+  has no token, because the question itself would go there too. Cost: an agent whose card and
+  API are on different servers can't be added. Redirects are not followed.
+- **Requests to this machine never use a proxy.** `httpx` applies `HTTP_PROXY` to loopback
+  addresses as well, which handed the shared token to the proxy.

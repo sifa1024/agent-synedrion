@@ -4,15 +4,23 @@
 - models.yaml and registry.yaml may be missing or list nothing.
 - a server can't be configured to listen beyond this machine (AGENTS.md §7).
 - a limit can't be zero, negative or infinite, which would switch it off.
+- a wrong file is explained by file, line and field, never by its content: a key pasted in
+  the wrong place must not end up on screen.
 """
 
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 from pydantic import ValidationError
+from typer.testing import CliRunner
 
+from agent_synedrion.cli import app
 from agent_synedrion.config import (
+    ConfigError,
     Settings,
     load_external_agents,
     load_mode,
@@ -65,3 +73,127 @@ def test_limits_cannot_be_switched_off(settings: Settings, limit: str, value: An
     raw["limits"][limit] = value
     with pytest.raises(ValidationError):
         Settings.model_validate(raw)
+
+
+SECRET = "sk-secret-value"  # noqa: S105 -- not a real key
+_SETTINGS = (CONFIG / "agent_synedrion.yaml").read_text(encoding="utf-8")
+_REGISTRY = "external_agents:\n  - id: r\n    card_url: https://agent.example/card.json\n"
+
+
+def _project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, **files: str) -> None:
+    """A project folder with a token, one model, and `files` (name without .yaml: content)."""
+    models = "models:\n  - {id: a, litellm: sonnet, backend: claude_print}\n"
+    (tmp_path / "config").mkdir()
+    for name, content in {"agent_synedrion": _SETTINGS, "models": models, **files}.items():
+        (tmp_path / "config" / f"{name}.yaml").write_text(content, encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("AGENT_SYNEDRION_TOKEN", "test-token")
+
+
+@pytest.mark.parametrize(
+    ("command", "name", "content", "where"),
+    [
+        (
+            ["serve"],
+            "registry",
+            f"{_REGISTRY}    token: {SECRET}\n",
+            "line 4: external_agents.0.token",
+        ),
+        (
+            ["serve"],
+            "registry",
+            f"{_REGISTRY}    trust: {SECRET}\n",
+            "line 4: external_agents.0.trust",
+        ),
+        (
+            ["serve"],
+            "registry",
+            f"{_REGISTRY}    labels_add: [{SECRET}]\n",
+            "external_agents.0.labels_add",
+        ),
+        (
+            ["serve"],
+            "registry",
+            f"{_REGISTRY}    labels_add: [{SECRET}:x]\n",
+            "external_agents.0.labels_add",
+        ),
+        (["serve"], "registry", f"{_REGISTRY}    {SECRET}: x\n", "line 4: external_agents.0.?"),
+        (["serve"], "registry", f"{_REGISTRY}  bad: [{SECRET}\n", "registry.yaml, line"),
+        (["serve"], "registry", f"- {SECRET}\n", "registry.yaml, line 1: the whole file"),
+        (
+            ["agent", "add", "http://127.0.0.1:9/card.json"],
+            "registry",
+            f"a: b: {SECRET}\n",
+            "line 1",
+        ),
+        (
+            ["serve"],
+            "models",
+            f"models:\n  - id: a\n    litellm: [{SECRET}]\n",
+            "line 3: models.0.litellm",
+        ),
+        (
+            ["doctor"],
+            "models",
+            f"models:\n  - &x {{id: a}}\n  - *{SECRET}\n",
+            "models.yaml, line 3",
+        ),
+        (
+            ["agent", "list"],
+            "models",
+            f"models:\n- {{id: a, litellm: b, labels_add: [{SECRET}]}}\n",
+            "line 2",
+        ),
+        (["chat"], "agent_synedrion", _SETTINGS.replace("127.0.0.1", SECRET), "leader.bind"),
+    ],
+)
+def test_wrong_file_is_explained_without_its_content(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    command: list[str],
+    name: str,
+    content: str,
+    where: str,
+) -> None:
+    _project(tmp_path, monkeypatch, **{name: content})
+
+    result = CliRunner().invoke(app, command)
+
+    assert isinstance(result.exception, SystemExit), "a traceback, which shows the value"
+    assert result.exit_code == 1
+    assert f"{name}.yaml, line" in result.output
+    assert where in result.output
+    assert SECRET not in result.output
+
+
+def test_leader_explains_a_wrong_role_file_without_its_content(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _project(tmp_path, monkeypatch)
+    for folder, name in [("modes", "single"), ("roles", "answerer")]:
+        (tmp_path / "config" / folder).mkdir()
+        content = yaml.safe_load((CONFIG / folder / f"{name}.yaml").read_text(encoding="utf-8"))
+        if folder == "roles":
+            content["key"] = SECRET
+        (tmp_path / "config" / folder / f"{name}.yaml").write_text(yaml.safe_dump(content))
+
+    leader = subprocess.run(
+        [sys.executable, "-m", "agent_synedrion.leader"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert leader.returncode == 1
+    assert "answerer.yaml, line" in leader.stderr
+    assert "Traceback" not in leader.stderr
+    assert SECRET not in leader.stderr
+
+
+def test_unreadable_character_is_a_config_error(tmp_path: Path) -> None:
+    path = tmp_path / "models.yaml"
+    path.write_text(f"models: {SECRET}\0", encoding="utf-8")
+
+    with pytest.raises(ConfigError) as raised:
+        load_model_entries(path)
+    assert str(raised.value) == f"{path}: not valid YAML"

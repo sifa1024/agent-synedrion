@@ -20,6 +20,7 @@ src/agent_synedrion/middleware/  HTTP middleware, used by both servers
 src/agent_synedrion/agent/    agent host, Agent Cards, model profiles, backends (the only place keys are read)
 src/agent_synedrion/leader/   orchestration: registry, client pool, assignment, budget, modes
 src/agent_synedrion/config.py config files and .env: their shapes and how to read them
+src/agent_synedrion/http_client.py  proxy rule for every HTTP client we create
 src/agent_synedrion/cli.py    the commands; chat.py is the A2A client behind `chat`
 src/agent_synedrion/serve.py  starts the agent host and the leader as two processes
 tests/                        pytest; fake backend only

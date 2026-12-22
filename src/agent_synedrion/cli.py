@@ -14,15 +14,14 @@ V1 commands (docs/roadmap.md):
 """
 
 import asyncio
+import contextlib
 import os
 import re
-from pathlib import Path
+from collections.abc import Iterator
 from typing import TYPE_CHECKING
 
 import httpx
 import typer
-from a2a.types import AgentCard
-from pydantic import ValidationError
 from rich.console import Console
 from rich.markdown import Markdown
 from rich.table import Table
@@ -34,6 +33,7 @@ from agent_synedrion.config import (
     MODELS_PATH,
     REGISTRY_PATH,
     SETTINGS_PATH,
+    ConfigError,
     ExternalAgentEntry,
     ModelEntry,
     Settings,
@@ -43,9 +43,10 @@ from agent_synedrion.config import (
     load_settings,
     read_dotenv,
 )
+from agent_synedrion.http_client import proxy_mounts
 from agent_synedrion.leader.card_import import (
     CardImportError,
-    fetch_card_for_import,
+    fetch_card,
     write_external_agent,
 )
 from agent_synedrion.serve import ServeError, leader_environment, run_services
@@ -60,19 +61,14 @@ agent_app = typer.Typer()
 app.add_typer(agent_app, name="agent")
 
 
-def _invalid_config(path: Path, error: ValidationError) -> typer.Exit:
-    """Says what is wrong in `path`. Leaves out the values: one could be a misplaced key."""
-    for problem in error.errors():
-        where = ".".join(str(part) for part in problem["loc"])
-        typer.echo(f"{path} is not valid: {f'{where}: ' if where else ''}{problem['msg']}")
-    return typer.Exit(code=1)
-
-
-def _load_models() -> list[ModelEntry]:
+@contextlib.contextmanager
+def _config_errors_explained() -> Iterator[None]:
+    """Turns a wrong config file into a message and an exit."""
     try:
-        return load_model_entries(MODELS_PATH)
-    except ValidationError as error:
-        raise _invalid_config(MODELS_PATH, error) from None
+        yield
+    except ConfigError as error:
+        typer.echo(str(error))
+        raise typer.Exit(code=1) from None
 
 
 def _price_detail(profile: "ModelProfile") -> str:
@@ -94,7 +90,8 @@ def agent_list() -> None:
         typer.echo(f"No {MODELS_PATH} yet. Copy config/models.yaml.example to get started.")
         raise typer.Exit(code=1)
 
-    entries = _load_models()
+    with _config_errors_explained():
+        entries = load_model_entries(MODELS_PATH)
     if not entries:
         typer.echo(f"No models configured in {MODELS_PATH}.")
         return
@@ -122,13 +119,10 @@ def _slugify(name: str) -> str:
 @agent_app.command("add")
 def agent_add(card_url: str) -> None:
     """Fetch an external agent's card and register it in config/registry.yaml (ADR-0008 §3)."""
-
-    async def _fetch() -> AgentCard:
-        async with httpx.AsyncClient() as httpx_client:
-            return await fetch_card_for_import(card_url, httpx_client=httpx_client)
-
+    with _config_errors_explained():
+        load_external_agents(REGISTRY_PATH)  # it must be readable to be added to
     try:
-        card = asyncio.run(_fetch())
+        card = asyncio.run(fetch_card(card_url))
     except CardImportError as error:
         typer.echo(str(error))
         raise typer.Exit(code=1) from error
@@ -150,7 +144,7 @@ def agent_add(card_url: str) -> None:
         try:
             labels_add.append(validate_label(raw_label))
         except ValueError as error:
-            typer.echo(str(error))
+            typer.echo(f"{raw_label!r}: {error}")
             raise typer.Exit(code=1) from error
 
     token_env = (
@@ -175,7 +169,8 @@ def doctor() -> None:
         raise typer.Exit(code=1)
 
     load_dotenv(ENV_PATH)
-    entries = _load_models()
+    with _config_errors_explained():
+        entries = load_model_entries(MODELS_PATH)
     if not entries:
         typer.echo(f"No models configured in {MODELS_PATH}.")
         return
@@ -229,12 +224,11 @@ async def _check_reachable(entry: ModelEntry, profile: "ModelProfile") -> tuple[
 def _load_settings_and_token() -> tuple[Settings, str]:
     """The settings and the shared bearer token, or a clear exit if either is missing."""
     try:
-        settings = load_settings(SETTINGS_PATH)
+        with _config_errors_explained():
+            settings = load_settings(SETTINGS_PATH)
     except FileNotFoundError:
         typer.echo(f"No {SETTINGS_PATH} here. Run this from the agent-synedrion folder.")
         raise typer.Exit(code=1) from None
-    except ValidationError as error:
-        raise _invalid_config(SETTINGS_PATH, error) from None
 
     name = settings.auth.token_env
     token = os.environ.get(name) or read_dotenv(ENV_PATH).get(name)
@@ -251,24 +245,20 @@ def _load_settings_and_token() -> tuple[Settings, str]:
 def serve() -> None:
     """Start the agent host and the leader on this machine. Ctrl-C stops both."""
     settings, token = _load_settings_and_token()
-    models = _load_models()
-    external_agents = load_external_agents(REGISTRY_PATH)
+    with _config_errors_explained():
+        models = load_model_entries(MODELS_PATH)
+        external_agents = load_external_agents(REGISTRY_PATH)
     if not models and not external_agents:
         typer.echo(f"No models yet. Add one to {MODELS_PATH} (see config/models.yaml.example).")
         raise typer.Exit(code=1)
 
-    dotenv = read_dotenv(ENV_PATH)
-    environment = {**dotenv, **os.environ, settings.auth.token_env: token}
+    environment = {**read_dotenv(ENV_PATH), **os.environ, settings.auth.token_env: token}
     try:
         run_services(
             settings,
             agent_host_env=environment,
             leader_env=leader_environment(
-                environment,
-                dotenv_names=dotenv,
-                settings=settings,
-                models=models,
-                external_agents=external_agents,
+                environment, settings=settings, external_agents=external_agents
             ),
             say=typer.echo,
         )
@@ -301,7 +291,9 @@ async def _chat(question: str, *, settings: Settings, token: str) -> bool:
     # that means its explanation arrives, instead of a bare timeout here.
     timeout = httpx.Timeout(settings.limits.question_timeout_s + 30, connect=5)
     headers = {"authorization": f"Bearer {token}"}
-    async with httpx.AsyncClient(headers=headers, timeout=timeout) as httpx_client:
+    async with httpx.AsyncClient(
+        headers=headers, timeout=timeout, mounts=proxy_mounts(settings.leader.base_url)
+    ) as httpx_client:
         card = await fetch_leader_card(httpx_client, leader_url=settings.leader.base_url)
         interactive = not question
         if interactive:

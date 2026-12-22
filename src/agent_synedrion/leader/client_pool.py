@@ -20,6 +20,7 @@ from a2a.types import Message, Part, Role, SendMessageRequest, TaskState
 
 from agent_synedrion.common.metadata import COST_BILLED, COST_USD, ROLE, ROLE_PROMPT, USAGE
 from agent_synedrion.common.schemas import Usage
+from agent_synedrion.http_client import proxy_mounts
 from agent_synedrion.leader.registry import Registry, RegistryEntry
 
 _DEFAULT_MAX_CONCURRENT_PER_AGENT = 2
@@ -87,7 +88,12 @@ class ClientPool:
             headers = {"authorization": f"Bearer {token}"} if token else {}
             # No httpx timeout: its 5s default is shorter than most answers take. `send()`
             # already bounds the whole call.
-            client = httpx.AsyncClient(transport=self._transport, headers=headers, timeout=None)  # noqa: S113
+            client = httpx.AsyncClient(
+                transport=self._transport,
+                headers=headers,
+                timeout=None,  # noqa: S113
+                mounts=proxy_mounts(entry.base_url),
+            )
             self._httpx_clients[entry.id] = client
         return client
 

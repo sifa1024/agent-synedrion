@@ -15,16 +15,36 @@ from types import FrameType
 
 import httpx
 
-from agent_synedrion.config import (
-    ExternalAgentEntry,
-    ModelEntry,
-    ServiceSettings,
-    Settings,
-)
+from agent_synedrion.config import ExternalAgentEntry, ServiceSettings, Settings
+from agent_synedrion.http_client import proxy_mounts
 
 # LiteLLM alone takes many seconds to import on a slow disk.
 _START_TIMEOUT_S = 120.0
 _STOP_TIMEOUT_S = 10.0
+
+# What the leader process inherits, besides the tokens it needs: enough to run Python and to
+# reach external agents. An allowlist, because a model key can have any name. Not shared with
+# the list in `claude_print.py`: what `claude` may see is a separate decision.
+_LEADER_ENV = (
+    "PATH",
+    "HOME",
+    "LANG",
+    "LC_ALL",
+    "TZ",
+    "TMPDIR",
+    "SYSTEMROOT",  # Windows can't open a socket without it
+    "PYTHONPATH",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "NO_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "all_proxy",
+    "no_proxy",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+)
 
 
 class ServeError(Exception):
@@ -34,17 +54,15 @@ class ServeError(Exception):
 def leader_environment(
     environment: Mapping[str, str],
     *,
-    dotenv_names: Iterable[str],
     settings: Settings,
-    models: Iterable[ModelEntry],
     external_agents: Iterable[ExternalAgentEntry],
 ) -> dict[str, str]:
-    """`environment` without model keys: nothing from `.env` or a `key_env`, except the
-    tokens the leader itself needs to call agents.
+    """The part of `environment` the leader may have: no model keys, only the tokens it
+    needs to call agents.
     """
-    needed = {settings.auth.token_env, *(agent.token_env for agent in external_agents)}
-    secret = {*dotenv_names, *(model.key_env for model in models)} - needed
-    return {name: value for name, value in environment.items() if name not in secret}
+    tokens = {settings.auth.token_env, *(agent.token_env for agent in external_agents)}
+    allowed = {*_LEADER_ENV, *tokens}
+    return {name: value for name, value in environment.items() if name in allowed}
 
 
 def _require_free_port(name: str, service: ServiceSettings) -> None:
@@ -61,15 +79,16 @@ def _require_free_port(name: str, service: ServiceSettings) -> None:
 
 def _wait_until_up(name: str, process: subprocess.Popen[bytes], service: ServiceSettings) -> None:
     deadline = time.monotonic() + _START_TIMEOUT_S
-    while time.monotonic() < deadline:
-        if process.poll() is not None:
-            raise ServeError(f"the {name} stopped while starting (exit {process.returncode})")
-        try:
-            httpx.get(service.base_url, timeout=2)
-        except httpx.TransportError:
-            time.sleep(0.2)
-        else:
-            return  # any answer will do, including "401 missing token"
+    with httpx.Client(timeout=2, mounts=proxy_mounts(service.base_url)) as client:
+        while time.monotonic() < deadline:
+            if process.poll() is not None:
+                raise ServeError(f"the {name} stopped while starting (exit {process.returncode})")
+            try:
+                client.get(service.base_url)
+            except httpx.TransportError:
+                time.sleep(0.2)
+            else:
+                return  # any answer will do, including "401 missing token"
     raise ServeError(f"the {name} did not start within {_START_TIMEOUT_S:g}s")
 
 

@@ -31,7 +31,6 @@ from litellm.exceptions import ModelNotMappedError
 from litellm.litellm_core_utils.get_model_cost_map import get_model_cost_map_source_info
 from litellm.types.utils import ModelInfo
 
-from agent_synedrion.common.labels import validate_label
 from agent_synedrion.common.schemas import Price
 from agent_synedrion.config import ModelEntry
 
@@ -230,7 +229,7 @@ def build_profiles(entries: list[ModelEntry]) -> list[ModelProfile]:
                 max_input_tokens=info.get("max_input_tokens") if info is not None else None,
                 capability_labels=_capability_labels(info),
                 tier_label=tiers[entry.id],
-                labels_add=tuple(validate_label(label) for label in entry.labels_add),
+                labels_add=tuple(entry.labels_add),
                 pricing_source=pricing_source,
                 price_reason=price_reason,
                 price_suggestions=price_suggestions,

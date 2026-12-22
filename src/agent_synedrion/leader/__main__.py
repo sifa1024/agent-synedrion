@@ -1,14 +1,13 @@
 """The leader process: `python -m agent_synedrion.leader`, started by `serve`.
 
 Needs the agent host to be up: it fetches every agent's card once, here (ADR-0008 §2).
-Holds no model keys; `serve` removes them from its environment.
+Holds no model keys: `serve` passes it only the variables it needs.
 """
 
 import asyncio
 import contextlib
 import os
 
-import httpx
 import uvicorn
 
 from agent_synedrion.config import (
@@ -17,6 +16,7 @@ from agent_synedrion.config import (
     REGISTRY_PATH,
     ROLES_DIR,
     SETTINGS_PATH,
+    ConfigError,
     load_external_agents,
     load_mode,
     load_model_entries,
@@ -51,14 +51,12 @@ async def serve() -> None:
     settings = load_settings(SETTINGS_PATH)
     mode = build_mode(settings.leader.default_mode)
     token = os.environ[settings.auth.token_env]
-    async with httpx.AsyncClient() as httpx_client:
-        registry = await build_registry(
-            models=load_model_entries(MODELS_PATH),
-            external_agents=load_external_agents(REGISTRY_PATH),
-            agent_host_base_url=settings.agent_host.base_url,
-            internal_token=token,
-            httpx_client=httpx_client,
-        )
+    registry = await build_registry(
+        models=load_model_entries(MODELS_PATH),
+        external_agents=load_external_agents(REGISTRY_PATH),
+        agent_host_base_url=settings.agent_host.base_url,
+        internal_token=token,
+    )
     _print_agents(registry)
 
     client_pool = ClientPool(registry, internal_token=token)
@@ -80,4 +78,7 @@ async def serve() -> None:
 
 if __name__ == "__main__":
     with contextlib.suppress(KeyboardInterrupt):  # Ctrl-C is the normal way to stop
-        asyncio.run(serve())
+        try:
+            asyncio.run(serve())
+        except ConfigError as error:
+            raise SystemExit(str(error)) from None

@@ -82,14 +82,13 @@ async def test_internal_and_external_agents_both_discovered() -> None:
         id="remote-agent", card_url="http://127.0.0.1/external/.well-known/agent-card.json"
     )
 
-    async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1") as httpx_client:
-        registry = await build_registry(
-            models=MODELS,
-            external_agents=[external],
-            agent_host_base_url="http://127.0.0.1/host",
-            internal_token=TOKEN,
-            httpx_client=httpx_client,
-        )
+    registry = await build_registry(
+        models=MODELS,
+        external_agents=[external],
+        agent_host_base_url="http://127.0.0.1/host",
+        internal_token=TOKEN,
+        transport=transport,
+    )
 
     internal_entry = registry.by_id("frontier-model")
     assert internal_entry is not None
@@ -122,14 +121,13 @@ async def test_external_agent_uses_its_own_token_not_the_internal_one(
         token_env="REMOTE_AGENT_TOKEN",  # noqa: S106 -- an env var name, not a secret value
     )
 
-    async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1") as httpx_client:
-        registry = await build_registry(
-            models=MODELS,
-            external_agents=[external],
-            agent_host_base_url="http://127.0.0.1/host",
-            internal_token=TOKEN,
-            httpx_client=httpx_client,
-        )
+    registry = await build_registry(
+        models=MODELS,
+        external_agents=[external],
+        agent_host_base_url="http://127.0.0.1/host",
+        internal_token=TOKEN,
+        transport=transport,
+    )
 
     entry = registry.by_id("remote-agent")
     assert entry is not None
@@ -146,14 +144,13 @@ async def test_one_failing_card_does_not_stop_the_rest() -> None:
         id="remote-agent", card_url="http://127.0.0.1/nowhere/.well-known/agent-card.json"
     )
 
-    async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1") as httpx_client:
-        registry = await build_registry(
-            models=MODELS,
-            external_agents=[external],
-            agent_host_base_url="http://127.0.0.1/host",
-            internal_token=TOKEN,
-            httpx_client=httpx_client,
-        )
+    registry = await build_registry(
+        models=MODELS,
+        external_agents=[external],
+        agent_host_base_url="http://127.0.0.1/host",
+        internal_token=TOKEN,
+        transport=transport,
+    )
 
     frontier = registry.by_id("frontier-model")
     assert frontier is not None
@@ -174,14 +171,13 @@ async def test_candidates_filters_by_label() -> None:
         id="remote-agent", card_url="http://127.0.0.1/external/.well-known/agent-card.json"
     )
 
-    async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1") as httpx_client:
-        registry = await build_registry(
-            models=MODELS,
-            external_agents=[external],
-            agent_host_base_url="http://127.0.0.1/host",
-            internal_token=TOKEN,
-            httpx_client=httpx_client,
-        )
+    registry = await build_registry(
+        models=MODELS,
+        external_agents=[external],
+        agent_host_base_url="http://127.0.0.1/host",
+        internal_token=TOKEN,
+        transport=transport,
+    )
 
     researchers = registry.candidates(["role:researcher"])
     assert [entry.id for entry in researchers] == ["remote-agent"]

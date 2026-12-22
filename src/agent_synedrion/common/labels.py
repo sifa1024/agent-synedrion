@@ -10,12 +10,13 @@ KNOWN_NAMESPACES = frozenset({"cap", "tier", "provider", "tool", "role"})
 def validate_label(label: str) -> str:
     """Returns `label` unchanged if it is `namespace:value` with a known namespace.
 
-    Raises ValueError otherwise.
+    Raises ValueError otherwise. The message leaves the label out: config errors show it,
+    and must not repeat what is in a config file.
     """
     namespace, sep, value = label.partition(":")
     if not sep or not namespace or not value:
-        raise ValueError(f"not a label (expected 'namespace:value'): {label!r}")
+        raise ValueError("not a label (expected 'namespace:value')")
     if namespace not in KNOWN_NAMESPACES:
         known = ", ".join(sorted(KNOWN_NAMESPACES))
-        raise ValueError(f"unknown label namespace {namespace!r} in {label!r}; known: {known}")
+        raise ValueError(f"unknown label namespace; known: {known}")
     return label

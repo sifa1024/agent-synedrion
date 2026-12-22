@@ -18,13 +18,13 @@ from dataclasses import dataclass
 from typing import Literal
 
 import httpx
-from a2a.client import A2ACardResolver, AgentCardResolutionError
 from a2a.types import AgentCard
 from pydantic import ValidationError
 
 from agent_synedrion.common.metadata import PRICING_EXTENSION_URI
 from agent_synedrion.common.schemas import Price
 from agent_synedrion.config import ExternalAgentEntry, ModelEntry
+from agent_synedrion.leader.card_import import CardImportError, fetch_card
 
 
 @dataclass(frozen=True)
@@ -106,8 +106,8 @@ async def _fetch_entry(
     trust: Literal["internal", "external"],
     token_env: str | None,
     labels_add: tuple[str, ...],
-    httpx_client: httpx.AsyncClient,
     bearer_token: str | None,
+    transport: httpx.AsyncBaseTransport | None,
 ) -> RegistryEntry:
     """Fetches one agent's card. A failure never raises -- it comes back `available=False`.
 
@@ -116,16 +116,12 @@ async def _fetch_entry(
     `{base_url}.well-known/agent-card.json`, for an external one it's whatever
     `registry.yaml` was given directly, which may not follow that convention at all.
 
-    `bearer_token` is sent as this *specific* request's Authorization header -- an
-    internal agent's shared token, or an external agent's own `token_env` value, read at
-    call time. Never relies on `httpx_client`'s own default headers: a shared client must
-    not leak the internal token to an external agent, or vice versa (ADR-0008 §6).
+    `bearer_token` goes to this agent only: an internal agent's shared token, or an external
+    agent's own `token_env` value, read at call time (ADR-0008 §6).
     """
-    http_kwargs = {"headers": {"authorization": f"Bearer {bearer_token}"}} if bearer_token else None
     try:
-        resolver = A2ACardResolver(httpx_client, base_url=card_url, agent_card_path="")
-        card = await resolver.get_agent_card(http_kwargs=http_kwargs)
-    except AgentCardResolutionError as error:
+        card = await fetch_card(card_url, bearer_token=bearer_token, transport=transport)
+    except CardImportError as error:
         return RegistryEntry(
             id=agent_id,
             base_url=base_url,
@@ -154,7 +150,7 @@ async def build_registry(
     external_agents: Iterable[ExternalAgentEntry],
     agent_host_base_url: str,
     internal_token: str,
-    httpx_client: httpx.AsyncClient,
+    transport: httpx.AsyncBaseTransport | None = None,
 ) -> Registry:
     """Builds the registry by fetching every agent's card once (ADR-0008 §1-§2).
 
@@ -170,8 +166,8 @@ async def build_registry(
             trust="internal",
             token_env=None,
             labels_add=(),
-            httpx_client=httpx_client,
             bearer_token=internal_token,
+            transport=transport,
         )
         for entry in models
     )
@@ -183,8 +179,8 @@ async def build_registry(
             trust="external",
             token_env=entry.token_env,
             labels_add=tuple(entry.labels_add),
-            httpx_client=httpx_client,
             bearer_token=os.environ.get(entry.token_env) if entry.token_env else None,
+            transport=transport,
         )
         for entry in external_agents
     )

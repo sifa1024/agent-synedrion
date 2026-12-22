@@ -26,7 +26,7 @@ from typer.testing import CliRunner
 
 import agent_synedrion.cli as cli_module
 from agent_synedrion.cli import app
-from agent_synedrion.leader.card_import import CardImportError, fetch_card_for_import
+from agent_synedrion.leader.card_import import CardImportError, fetch_card
 
 runner = CliRunner()
 CARD_URL = "https://example.internal/.well-known/agent-card.json"
@@ -67,12 +67,10 @@ def _fake_card() -> AgentCard:
 
 @pytest.fixture(autouse=True)
 def _fake_fetch(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def fake_fetch_card_for_import(
-        card_url: str, *, httpx_client: httpx.AsyncClient
-    ) -> AgentCard:
+    async def fake_fetch_card(card_url: str) -> AgentCard:
         return _fake_card()
 
-    monkeypatch.setattr(cli_module, "fetch_card_for_import", fake_fetch_card_for_import)
+    monkeypatch.setattr(cli_module, "fetch_card", fake_fetch_card)
 
 
 def test_fetched_card_name_and_skills_are_shown(
@@ -126,9 +124,8 @@ async def test_plain_http_to_non_loopback_host_is_refused_before_any_request() -
     def _fail_if_called(request: httpx.Request) -> httpx.Response:
         raise AssertionError("no request should be made for a refused URL")
 
-    transport = httpx.MockTransport(_fail_if_called)
-    async with httpx.AsyncClient(transport=transport) as httpx_client:
-        with pytest.raises(CardImportError, match="non-loopback"):
-            await fetch_card_for_import(
-                "http://example.internal/.well-known/agent-card.json", httpx_client=httpx_client
-            )
+    with pytest.raises(CardImportError, match="non-loopback"):
+        await fetch_card(
+            "http://example.internal/.well-known/agent-card.json",
+            transport=httpx.MockTransport(_fail_if_called),
+        )

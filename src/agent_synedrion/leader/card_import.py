@@ -1,19 +1,20 @@
-"""`agent-synedrion agent add <card-url>`: import an external A2A agent.
+"""Agent Cards from the network: fetching one safely, and adding its agent to the registry.
 
-Fetch the card, validate it against the A2A 1.0 schema, show name / skills / tags to the user,
-and write it to config/registry.yaml with `trust: external`. Refuse plain http to
-non-loopback hosts. An optional `token_env` names the env var holding that agent's token.
+A card says where its agent wants to be called, so it decides where questions and tokens go.
+That is only accepted within the server the user registered (ADR-0008 §4).
 """
 
+from collections.abc import Iterator
 from pathlib import Path
-from urllib.parse import urlsplit
 
 import httpx
 import yaml
 from a2a.client import A2ACardResolver, AgentCardResolutionError
 from a2a.types import AgentCard
+from google.protobuf.json_format import MessageToDict  # type: ignore[import-untyped]
 
 from agent_synedrion.config import ExternalAgentEntry
+from agent_synedrion.http_client import proxy_mounts
 from agent_synedrion.middleware.loopback_auth import is_loopback_host
 
 
@@ -21,23 +22,76 @@ class CardImportError(Exception):
     """A card could not be safely fetched or validated for import."""
 
 
-async def fetch_card_for_import(card_url: str, *, httpx_client: httpx.AsyncClient) -> AgentCard:
-    """Fetches and validates the card at `card_url`.
+def _server(url: httpx.URL) -> str:
+    """The part of `url` that is safe to show: no user name, password or query."""
+    return f"{url.scheme}://{url.netloc.decode('ascii')}"
 
-    Refuses plain `http://` to a non-loopback host before making any request (ADR-0008
-    §4): a card import is the one place V1 lets the user point at an arbitrary URL, and a
-    plain-http request to a real host can be redirected or intercepted in transit.
+
+def _require_https(url: httpx.URL, name: str) -> None:
+    if url.scheme != "https" and not (url.scheme == "http" and is_loopback_host(url.host)):
+        raise CardImportError(
+            f"{name} is on {_server(url)}: refusing anything but https to a non-loopback host"
+        )
+
+
+def _is_same_server(one: httpx.URL, other: httpx.URL) -> bool:
+    """Same scheme, host and port. All names for this machine count as one host."""
+    same_host = one.host == other.host or (
+        is_loopback_host(one.host) and is_loopback_host(other.host)
+    )
+    return same_host and (one.scheme, one.port) == (other.scheme, other.port)
+
+
+def _urls(part: object) -> Iterator[tuple[str, str]]:
+    """Every URL anywhere in a card, with the name of its field."""
+    if isinstance(part, list):
+        for item in part:
+            yield from _urls(item)
+    elif isinstance(part, dict):
+        for name, value in part.items():
+            if isinstance(value, str) and name.lower().endswith("url"):
+                yield name, value
+            else:
+                yield from _urls(value)
+
+
+def _check_urls(card: AgentCard, *, registered: httpx.URL) -> None:
+    for name, url in _urls(MessageToDict(card)):
+        _require_https(httpx.URL(url), f"the card's {name}")
+    for interface in card.supported_interfaces:
+        answers_at = httpx.URL(interface.url)
+        if not _is_same_server(answers_at, registered):
+            raise CardImportError(
+                f"the card sends questions to another server, {_server(answers_at)}, "
+                f"instead of {_server(registered)}"
+            )
+
+
+async def fetch_card(
+    card_url: str,
+    *,
+    bearer_token: str | None = None,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> AgentCard:
+    """Fetches and validates the card at `card_url`, sending `bearer_token` if there is one.
+
+    Used by `agent add` and each time the leader starts, so both make the same checks.
     """
-    parsed = urlsplit(card_url)
-    if parsed.scheme == "http" and not is_loopback_host(parsed.hostname or ""):
-        raise CardImportError(f"refusing plain http to a non-loopback host: {card_url} (use https)")
+    registered = httpx.URL(card_url)
+    _require_https(registered, "the card")
+    headers = {"authorization": f"Bearer {bearer_token}"} if bearer_token else {}
     try:
-        resolver = A2ACardResolver(httpx_client, base_url=card_url, agent_card_path="")
-        return await resolver.get_agent_card()
+        async with httpx.AsyncClient(
+            transport=transport, headers=headers, mounts=proxy_mounts(card_url)
+        ) as httpx_client:
+            resolver = A2ACardResolver(httpx_client, base_url=card_url, agent_card_path="")
+            card = await resolver.get_agent_card()
     except AgentCardResolutionError as error:
         raise CardImportError(
             f"could not fetch or validate the card at {card_url}: {error}"
         ) from error
+    _check_urls(card, registered=registered)
+    return card
 
 
 def write_external_agent(registry_path: Path, entry: ExternalAgentEntry) -> None:

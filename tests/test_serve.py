@@ -1,6 +1,6 @@
 """`agent-synedrion serve`: two processes, and no model keys in the leader's (M3.5).
 
-- the leader's environment has the tokens it needs and nothing else from `.env` or `key_env`.
+- the leader's environment has what it needs and nothing else: no model key, wherever it was set.
 - a missing token, no models, or a port in use stops with a clear message, before any
   process is started.
 - the agent host builds one card and one backend per model, at the URL the leader will ask.
@@ -23,31 +23,27 @@ CONFIG = Path(__file__).resolve().parents[1] / "config"
 
 
 def test_leader_environment_has_no_model_keys(settings: Settings) -> None:
-    environment = {
+    keys = {
+        "GEMINI_API_KEY": "named by a model",
+        "OPENAI_API_KEY": "only exported in the shell, named by no key_env",
+        "AWS_SECRET_ACCESS_KEY": "a name we have never heard of",
+    }
+    needed = {
         "PATH": "/bin",
+        "HTTPS_PROXY": "http://proxy.example",  # external agents may only be reachable so
         "AGENT_SYNEDRION_TOKEN": "shared",
         "REMOTE_TOKEN": "remote",
-        "GEMINI_API_KEY": "key-used-by-a-model",
-        "OPENAI_API_KEY": "key-only-listed-in-dotenv",
-        "SHELL_KEY": "key-exported-in-the-shell",
     }
+
     result = leader_environment(
-        environment,
-        dotenv_names=["AGENT_SYNEDRION_TOKEN", "REMOTE_TOKEN", "GEMINI_API_KEY", "OPENAI_API_KEY"],
+        {**keys, **needed},
         settings=settings,
-        models=[
-            ModelEntry(id="a", litellm="gemini/x", key_env="GEMINI_API_KEY"),
-            ModelEntry(id="b", litellm="acme/x", key_env="SHELL_KEY"),
-        ],
         external_agents=[
             ExternalAgentEntry(id="r", card_url="https://example.invalid", token_env="REMOTE_TOKEN")  # noqa: S106
         ],
     )
-    assert result == {
-        "PATH": "/bin",
-        "AGENT_SYNEDRION_TOKEN": "shared",
-        "REMOTE_TOKEN": "remote",
-    }
+
+    assert result == needed
 
 
 def test_port_in_use_is_reported_before_starting_anything(settings: Settings) -> None:

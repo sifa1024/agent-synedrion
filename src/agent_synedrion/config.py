@@ -9,11 +9,19 @@ moment a backend needs them (ADR-0002 §4). Nothing in this module may log a sec
 
 import ipaddress
 import os
+import re
 from pathlib import Path
 from typing import Annotated, Literal, Self
 
 import yaml
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    model_validator,
+)
 
 from agent_synedrion.common.labels import validate_label
 from agent_synedrion.common.schemas import Price
@@ -27,9 +35,19 @@ MODES_DIR = Path("config/modes")
 ROLES_DIR = Path("config/roles")
 
 
+class ConfigError(Exception):
+    """A config file is wrong. Says which file, line and field, and never what is written
+    there: it could be a key pasted in the wrong place. Shown to the user as is.
+    """
+
+
 def _require_loopback(address: str) -> str:
-    if not ipaddress.ip_address(address).is_loopback:
-        raise ValueError(f"must be a loopback address such as 127.0.0.1, not {address}")
+    try:
+        is_loopback = ipaddress.ip_address(address).is_loopback
+    except ValueError:  # its own message repeats the value
+        is_loopback = False
+    if not is_loopback:
+        raise ValueError("must be a loopback address such as 127.0.0.1")
     return address
 
 
@@ -96,16 +114,54 @@ class Settings(BaseModel):
     assignment: AssignmentSettings
 
 
-def _load_entries(path: Path, key: str) -> list[object]:
-    """The list under `key`, or [] if the file doesn't exist: both such files are optional."""
-    if not path.exists():
-        return []
-    raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    return list(raw.get(key) or [])
+def _line_of(location: tuple[int | str, ...], root: yaml.Node | None) -> int:
+    """The line of the deepest part of `location` that is in the file."""
+    node, line = root, 0
+    for part in location:
+        if isinstance(node, yaml.MappingNode):
+            found = next(((key, value) for key, value in node.value if key.value == part), None)
+            if found is None:
+                break
+            line, node = found[0].start_mark.line, found[1]
+        elif isinstance(node, yaml.SequenceNode) and isinstance(part, int):
+            node = node.value[part]
+            line = node.start_mark.line
+        else:
+            break
+    return line + 1
+
+
+def _field_name(location: tuple[int | str, ...]) -> str:
+    """`location` as text. A name that looks like neither a field nor an env var is left
+    out: a key can be pasted there too.
+    """
+    return ".".join(
+        str(part) if isinstance(part, int) or re.fullmatch("[a-z_]+|[A-Z_]+", part) else "?"
+        for part in location
+    )
+
+
+def _load[Shape: BaseModel](path: Path, shape: type[Shape]) -> Shape:
+    """Reads the YAML file at `path`. Raises `ConfigError` if it doesn't fit `shape`."""
+    text = path.read_text(encoding="utf-8")
+    try:
+        return shape.model_validate(yaml.safe_load(text) or {})
+    except yaml.YAMLError as error:
+        mark = getattr(error, "problem_mark", None)  # not every kind of error has one
+        line = f", line {mark.line + 1}" if mark is not None else ""
+        raise ConfigError(f"{path}{line}: not valid YAML") from None
+    except ValidationError as error:
+        root = yaml.compose(text, Loader=yaml.SafeLoader)
+        problems = [
+            f"{path}, line {_line_of(problem['loc'], root)}: "
+            f"{_field_name(problem['loc']) or 'the whole file'}: {problem['msg']}"
+            for problem in error.errors()
+        ]
+        raise ConfigError("\n".join(problems)) from None
 
 
 def load_settings(path: Path) -> Settings:
-    return Settings.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+    return _load(path, Settings)
 
 
 class SlotConfig(BaseModel):
@@ -140,13 +196,11 @@ class RoleConfig(BaseModel):
 
 
 def load_mode(modes_dir: Path, mode_id: str) -> ModeConfig:
-    path = modes_dir / f"{mode_id}.yaml"
-    return ModeConfig.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+    return _load(modes_dir / f"{mode_id}.yaml", ModeConfig)
 
 
 def load_role(roles_dir: Path, role_id: str) -> RoleConfig:
-    path = roles_dir / f"{role_id}.yaml"
-    return RoleConfig.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+    return _load(roles_dir / f"{role_id}.yaml", RoleConfig)
 
 
 class ModelEntry(BaseModel):
@@ -167,22 +221,26 @@ class ModelEntry(BaseModel):
     pricing: Price | None = None  # overrides whatever LiteLLM's metadata says (ADR-0002 §2)
     pricing_ref: str | None = None
     tier: str | None = None
-    labels_add: list[str] = []
+    labels_add: list[Label] = []
 
     @model_validator(mode="after")
     def _claude_print_takes_no_key(self) -> Self:
         if self.backend == "claude_print" and self.key_env is not None:
             raise ValueError(
-                f"{self.id}: claude_print uses your Claude Code login, so it takes no key_env. "
+                "claude_print uses your Claude Code login, so it takes no key_env. "
                 "To pay with an API key instead, use `litellm: anthropic/<model-id>` without "
                 "`backend`."
             )
         return self
 
 
+class _ModelsFile(BaseModel):
+    models: list[ModelEntry] | None = None
+
+
 def load_model_entries(path: Path) -> list[ModelEntry]:
-    """Parses `models.yaml`. Reads structure only: never touches an env var's value."""
-    return [ModelEntry.model_validate(item) for item in _load_entries(path, "models")]
+    """Parses `models.yaml`, or [] if there is none. Never touches an env var's value."""
+    return _load(path, _ModelsFile).models or [] if path.exists() else []
 
 
 class ExternalAgentEntry(BaseModel):
@@ -197,13 +255,16 @@ class ExternalAgentEntry(BaseModel):
     card_url: str
     token_env: str | None = None
     trust: Literal["external"] = "external"
-    labels_add: list[str] = []
+    labels_add: list[Label] = []
+
+
+class _RegistryFile(BaseModel):
+    external_agents: list[ExternalAgentEntry] | None = None
 
 
 def load_external_agents(path: Path) -> list[ExternalAgentEntry]:
-    """Parses `registry.yaml`, which `agent add` creates."""
-    entries = _load_entries(path, "external_agents")
-    return [ExternalAgentEntry.model_validate(item) for item in entries]
+    """Parses `registry.yaml`, which `agent add` creates, or [] if there is none."""
+    return _load(path, _RegistryFile).external_agents or [] if path.exists() else []
 
 
 def read_dotenv(path: Path) -> dict[str, str]:
