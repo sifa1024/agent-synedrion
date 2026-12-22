@@ -7,6 +7,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 import agent_synedrion
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "agent_synedrion"
@@ -44,24 +46,23 @@ def test_agent_never_imports_leader() -> None:
     assert not offenders, f"agent must not depend on the leader, found: {offenders}"
 
 
-def test_common_imports_neither_side_nor_middleware() -> None:
+def test_common_imports_no_package_with_logic() -> None:
     offenders = {
         m
         for m in _imported_modules(SRC / "common")
-        if m.startswith(
-            ("agent_synedrion.agent", "agent_synedrion.leader", "agent_synedrion.middleware")
-        )
+        if m.startswith("agent_synedrion.") and not m.startswith("agent_synedrion.common")
     }
     assert not offenders, f"common holds shared contracts only, found: {offenders}"
 
 
-def test_middleware_imports_neither_side() -> None:
+@pytest.mark.parametrize("package", ["a2a", "middleware"])
+def test_packages_used_by_both_sides_import_neither(package: str) -> None:
     offenders = {
         m
-        for m in _imported_modules(SRC / "middleware")
+        for m in _imported_modules(SRC / package)
         if m.startswith(("agent_synedrion.agent", "agent_synedrion.leader"))
     }
-    assert not offenders, f"middleware must not depend on either side, found: {offenders}"
+    assert not offenders, f"{package} must not depend on either side, found: {offenders}"
 
 
 def test_cli_and_leader_start_without_litellm() -> None:

@@ -17,7 +17,8 @@ flowchart LR
 Everything binds `127.0.0.1` and requires the shared bearer token.
 
 The agent host and the leader never import each other. Both use `common` (the data shapes
-they exchange, no logic) and `middleware` (the token and loopback checks on every request).
+they exchange, no logic), `a2a` (building an Agent Card and an A2A server) and `middleware`
+(the token and loopback checks on every request).
 
 `agent-synedrion serve` runs the agent host and the leader as two separate processes, and
 removes model keys from the leader's environment before starting it.
