@@ -7,6 +7,8 @@
 - price precedence is manual `pricing` > `pricing_ref` > the `litellm` lookup, and
   `pricing_source` records which one won; it also feeds `LiteLLMBackend`'s own cost call
   (not just tiering).
+- `tier: local` prices a model at 0, below an explicit price but above the lookup, all the
+  way to the backend's own cost (ADR-0004, 2026-12-22 amendment).
 - `build_profiles` never lets LiteLLM print its "Provider List" banner to the console.
 
 Monkeypatches `litellm.get_model_info`/`get_llm_provider`: no network call, no key needed.
@@ -22,6 +24,7 @@ from litellm.exceptions import ModelNotMappedError
 from agent_synedrion.agent.backends.base import BackendMessage
 from agent_synedrion.agent.backends.litellm_sdk import build_backend
 from agent_synedrion.agent.profile import build_profiles
+from agent_synedrion.common.schemas import Price
 from agent_synedrion.common.settings import ModelEntry, PricingOverride
 
 _REF_INFO = {
@@ -131,6 +134,68 @@ def test_litellm_lookup_used_when_no_override(monkeypatch: pytest.MonkeyPatch) -
 
     assert profile.pricing_source == "litellm"
     assert profile.input_price_per_mtok == 5.0
+
+
+def test_declared_local_model_is_free(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(litellm, "get_model_info", _fake_get_model_info({}))
+
+    entry = ModelEntry(id="x", litellm="lm_studio/not-in-the-map", tier="local")
+    profile = build_profiles([entry])[0]
+
+    assert profile.price == Price(input_per_mtok=0, output_per_mtok=0)
+    assert profile.pricing_source == "tier_local"
+    assert profile.price_reason is None
+    assert profile.tier_label == "tier:local"
+
+
+def test_undeclared_local_server_stays_unknown(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(litellm, "get_model_info", _fake_get_model_info({}))
+
+    profile = build_profiles([ModelEntry(id="x", litellm="lm_studio/not-in-the-map")])[0]
+
+    assert profile.price is None
+    assert profile.tier_label == "tier:unclassified"
+
+
+def test_declared_local_beats_a_hosted_price_but_not_an_explicit_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(litellm, "get_model_info", _fake_get_model_info({"acme/open": _REF_INFO}))
+    explicit = PricingOverride(input_per_mtok=1, output_per_mtok=2)
+
+    [plain, priced] = build_profiles(
+        [
+            ModelEntry(id="plain", litellm="acme/open", tier="local"),
+            ModelEntry(id="priced", litellm="acme/open", tier="local", pricing=explicit),
+        ]
+    )
+
+    assert plain.price == Price(input_per_mtok=0, output_per_mtok=0)
+    assert priced.price == Price(input_per_mtok=1, output_per_mtok=2)
+
+
+async def test_declared_local_model_reports_zero_cost_per_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Uses LiteLLM's real `completion_cost`: the 0 has to survive its own lookup."""
+    monkeypatch.setattr(litellm, "get_model_info", _fake_get_model_info({}))
+
+    async def fake_acompletion(**_: Any) -> litellm.ModelResponse:
+        return litellm.ModelResponse(
+            model="not-in-the-map",
+            choices=[{"message": {"role": "assistant", "content": "ok"}, "index": 0}],
+            usage={"prompt_tokens": 1000, "completion_tokens": 500, "total_tokens": 1500},
+        )
+
+    monkeypatch.setattr(litellm, "acompletion", fake_acompletion)
+    entry = ModelEntry(id="x", litellm="lm_studio/not-in-the-map", tier="local")
+    backend = build_backend(entry, build_profiles([entry])[0])
+
+    reply = await backend.complete(
+        role="worker", messages=[BackendMessage(role="user", content="?")]
+    )
+
+    assert reply.cost_usd == 0
 
 
 def test_claude_print_entry_tiers_via_pricing_ref(monkeypatch: pytest.MonkeyPatch) -> None:

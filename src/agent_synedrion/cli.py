@@ -55,7 +55,7 @@ def _price_detail(profile: ModelProfile) -> str:
     detail: str = profile.price_reason
     if profile.price_suggestions:
         detail = f"{detail} (did you mean: {', '.join(profile.price_suggestions)}?)"
-    return detail
+    return f"{detail}. If it runs on your own machine, set `tier: local` to price it at 0."
 
 
 @agent_app.command("list")

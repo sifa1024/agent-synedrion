@@ -20,3 +20,7 @@ ROLE_PROMPT = "agent_synedrion.role_prompt"
 USAGE = "agent_synedrion.usage"
 COST_USD = "agent_synedrion.cost_usd"
 BUDGET_LIMITED = "agent_synedrion.budget_limited"
+
+# Identifies the Agent Card extension that carries a model's `Price` (ADR-0004). An A2A
+# extension is a named, optional addition to a card that other A2A clients can ignore.
+PRICING_EXTENSION_URI = "urn:agent-synedrion:extension:pricing:v1"

@@ -102,12 +102,10 @@ def build_backend(
 ) -> LiteLLMBackend:
     """The `LiteLLMBackend` for one configured model, using its derived capabilities."""
     custom_cost_per_token: CostPerToken | None = None
-    if profile.pricing_source in ("manual", "pricing_ref"):
-        assert profile.input_price_per_mtok is not None  # noqa: S101 -- set whenever a pricing_source is
-        assert profile.output_price_per_mtok is not None  # noqa: S101 -- source is manual/pricing_ref
+    if profile.price is not None and profile.pricing_source != "litellm":
         custom_cost_per_token = CostPerToken(
-            input_cost_per_token=profile.input_price_per_mtok / 1_000_000,
-            output_cost_per_token=profile.output_price_per_mtok / 1_000_000,
+            input_cost_per_token=profile.price.input_per_mtok / 1_000_000,
+            output_cost_per_token=profile.price.output_per_mtok / 1_000_000,
         )
     return LiteLLMBackend(
         model=entry.litellm,

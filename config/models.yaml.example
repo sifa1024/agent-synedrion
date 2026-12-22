@@ -6,9 +6,11 @@ models:
     litellm: gemini/<model-id>          # the model id shown by your provider
     key_env: GEMINI_API_KEY
 
+  # A model on your own machine. `tier: local` means it is free: its cost is shown as 0.
+  # Ollama models get this automatically; LM Studio, vLLM and other servers need it.
   # - id: local
-  #   litellm: ollama/<model-name>
-  #   pricing: { input_per_mtok: 0, output_per_mtok: 0 }
+  #   litellm: lm_studio/<model-name>
+  #   tier: local
   #   labels_add: [role:critic]
 
   # Claude Code as an agent, using the login you already have in the official CLI (ADR-0007).

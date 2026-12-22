@@ -6,7 +6,8 @@
   Price 0 -> tier:local. Unknown price -> tier:unclassified (never treated as free).
 - Labels: cap:*, tier:*, provider:*, tool:*, plus user `labels_add`.
 - Price source precedence (ADR-0002 §2, ADR-0004 "Pricing precedence"): manual
-  `pricing` > `pricing_ref` lookup > looking `litellm` up in LiteLLM's own price map.
+  `pricing` > `pricing_ref` lookup > `tier: local` (declared free) > looking `litellm`
+  up in LiteLLM's own price map.
   When none of those resolve a price, `price_reason` says why and `price_suggestions`
   offers close matches from LiteLLM's own map (suggest only, never auto-rewritten).
 """
@@ -31,6 +32,7 @@ from litellm.litellm_core_utils.get_model_cost_map import get_model_cost_map_sou
 from litellm.types.utils import ModelInfo
 
 from agent_synedrion.common.labels import validate_label
+from agent_synedrion.common.schemas import Price
 from agent_synedrion.common.settings import ModelEntry
 
 # Every path that can reach LiteLLM builds a profile first (a backend needs one to be
@@ -50,7 +52,7 @@ TIER_UNCLASSIFIED = "tier:unclassified"
 PriceLookupReason = Literal[
     "not_mapped", "missing_provider_prefix", "mapped_without_price", "lookup_error"
 ]
-PricingSource = Literal["manual", "pricing_ref", "litellm"]
+PricingSource = Literal["manual", "pricing_ref", "tier_local", "litellm"]
 
 
 @dataclass(frozen=True)
@@ -68,6 +70,15 @@ class ModelProfile:
     pricing_source: PricingSource | None
     price_reason: PriceLookupReason | None
     price_suggestions: tuple[str, ...]
+
+    @property
+    def price(self) -> Price | None:
+        """This model's list price, or None if it is unknown."""
+        if self.input_price_per_mtok is None or self.output_price_per_mtok is None:
+            return None
+        return Price(
+            input_per_mtok=self.input_price_per_mtok, output_per_mtok=self.output_price_per_mtok
+        )
 
     @property
     def blended_price_per_mtok(self) -> float | None:
@@ -129,6 +140,11 @@ def _resolved_prices(
         output_per_token = ref_info.get("output_cost_per_token")
         assert input_per_token is not None and output_per_token is not None  # noqa: S101
         return input_per_token * 1_000_000, output_per_token * 1_000_000, "pricing_ref", None
+
+    # The user says it runs on their own machine, so it is free. Checked before LiteLLM's
+    # lookup: a local copy of an open model can share its id with a hosted, paid one.
+    if entry.tier == "local":
+        return 0.0, 0.0, "tier_local", None
 
     if reason is not None or info is None:
         return None, None, None, reason

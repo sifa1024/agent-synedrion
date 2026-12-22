@@ -2,6 +2,7 @@
 
 - a card is generated per agent from models.yaml
 - labels appear as skill tags; tier/provider/cap labels are derived correctly
+- the card carries the model's price, and nothing at all when the price is unknown
 - the card never contains a key, an env var value or a local path
 - the host rejects requests without the bearer token, and non-loopback Host/Origin
 """
@@ -18,7 +19,13 @@ from agent_synedrion.agent.backends.fake import DEFAULT_COST_USD, DEFAULT_USAGE,
 from agent_synedrion.agent.card import build_agent_card
 from agent_synedrion.agent.host import build_host_app
 from agent_synedrion.agent.profile import build_profiles
-from agent_synedrion.common.metadata import COST_USD, ROLE, ROLE_PROMPT, USAGE
+from agent_synedrion.common.metadata import (
+    COST_USD,
+    PRICING_EXTENSION_URI,
+    ROLE,
+    ROLE_PROMPT,
+    USAGE,
+)
 from agent_synedrion.common.settings import ModelEntry, PricingOverride
 
 TOKEN = "test-token"  # noqa: S105 -- not a real secret, just this test's fixed bearer token
@@ -91,6 +98,18 @@ def test_labels_derived_correctly() -> None:
 
     card = build_agent_card(frontier, base_url=_base_url(frontier.id))
     assert card.skills[0].tags == frontier.labels()
+
+
+def test_card_carries_the_price_only_when_known() -> None:
+    entries = [*_entries(), ModelEntry(id="unpriced", litellm="acme/unmapped")]
+    cards = {p.id: build_agent_card(p, base_url=_base_url(p.id)) for p in build_profiles(entries)}
+
+    [frontier] = cards["frontier-model"].capabilities.extensions
+    assert frontier.uri == PRICING_EXTENSION_URI
+    assert dict(frontier.params) == pytest.approx({"input_per_mtok": 10, "output_per_mtok": 30})
+    [local] = cards["local-model"].capabilities.extensions
+    assert dict(local.params) == {"input_per_mtok": 0, "output_per_mtok": 0}
+    assert not cards["unpriced"].capabilities.extensions
 
 
 def test_card_never_contains_a_secret(monkeypatch: pytest.MonkeyPatch) -> None:
