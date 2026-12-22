@@ -3,7 +3,14 @@
 - an answer arrives with its cost report; a failure arrives with its reason.
 - a leader that is down, or that rejects the token, gives a clear next step.
 - cost is always labelled: unknown as unknown, equivalent as not billed.
+- the first Ctrl-C at the prompt exits.
 """
+
+import os
+import signal
+import subprocess
+import sys
+import time
 
 import httpx
 import pytest
@@ -147,3 +154,41 @@ def test_failed_one_shot_question_exits_non_zero(
 
     assert result.exit_code == 1
     assert "[bold]no agent[/bold]" in result.output  # shown as text, not used as styling
+
+
+def test_first_ctrl_c_at_the_prompt_exits(settings: Settings) -> None:
+    """In a real process: the signal has to interrupt a real, waiting `input()`."""
+    code = f"""
+import signal, sys
+from agent_synedrion import cli
+from agent_synedrion.config import Settings
+
+async def fake_card(*_, **__): return None
+
+# A shell starts background jobs, so perhaps this test run, with Ctrl-C switched off.
+signal.signal(signal.SIGINT, signal.default_int_handler)
+settings = Settings.model_validate_json(sys.argv[1])
+cli._load_settings_and_token = lambda: (settings, {TOKEN!r})
+cli.fetch_leader_card = fake_card
+sys.argv = ["agent-synedrion", "chat"]
+cli.main()
+"""
+    process = subprocess.Popen(  # noqa: S603
+        [sys.executable, "-c", code, settings.model_dump_json()],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        env={**os.environ, "PYTHONUNBUFFERED": "1"},
+    )
+    try:
+        assert process.stdout is not None
+        shown = b""
+        while b"You:" not in shown:
+            character = process.stdout.read(1)
+            assert character, "chat ended before it asked for a question"
+            shown += character
+        time.sleep(0.3)  # it prints the prompt just before it starts waiting
+        process.send_signal(signal.SIGINT)
+        assert process.wait(timeout=5) == 130
+    finally:
+        process.kill()
+        process.communicate()

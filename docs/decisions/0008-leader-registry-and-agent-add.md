@@ -151,3 +151,11 @@ M3.5 adds `serve` and the first real mode.
   refuses an id that is taken, and `serve`, `doctor` and `agent list` stop with a message
   that says where both are. This is a mistake in the config files, not one bad agent (§2), so
   it stops everything: the leader can't know which of the two was meant.
+- **`agent add` asks for the token when the card needs one.** §3 fetches the card first and
+  asks for `token_env` last, so an agent that shows its card only to somebody with a token
+  could not be added. On a 401 or 403, `agent add` now asks for the variable's name and
+  fetches the card again with that token, from the address the user typed and nowhere else.
+  For every other agent the order is as before.
+- **A card must have what the A2A spec requires.** The SDK turns any JSON object into a card
+  and leaves out what it doesn't know, so `{}` was accepted. The SDK's own check for required
+  fields now runs after each fetch.

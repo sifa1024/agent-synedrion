@@ -7,7 +7,8 @@
 - every tool and MCP server is turned off.
 - the subprocess never inherits provider keys or the shared token, so it can only use the
   Claude Code login, and its cost is reported as not billed.
-- a non-zero exit code raises, with stderr included.
+- a non-zero exit code raises with the reason, which `claude` gives in its JSON output, or
+  else on stderr. Its own login token is never part of it.
 - a call that times out or is cancelled leaves no `claude` process behind.
 - `max_concurrent=1` runs the underlying subprocess one at a time.
 
@@ -261,3 +262,35 @@ async def test_max_concurrent_one_runs_subprocess_calls_one_at_a_time(
     )
 
     assert high_water_mark == 1
+
+
+async def test_failure_shows_the_reason_from_the_json_output(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """What `claude` 2.1.354 does when it isn't logged in: exit 1, and nothing on stderr."""
+    output = {"is_error": True, "result": "Not logged in · Please run /login"}
+    _patch_subprocess(monkeypatch, _FakeProcess(json.dumps(output).encode(), returncode=1))
+
+    with pytest.raises(ClaudePrintError, match="Not logged in · Please run /login"):
+        await ClaudePrintBackend(model="sonnet").complete(role="r", messages=_question("?"))
+
+
+@pytest.mark.parametrize("returncode", [0, 1])
+@pytest.mark.parametrize("where", ["json", "stderr", "not-json"])
+async def test_failure_never_shows_the_login_token(
+    monkeypatch: pytest.MonkeyPatch, returncode: int, where: str
+) -> None:
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat-secret")
+    text = "bad token sk-ant-oat-secret"
+    stdout = {
+        "json": json.dumps({"is_error": True, "result": text}),
+        "stderr": "",
+        "not-json": text,
+    }[where]
+    stderr = text if where == "stderr" else ""
+    process = _FakeProcess(stdout.encode(), stderr=stderr.encode(), returncode=returncode)
+    _patch_subprocess(monkeypatch, process)
+
+    with pytest.raises(ClaudePrintError) as raised:
+        await ClaudePrintBackend(model="sonnet").complete(role="r", messages=_question("?"))
+    assert "sk-ant-oat-secret" not in str(raised.value)

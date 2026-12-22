@@ -3,6 +3,7 @@
 - `config/agent_synedrion.yaml`, every mode and every role it ships with are valid.
 - models.yaml and registry.yaml may be missing or list nothing.
 - a server can't be configured to listen beyond this machine (AGENTS.md §7).
+- IPv6 is refused with a message that says what to use: `serve` can't handle it.
 - a limit can't be zero, negative or infinite, which would switch it off.
 - a wrong file is explained by file, line and field, never by its content: a key pasted in
   the wrong place must not end up on screen.
@@ -60,6 +61,13 @@ def test_only_loopback_addresses_are_allowed(settings: Settings, address: str) -
     raw = settings.model_dump()
     raw["leader"]["bind"] = address
     with pytest.raises(ValidationError, match="loopback"):
+        Settings.model_validate(raw)
+
+
+def test_ipv6_is_refused_with_a_clear_message(settings: Settings) -> None:
+    raw = settings.model_dump()
+    raw["leader"]["bind"] = "::1"
+    with pytest.raises(ValidationError, match=r"IPv6 is not supported, use 127\.0\.0\.1"):
         Settings.model_validate(raw)
 
 

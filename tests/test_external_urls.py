@@ -3,6 +3,7 @@
 - every URL in a card must be https, or http on this machine.
 - an agent must answer on the server the user registered: same host, same port.
 - a `card_url` edited by hand is checked at startup, before any request.
+- a `card_url` that is not a usable URL makes that one agent unavailable, nothing else.
 - a redirect to another server is not followed, for the card or for a question.
 """
 
@@ -155,3 +156,31 @@ async def test_redirected_question_is_not_followed(monkeypatch: pytest.MonkeyPat
 
     assert not reply.succeeded
     assert [host for host, _token in server.asked] == ["agent.example"]
+
+
+@pytest.mark.parametrize(
+    "card_url",
+    ["", "not a url", "https://", "https://[::1", "https://h:99999/", "https://a..b/", "ftp://h/x"],
+)
+async def test_malformed_card_url_only_makes_that_agent_unavailable(card_url: str) -> None:
+    """With the real transport: every one of these fails before anything is sent."""
+    registry = await build_registry(
+        models=[],
+        external_agents=[ExternalAgentEntry(id="r", card_url=card_url)],
+        agent_host_base_url="http://127.0.0.1:8701",
+        internal_token="internal-test-token",  # noqa: S106
+    )
+
+    entry = registry.by_id("r")
+    assert entry is not None
+    assert not entry.available
+    assert entry.unavailable_reason
+
+
+async def test_malformed_url_inside_a_card_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    server = _Server(httpx.Response(200, json=card_json(url="https://[::1")))
+
+    _registry, entry = await _registered(server, monkeypatch)
+
+    assert not entry.available
+    assert entry.unavailable_reason

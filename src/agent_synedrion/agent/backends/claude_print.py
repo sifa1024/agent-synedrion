@@ -38,6 +38,7 @@ _SANDBOX_FLAGS = ("--restricted", "--strict-mcp-config", "--tools", "")
 # key and the shared bearer token in our environment: `claude` has no use for those, and
 # an inherited ANTHROPIC_API_KEY would silently move calls from the subscription to a paid
 # key. CLAUDE_CODE_OAUTH_TOKEN is Claude Code's own headless subscription login.
+_LOGIN_TOKEN_ENV = "CLAUDE_CODE_OAUTH_TOKEN"  # noqa: S105 -- a variable's name
 _INHERITED_ENV = (
     "PATH",
     "HOME",
@@ -48,7 +49,7 @@ _INHERITED_ENV = (
     "TMPDIR",
     "XDG_CONFIG_HOME",
     "CLAUDE_CONFIG_DIR",
-    "CLAUDE_CODE_OAUTH_TOKEN",
+    _LOGIN_TOKEN_ENV,
     "HTTP_PROXY",
     "HTTPS_PROXY",
     "NO_PROXY",
@@ -61,7 +62,22 @@ _INHERITED_ENV = (
 
 
 class ClaudePrintError(Exception):
-    """`claude -p` failed, timed out, or printed something other than the expected JSON."""
+    """`claude -p` failed, timed out, or printed something other than the expected JSON. The
+    message is shown to the user, so the one secret `claude` gets from us is taken out of it.
+    """
+
+    def __init__(self, message: str) -> None:
+        token = os.environ.get(_LOGIN_TOKEN_ENV)
+        super().__init__(message.replace(token, "***") if token else message)
+
+
+def _failure_reason(stdout: bytes, stderr: bytes) -> str:
+    """Why `claude` failed. It says so in its JSON output, and usually leaves stderr empty."""
+    try:
+        reason = json.loads(stdout)["result"]
+    except (ValueError, KeyError, TypeError):
+        reason = None
+    return str(reason or stderr.decode(errors="replace").strip() or "it gave no reason")
 
 
 def _split_messages(messages: Sequence[BackendMessage]) -> tuple[str, str]:
@@ -127,7 +143,7 @@ class ClaudePrintBackend(Backend):
 
         if process.returncode != 0:
             raise ClaudePrintError(
-                f"claude -p exited {process.returncode}: {stderr.decode(errors='replace').strip()}"
+                f"claude -p exited {process.returncode}: {_failure_reason(stdout, stderr)}"
             )
         return stdout
 

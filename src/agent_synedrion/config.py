@@ -45,10 +45,12 @@ class ConfigError(Exception):
 
 def _require_loopback(address: str) -> str:
     try:
-        is_loopback = ipaddress.ip_address(address).is_loopback
+        ip = ipaddress.ip_address(address)
     except ValueError:  # its own message repeats the value
-        is_loopback = False
-    if not is_loopback:
+        ip = None
+    if ip is not None and ip.version == 6:
+        raise ValueError("IPv6 is not supported, use 127.0.0.1 or another loopback address")
+    if ip is None or not ip.is_loopback:
         raise ValueError("must be a loopback address such as 127.0.0.1")
     return address
 

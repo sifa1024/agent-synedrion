@@ -13,12 +13,14 @@ import asyncio
 import math
 import os
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Any
 from uuid import uuid4
 
 import httpx
 from a2a.client import ClientConfig, ClientFactory
-from a2a.types import Message, Part, Role, SendMessageRequest, TaskState
+from a2a.types import Artifact, Message, Part, Role, SendMessageRequest, TaskState
 
 from agent_synedrion.common.metadata import (
     COST_BILLED,
@@ -54,6 +56,26 @@ def _reported_cost(value: object) -> float | None:
     if isinstance(value, bool) or not isinstance(value, int | float):
         return None
     return float(value) if math.isfinite(value) and value >= 0 else None
+
+
+def _reported_usage(value: Any) -> Usage | None:
+    """The token usage an agent reported, or None if it isn't usable. That is no reason to
+    lose the answer that came with it.
+    """
+    try:
+        usage = Usage.model_validate(dict(value))
+    except (TypeError, ValueError):
+        return None
+    counts = (usage.prompt_tokens, usage.completion_tokens, usage.reasoning_tokens)
+    return usage if min(counts) >= 0 else None
+
+
+def _answer_text(artifacts: Sequence[Artifact]) -> str:
+    """All text in a task's artifacts (the pieces of its output), in order. Parts of one
+    artifact belong together: an agent that streams sends a sentence as several parts.
+    """
+    texts = ("".join(part.text for part in artifact.parts) for artifact in artifacts)
+    return "\n\n".join(text for text in texts if text)
 
 
 def _unavailable(reason: str) -> ClientReply:
@@ -165,13 +187,14 @@ class ClientPool:
             state = TaskState.Name(task.status.state)
             return _unavailable(f"{entry.id}: {reason or f'task ended in state {state}'}")
 
-        [artifact] = task.artifacts
-        reported = dict(artifact.metadata)
-        usage_data = reported.get(USAGE)
-        output_text = artifact.parts[0].text if artifact.parts else ""
+        if not task.artifacts:
+            return _unavailable(f"{entry.id}: finished without an answer")
+        reported = {
+            key: value for artifact in task.artifacts for key, value in artifact.metadata.items()
+        }
         return ClientReply(
-            output_text=output_text,
-            usage=Usage.model_validate(dict(usage_data)) if usage_data else None,
+            output_text=_answer_text(task.artifacts),
+            usage=_reported_usage(reported.get(USAGE)),
             cost_usd=_reported_cost(reported.get(COST_USD)),
             succeeded=True,
             error=None,

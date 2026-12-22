@@ -2,6 +2,8 @@
 
 - a successful send maps the agent's usage/cost onto `ClientReply` correctly.
 - a cost that isn't a usable amount (negative, not finite, not a number) is unknown.
+- all text of all artifacts is the answer, in order.
+- broken usage data means the usage is unknown; the answer and its cost are kept.
 - the HTTP client has no timeout of its own: its default would cut off any answer that
   takes more than 5 seconds.
 - a send to an unregistered or unavailable agent returns `succeeded=False`, never raises.
@@ -14,15 +16,20 @@ from typing import Any
 import httpx
 import litellm
 import pytest
+from external_agent import AnswersWith
+from starlette.applications import Starlette
+from starlette.routing import Mount
 
+from agent_synedrion.a2a.server import build_a2a_app
 from agent_synedrion.agent.backends.base import Backend, BackendMessage, BackendReply
 from agent_synedrion.agent.backends.fake import FakeBackend
 from agent_synedrion.agent.card import build_agent_card
 from agent_synedrion.agent.host import build_host_app
 from agent_synedrion.agent.profile import build_profiles
+from agent_synedrion.common.metadata import COST_USD, USAGE
 from agent_synedrion.common.schemas import Usage
 from agent_synedrion.config import ModelEntry
-from agent_synedrion.leader.client_pool import ClientPool
+from agent_synedrion.leader.client_pool import ClientPool, ClientReply
 from agent_synedrion.leader.registry import Registry, RegistryEntry
 
 TOKEN = "internal-test-token"  # noqa: S105 -- not a real secret, test fixture only
@@ -172,3 +179,54 @@ async def test_concurrent_sends_are_capped_per_agent() -> None:
     )
 
     assert backend.high_water_mark <= 2
+
+
+async def _reply_from(agent: AnswersWith) -> ClientReply:
+    card = _card()
+    app = Starlette(routes=[Mount(f"/agents/{AGENT_ID}", app=build_a2a_app(card, agent))])
+    pool = _pool(card, transport=httpx.ASGITransport(app=app))
+    return await pool.send(AGENT_ID, role="worker", role_prompt="p", text="?", timeout=5.0)
+
+
+@pytest.mark.parametrize(
+    ("artifacts", "answer"),
+    [
+        ([(["one ", "piece"], {})], "one piece"),
+        ([(["first"], {}), (["sec", "ond"], {}), (["third"], {})], "first\n\nsecond\n\nthird"),
+        ([([""], {}), (["only this"], {})], "only this"),
+    ],
+    ids=["parts", "artifacts", "one-is-empty"],
+)
+async def test_all_text_of_all_artifacts_is_the_answer(
+    artifacts: list[tuple[list[str], dict[str, Any]]], answer: str
+) -> None:
+    reply = await _reply_from(AnswersWith(*artifacts))
+
+    assert (reply.succeeded, reply.output_text) == (True, answer)
+
+
+async def test_task_without_an_artifact_is_a_failure_with_a_reason() -> None:
+    reply = await _reply_from(AnswersWith())
+
+    assert not reply.succeeded
+    assert reply.error == f"{AGENT_ID}: finished without an answer"
+
+
+@pytest.mark.parametrize(
+    "usage",
+    [
+        "a lot",
+        ["a", "b"],
+        {},
+        {"prompt_tokens": 1},
+        {"prompt_tokens": "many", "completion_tokens": 1},
+        {"prompt_tokens": -5, "completion_tokens": 1},
+        {"prompt_tokens": 1.5, "completion_tokens": 1},
+    ],
+)
+async def test_broken_usage_data_does_not_lose_the_answer(usage: object) -> None:
+    reply = await _reply_from(AnswersWith((["the answer"], {USAGE: usage, COST_USD: 0.002})))
+
+    assert (reply.succeeded, reply.output_text) == (True, "the answer")
+    assert reply.usage is None
+    assert reply.cost_usd == 0.002

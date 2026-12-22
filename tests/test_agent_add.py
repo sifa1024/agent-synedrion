@@ -3,10 +3,14 @@
 - a fetched card's name/skills/tags are shown to the user.
 - entered labels are validated and written to config/registry.yaml.
 - a plain http:// URL to a non-loopback host is refused before any request is made.
+- JSON that is not an Agent Card is refused, and says what is missing.
+- when the card itself needs a token, the user is asked where it is, and the card is fetched
+  again with it. The token only goes to the server the user typed.
 - an id that one of your agents already has is rejected.
 - an invalid entered label is rejected with a clear message, not written.
 """
 
+from functools import partial
 from pathlib import Path
 
 import httpx
@@ -23,6 +27,8 @@ from a2a.types import (
     StringList,
 )
 from a2a.utils.constants import PROTOCOL_VERSION_CURRENT, TransportProtocol
+from click.testing import Result
+from external_agent import card_json
 from typer.testing import CliRunner
 
 import agent_synedrion.cli as cli_module
@@ -68,7 +74,7 @@ def _fake_card() -> AgentCard:
 
 @pytest.fixture(autouse=True)
 def _fake_fetch(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def fake_fetch_card(card_url: str) -> AgentCard:
+    async def fake_fetch_card(_card_url: str) -> AgentCard:
         return _fake_card()
 
     monkeypatch.setattr(cli_module, "fetch_card", fake_fetch_card)
@@ -154,3 +160,88 @@ async def test_plain_http_to_non_loopback_host_is_refused_before_any_request() -
             "http://example.internal/.well-known/agent-card.json",
             transport=httpx.MockTransport(_fail_if_called),
         )
+
+
+@pytest.mark.parametrize(
+    ("body", "missing"),
+    [
+        ({}, "name"),
+        ({"hello": "world"}, "name"),
+        ({"name": "x", "description": "x", "version": "1"}, "supported_interfaces"),
+        (card_json(skills=[]), "skills"),
+        (card_json(skills=[{"id": "a", "name": "a", "description": "a"}]), "skills[0].tags"),
+    ],
+)
+async def test_json_that_is_not_an_agent_card_is_refused(
+    body: dict[str, object], missing: str
+) -> None:
+    transport = httpx.MockTransport(lambda _request: httpx.Response(200, json=body))
+
+    with pytest.raises(CardImportError) as raised:
+        await fetch_card("https://agent.example/card.json", transport=transport)
+    assert "not an Agent Card" in str(raised.value)
+    assert missing in str(raised.value)
+
+
+class _CardBehindToken:
+    """Serves a card to whoever has the token. Remembers every request."""
+
+    def __init__(self, card: dict[str, object]) -> None:
+        self._card = card
+        self.asked: list[tuple[str, str | None]] = []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        token = request.headers.get("authorization")
+        self.asked.append((request.url.host, token))
+        if token != "Bearer the-token":  # noqa: S105 -- not a real secret
+            return httpx.Response(401)
+        return httpx.Response(200, json=self._card)
+
+
+def _add_from(
+    server: _CardBehindToken, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, answers: str
+) -> Result:
+    transport = httpx.MockTransport(server)
+    monkeypatch.setattr(cli_module, "fetch_card", partial(fetch_card, transport=transport))
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".env").write_text("REMOTE_TOKEN=the-token\nOLD_TOKEN=expired\n")
+    return runner.invoke(app, ["agent", "add", "https://agent.example/card.json"], input=answers)
+
+
+def test_card_behind_a_token(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    server = _CardBehindToken(card_json())
+
+    result = _add_from(server, monkeypatch, tmp_path, "REMOTE_TOKEN\nr\n\n")
+
+    assert result.exit_code == 0, result.output
+    registry = yaml.safe_load((tmp_path / "config" / "registry.yaml").read_text())
+    [entry] = registry["external_agents"]
+    assert (entry["id"], entry["token_env"]) == ("r", "REMOTE_TOKEN")
+    assert server.asked == [("agent.example", None), ("agent.example", "Bearer the-token")]
+    assert "the-token" not in result.output
+
+
+@pytest.mark.parametrize("name", ["OLD_TOKEN", "NOT_SET"])
+def test_card_behind_a_token_we_do_not_have(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, name: str
+) -> None:
+    server = _CardBehindToken(card_json())
+
+    result = _add_from(server, monkeypatch, tmp_path, f"{name}\nr\n\n")
+
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)
+    assert ("401" if name == "OLD_TOKEN" else "not set") in result.output
+    assert not (tmp_path / "config" / "registry.yaml").exists()
+
+
+def test_token_for_the_card_does_not_go_to_another_server(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    server = _CardBehindToken(card_json(url="https://elsewhere.example/a2a"))
+
+    result = _add_from(server, monkeypatch, tmp_path, "REMOTE_TOKEN\nr\n\n")
+
+    assert result.exit_code == 1
+    assert "another server" in result.output
+    assert {host for host, _token in server.asked} == {"agent.example"}

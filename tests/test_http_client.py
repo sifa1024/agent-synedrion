@@ -50,10 +50,10 @@ def proxy(monkeypatch: pytest.MonkeyPatch) -> Iterator[_Proxy]:
         server.shutdown()
 
 
-async def test_chat_does_not_send_its_token_to_a_proxy(settings: Settings, proxy: _Proxy) -> None:
+def test_chat_does_not_send_its_token_to_a_proxy(settings: Settings, proxy: _Proxy) -> None:
     settings.leader.port = 9  # nothing listens there
     with pytest.raises(ChatError):
-        await _chat("hello", settings=settings, token="test-token")  # noqa: S106
+        _chat("hello", settings=settings, token="test-token")  # noqa: S106
     assert proxy.asked == []
 
 

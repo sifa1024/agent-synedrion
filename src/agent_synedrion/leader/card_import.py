@@ -11,6 +11,8 @@ import httpx
 import yaml
 from a2a.client import A2ACardResolver, AgentCardResolutionError
 from a2a.types import AgentCard
+from a2a.utils.errors import InvalidParamsError
+from a2a.utils.proto_utils import validate_proto_required_fields
 from google.protobuf.json_format import MessageToDict  # type: ignore[import-untyped]
 
 from agent_synedrion.config import ExternalAgentEntry
@@ -20,6 +22,17 @@ from agent_synedrion.middleware.loopback_auth import is_loopback_host
 
 class CardImportError(Exception):
     """A card could not be safely fetched or validated for import."""
+
+
+class CardNeedsToken(CardImportError):
+    """The server only shows the card to somebody with a (valid) token."""
+
+
+def _parse_url(url: str, name: str) -> httpx.URL:
+    try:
+        return httpx.URL(url)
+    except httpx.InvalidURL as error:
+        raise CardImportError(f"{name} is not a valid URL: {error}") from error
 
 
 def _server(url: httpx.URL) -> str:
@@ -57,14 +70,24 @@ def _urls(part: object) -> Iterator[tuple[str, str]]:
 
 def _check_urls(card: AgentCard, *, registered: httpx.URL) -> None:
     for name, url in _urls(MessageToDict(card)):
-        _require_https(httpx.URL(url), f"the card's {name}")
+        name = f"the card's {name}"
+        _require_https(_parse_url(url, name), name)
     for interface in card.supported_interfaces:
-        answers_at = httpx.URL(interface.url)
+        answers_at = _parse_url(interface.url, "the card's url")
         if not _is_same_server(answers_at, registered):
             raise CardImportError(
                 f"the card sends questions to another server, {_server(answers_at)}, "
                 f"instead of {_server(registered)}"
             )
+
+
+def _check_required_fields(card: AgentCard) -> None:
+    """The SDK accepts any JSON object as a card, and leaves out what it doesn't know."""
+    try:
+        validate_proto_required_fields(card)
+    except InvalidParamsError as error:
+        missing = ", ".join(problem["field"] for problem in (error.data or {})["errors"])
+        raise CardImportError(f"not an Agent Card: missing or empty: {missing}") from error
 
 
 async def fetch_card(
@@ -77,7 +100,7 @@ async def fetch_card(
 
     Used by `agent add` and each time the leader starts, so both make the same checks.
     """
-    registered = httpx.URL(card_url)
+    registered = _parse_url(card_url, "the card's address")
     _require_https(registered, "the card")
     headers = {"authorization": f"Bearer {bearer_token}"} if bearer_token else {}
     try:
@@ -87,9 +110,11 @@ async def fetch_card(
             resolver = A2ACardResolver(httpx_client, base_url=card_url, agent_card_path="")
             card = await resolver.get_agent_card()
     except AgentCardResolutionError as error:
-        raise CardImportError(
+        refused = error.status_code in (httpx.codes.UNAUTHORIZED, httpx.codes.FORBIDDEN)
+        raise (CardNeedsToken if refused else CardImportError)(
             f"could not fetch or validate the card at {card_url}: {error}"
         ) from error
+    _check_required_fields(card)
     _check_urls(card, registered=registered)
     return card
 

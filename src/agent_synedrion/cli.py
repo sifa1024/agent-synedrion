@@ -22,10 +22,11 @@ from typing import TYPE_CHECKING
 
 import httpx
 import typer
+from a2a.types import AgentCard
 from rich.console import Console
 from rich.table import Table
 
-from agent_synedrion.chat import ChatError, ask, cost_lines, fetch_leader_card
+from agent_synedrion.chat import Answer, ChatError, ask, cost_lines, fetch_leader_card
 from agent_synedrion.common.labels import validate_label
 from agent_synedrion.config import (
     ENV_PATH,
@@ -46,6 +47,7 @@ from agent_synedrion.config import (
 from agent_synedrion.http_client import proxy_mounts
 from agent_synedrion.leader.card_import import (
     CardImportError,
+    CardNeedsToken,
     fetch_card,
     write_external_agent,
 )
@@ -118,6 +120,26 @@ def _slugify(name: str) -> str:
     return slug or "external-agent"
 
 
+def _environment_value(name: str) -> str | None:
+    """`name` from the shell, or else from `.env`."""
+    return os.environ.get(name) or read_dotenv(ENV_PATH).get(name)
+
+
+def _fetch_card_for_user(card_url: str) -> tuple[AgentCard, str | None]:
+    """The card, and the env var name of the token it took to read it, if it took one."""
+    try:
+        return asyncio.run(fetch_card(card_url)), None
+    except CardNeedsToken:
+        typer.echo("This server only shows its card to somebody with a token.")
+    token_env = typer.prompt("Env var name holding this agent's bearer token")
+    token = _environment_value(token_env)
+    if not token:
+        raise CardImportError(
+            f"that variable is not set. Put the token in {ENV_PATH}, then run this again."
+        )
+    return asyncio.run(fetch_card(card_url, bearer_token=token)), token_env
+
+
 @agent_app.command("add")
 def agent_add(card_url: str) -> None:
     """Fetch an external agent's card and register it in config/registry.yaml (ADR-0008 §3)."""
@@ -125,7 +147,7 @@ def agent_add(card_url: str) -> None:
         taken_ids = {entry.id for entry in load_model_entries(MODELS_PATH)}
         taken_ids |= {entry.id for entry in load_external_agents(REGISTRY_PATH)}
     try:
-        card = asyncio.run(fetch_card(card_url))
+        card, token_env = _fetch_card_for_user(card_url)
     except CardImportError as error:
         typer.echo(printable(str(error)))
         raise typer.Exit(code=1) from error
@@ -158,10 +180,9 @@ def agent_add(card_url: str) -> None:
             typer.echo(f"{raw_label!r}: {error}")
             raise typer.Exit(code=1) from error
 
-    token_env = (
-        typer.prompt("Env var name holding this agent's bearer token (blank if none)", default="")
-        or None
-    )
+    if token_env is None:
+        prompt = "Env var name holding this agent's bearer token (blank if none)"
+        token_env = typer.prompt(prompt, default="") or None
 
     entry = ExternalAgentEntry(
         id=agent_id, card_url=card_url, token_env=token_env, labels_add=labels_add
@@ -244,7 +265,7 @@ def _load_settings_and_token() -> tuple[Settings, str]:
         raise typer.Exit(code=1) from None
 
     name = settings.auth.token_env
-    token = os.environ.get(name) or read_dotenv(ENV_PATH).get(name)
+    token = _environment_value(name)
     if not token:
         typer.echo(
             f"{name} is not set. Put a long random string in {ENV_PATH}; this prints one:\n"
@@ -286,7 +307,7 @@ def chat(question: str = typer.Argument("", help="Ask this one question, then ex
     """Ask the leader questions. Needs `agent-synedrion serve` in another terminal."""
     settings, token = _load_settings_and_token()
     try:
-        answered = asyncio.run(_chat(question, settings=settings, token=token))
+        answered = _chat(question, settings=settings, token=token)
     except ChatError as error:
         typer.echo(f"Error: {error}")
         raise typer.Exit(code=1) from error
@@ -296,40 +317,59 @@ def chat(question: str = typer.Argument("", help="Ask this one question, then ex
         raise typer.Exit(code=1)
 
 
-async def _chat(question: str, *, settings: Settings, token: str) -> bool:
+def _chat(question: str, *, settings: Settings, token: str) -> bool:
     """Answers `question`, or keeps asking for one if it is empty. False if a single
     `question` got no answer.
+
+    Waits for the user outside asyncio, which would hold back a Ctrl-C until they press Enter.
     """
     console = Console()
-    # The leader stops a question after `question_timeout_s`; waiting a little longer than
-    # that means its explanation arrives, instead of a bare timeout here.
-    timeout = httpx.Timeout(settings.limits.question_timeout_s + 30, connect=5)
-    headers = {"authorization": f"Bearer {token}"}
-    async with httpx.AsyncClient(
-        headers=headers, timeout=timeout, mounts=proxy_mounts(settings.leader.base_url)
-    ) as httpx_client:
-        card = await fetch_leader_card(httpx_client, leader_url=settings.leader.base_url)
-        interactive = not question
-        if interactive:
-            console.print("Each question is answered on its own. An empty line quits.")
-        while True:
-            if interactive:
-                try:
-                    question = console.input("\n[bold]You:[/bold] ").strip()
-                except EOFError:
-                    return True
-                if not question:
-                    return True
+
+    def leader() -> httpx.AsyncClient:
+        # The leader stops a question after `question_timeout_s`; waiting a little longer than
+        # that means its explanation arrives, instead of a bare timeout here.
+        return httpx.AsyncClient(
+            headers={"authorization": f"Bearer {token}"},
+            timeout=httpx.Timeout(settings.limits.question_timeout_s + 30, connect=5),
+            mounts=proxy_mounts(settings.leader.base_url),
+        )
+
+    async def fetch_card_of_leader() -> AgentCard:
+        async with leader() as httpx_client:
+            return await fetch_leader_card(httpx_client, leader_url=settings.leader.base_url)
+
+    async def ask_leader(question: str) -> Answer:
+        async with leader() as httpx_client:
             with console.status("Thinking ..."):
-                answer = await ask(question, card=card, httpx_client=httpx_client)
-            if answer.failed:
-                console.print(literal(f"No answer: {answer.text}"), style="red")
-            else:
-                console.print(markdown(answer.text))
-            if answer.cost is not None:
-                console.print(literal("\n".join(cost_lines(answer.cost))), style="dim")
-            if not interactive:
-                return not answer.failed
+                return await ask(question, card=card, httpx_client=httpx_client)
+
+    card = asyncio.run(fetch_card_of_leader())
+    if question:
+        return _show(asyncio.run(ask_leader(question)), console)
+
+    console.print("Each question is answered on its own. An empty line quits.")
+    while question := _next_question(console):
+        _show(asyncio.run(ask_leader(question)), console)
+    return True
+
+
+def _next_question(console: Console) -> str:
+    """What the user types at the prompt; empty when they are done."""
+    try:
+        return console.input("\n[bold]You:[/bold] ").strip()
+    except EOFError:
+        return ""
+
+
+def _show(answer: Answer, console: Console) -> bool:
+    """Prints an answer and its cost. False if it is a failure."""
+    if answer.failed:
+        console.print(literal(f"No answer: {answer.text}"), style="red")
+    else:
+        console.print(markdown(answer.text))
+    if answer.cost is not None:
+        console.print(literal("\n".join(cost_lines(answer.cost))), style="dim")
+    return not answer.failed
 
 
 def main() -> None:
