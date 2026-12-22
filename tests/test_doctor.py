@@ -2,6 +2,7 @@
 
 - a model that answers is reported reachable, with its price-known flag and labels.
 - a model whose call fails is reported not reachable, without crashing the whole command.
+- a `claude_print` model says who pays: the Claude Code login, or the key in `key_env`.
 - missing config/models.yaml exits with a clear message instead of a traceback.
 """
 
@@ -13,6 +14,8 @@ import litellm
 import pytest
 from typer.testing import CliRunner
 
+from agent_synedrion import cli
+from agent_synedrion.agent.backends.fake import FakeBackend
 from agent_synedrion.cli import app
 
 runner = CliRunner()
@@ -65,6 +68,27 @@ def test_doctor_reports_reachable_and_unreachable(
     assert "reachable-model" in result.output
     assert "broken-model" in result.output
     assert "simulated provider outage" in result.output
+
+
+def test_doctor_says_who_pays_for_claude_print(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(cli, "build_backend_for_entry", lambda *_, **__: FakeBackend())
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "models.yaml").write_text(
+        "models:\n  - {id: on-login, litellm: sonnet, backend: claude_print}\n"
+        "  - {id: on-key, litellm: sonnet, backend: claude_print, key_env: MY_CLAUDE_KEY}\n",
+        encoding="utf-8",
+    )
+
+    result = runner.invoke(app, ["doctor"])
+
+    assert result.exit_code == 0
+    [on_login] = [line for line in result.output.splitlines() if "on-login: calls" in line]
+    [on_key] = [line for line in result.output.splitlines() if "on-key: calls" in line]
+    assert "not a bill" in on_login
+    assert "billed to the API key in MY_CLAUDE_KEY" in on_key
 
 
 def test_doctor_without_models_file_exits_cleanly(

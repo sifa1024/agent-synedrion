@@ -136,6 +136,16 @@ def agent_add(card_url: str) -> None:
     typer.echo(f"Added {agent_id!r} to {REGISTRY_PATH}.")
 
 
+def _claude_print_billing_note(entry: ModelEntry) -> str:
+    """Who pays for a `claude_print` entry's calls (ADR-0007 §3)."""
+    if entry.key_env is not None:
+        return f"calls are billed to the API key in {entry.key_env}."
+    return (
+        "calls use your Claude Code login; costs reported for it are an equivalent API cost "
+        "(list price), not a bill. Your remaining quota isn't visible to agent-synedrion."
+    )
+
+
 @app.command("doctor")
 def doctor() -> None:
     """One minimal call per configured model: reachable? price known? labels? (ADR-0002 §2)."""
@@ -169,10 +179,7 @@ def doctor() -> None:
         if price_detail:
             typer.echo(f"  {entry.id}: {price_detail}")
         if entry.backend == "claude_print":
-            typer.echo(
-                f"  {entry.id}: cost shown is an equivalent API cost (list price), not "
-                "actually billed -- your subscription quota isn't visible to agent-synedrion."
-            )
+            typer.echo(f"  {entry.id}: {_claude_print_billing_note(entry)}")
     Console().print(table)
 
 

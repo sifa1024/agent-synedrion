@@ -27,7 +27,8 @@ class ModelEntry(BaseModel):
     `backend` picks which `Backend` implementation runs this entry (ADR-0007 §1). For
     `claude_print`, `litellm` holds the string passed to `claude --model` (e.g.
     `"sonnet"`), not a LiteLLM-resolvable id -- `pricing_ref` names one of those for
-    tiering (ADR-0004 §2); this entry's actual cost comes from `claude -p` itself.
+    tiering (ADR-0004 §2); this entry's actual cost comes from `claude -p` itself. Leave
+    `key_env` unset to use the Claude Code login; setting it bills that API key instead.
     """
 
     model_config = ConfigDict(extra="forbid")
