@@ -205,11 +205,10 @@ class SlotConfig(BaseModel):
 
 
 class ModeConfig(BaseModel):
-    """`config/modes/<id>.yaml`: the slots a mode needs filled."""
+    """`config/modes/<mode>.yaml`: the slots a mode needs filled."""
 
     model_config = ConfigDict(extra="forbid")
 
-    id: str
     slots: list[SlotConfig]
 
 
