@@ -242,27 +242,30 @@ def load_roles(roles_dir: Path) -> dict[str, RoleConfig]:
 
 
 def _default_max_concurrent(entry: dict[str, Any]) -> int:
-    """One `claude -p` at a time: a subscription's limits are shared with the user's own work
-    (ADR-0007 §3).
+    """One call at a time through a provider's CLI: a subscription's limits are shared with the
+    user's own work (ADR-0007 §3).
     """
-    return 1 if entry.get("backend") == "claude_print" else 2
+    return 1 if entry.get("backend") in CLI_NAMES else 2
+
+
+# The backends that use the user's own login in a provider's CLI, and what that CLI is called.
+CLI_NAMES = {"claude_print": "Claude Code", "codex_exec": "Codex"}
 
 
 class ModelEntry(BaseModel):
     """One line of `config/models.yaml`: a model the user has added.
 
-    `backend` picks which `Backend` implementation runs this entry (ADR-0007 §1). For
-    `claude_print`, `litellm` holds the model name passed to `claude --model`. LiteLLM
-    knows the price of a full name such as `claude-sonnet-5-5`, for tiering (ADR-0004 §2);
-    for an alias or a newer model, `pricing_ref` names one it does know. This entry's
-    actual cost comes from `claude -p` itself.
+    `backend` picks which `Backend` implementation runs this entry (ADR-0007 §1). For a
+    provider's CLI, `litellm` holds the model name as that CLI knows it. LiteLLM knows the price
+    of a full name such as `claude-sonnet-5-5`, for tiering (ADR-0004 §2); for an alias or a
+    newer model, `pricing_ref` names one it does know.
     """
 
     model_config = ConfigDict(extra="forbid")
 
     id: str
     litellm: str
-    backend: Literal["litellm", "claude_print"] = "litellm"
+    backend: Literal["litellm", "claude_print", "codex_exec"] = "litellm"
     key_env: str | None = None
     pricing: Price | None = None  # overrides whatever LiteLLM's metadata says (ADR-0002 §2)
     pricing_ref: str | None = None
@@ -271,12 +274,12 @@ class ModelEntry(BaseModel):
     labels_add: list[Label] = []
 
     @model_validator(mode="after")
-    def _claude_print_takes_no_key(self) -> Self:
-        if self.backend == "claude_print" and self.key_env is not None:
+    def _cli_takes_no_key(self) -> Self:
+        if self.backend in CLI_NAMES and self.key_env is not None:
             raise ValueError(
-                "claude_print uses your Claude Code login, so it takes no key_env. "
-                "To pay with an API key instead, use `litellm: anthropic/<model-id>` without "
-                "`backend`."
+                f"{self.backend} uses your {CLI_NAMES[self.backend]} login, so it takes no "
+                "key_env. To pay with an API key instead, use `litellm: <provider>/<model-id>` "
+                "without `backend`."
             )
         return self
 

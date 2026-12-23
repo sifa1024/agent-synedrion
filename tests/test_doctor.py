@@ -2,7 +2,8 @@
 
 - a model that answers is reported reachable, with its price-known flag and labels.
 - a model whose call fails is reported not reachable, without crashing the whole command.
-- a `claude_print` model says that its cost is an equivalent, not a bill.
+- a model that uses the user's login in a CLI says that its cost is an equivalent, not a bill.
+  For Codex it also says when it can cost money after all.
 - it says which model answered. For a `claude_print` model set up with an alias, it says that
   the alias moves; for Fable, that it may cost money.
 - an invalid config/models.yaml says what is wrong, without repeating the values in it.
@@ -87,14 +88,22 @@ def test_doctor_reports_reachable_and_unreachable(
     assert "simulated provider outage" in result.output
 
 
-def test_doctor_says_claude_print_cost_is_not_a_bill(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+@pytest.mark.parametrize(
+    ("model", "backend", "warns_of_credits"),
+    [("claude-sonnet-5-5", "claude_print", False), ("gpt-6.2-sol", "codex_exec", True)],
+)
+def test_doctor_says_cost_of_a_cli_is_not_a_bill(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    model: str,
+    backend: str,
+    warns_of_credits: bool,
 ) -> None:
     monkeypatch.setattr(factory, "build_backend_for_entry", lambda *_, **__: FakeBackend())
     _project(
         monkeypatch,
         tmp_path,
-        "  - {id: on-login, litellm: claude-sonnet-5-5, backend: claude_print}\n",
+        f"  - {{id: on-login, litellm: {model}, backend: {backend}}}\n",
     )
 
     result = runner.invoke(app, ["doctor"])
@@ -102,6 +111,7 @@ def test_doctor_says_claude_print_cost_is_not_a_bill(
     assert result.exit_code == 0
     [on_login] = [line for line in result.output.splitlines() if "on-login: calls" in line]
     assert "not a bill" in on_login
+    assert ("goes on with credits" in result.output) is warns_of_credits
 
 
 @pytest.mark.parametrize(
@@ -111,9 +121,13 @@ def test_doctor_says_claude_print_cost_is_not_a_bill(
             "{id: c, litellm: sonnet, backend: claude_print, key_env: secret-value}",
             "takes no key_env",
         ),
+        (
+            "{id: c, litellm: gpt-x, backend: codex_exec, key_env: secret-value}",
+            "uses your Codex login, so it takes no key_env",
+        ),
         ("{id: c, litellm: acme/x, api_key: secret-value}", "api_key: Extra inputs"),
     ],
-    ids=["key-for-claude-print", "unknown-field"],
+    ids=["key-for-claude-print", "key-for-codex-exec", "unknown-field"],
 )
 def test_invalid_models_file_is_explained_without_its_values(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, entry: str, expected: str
@@ -158,6 +172,7 @@ def _models_command(
     [
         ("claude-sonnet-5-5", "claude_print", "claude-sonnet-5-5 (Claude Code)", False),
         ("sonnet", "claude_print", "sonnet (Claude Code)", True),
+        ("gpt-6.2-sol", "codex_exec", "gpt-6.2-sol (Codex)", False),
         ("acme/frontier", "litellm", "acme/frontier", False),
     ],
 )

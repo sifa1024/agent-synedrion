@@ -14,6 +14,7 @@ from typer.testing import CliRunner
 
 from agent_synedrion.agent.__main__ import build_agents
 from agent_synedrion.agent.backends.claude_print import ClaudePrintBackend
+from agent_synedrion.agent.backends.codex_exec import CodexExecBackend
 from agent_synedrion.agent.backends.litellm_sdk import LiteLLMBackend
 from agent_synedrion.cli import app
 from agent_synedrion.config import ExternalAgentEntry, ModelEntry, Settings
@@ -95,10 +96,12 @@ def test_agent_host_builds_an_agent_per_model(settings: Settings) -> None:
         [
             ModelEntry(id="api", litellm="lm_studio/x", tier="local"),
             ModelEntry(id="cli", litellm="sonnet", backend="claude_print"),
+            ModelEntry(id="codex", litellm="gpt-x", backend="codex_exec"),
         ],
         settings,
     )
 
     assert isinstance(agents["api"][1], LiteLLMBackend)
     assert isinstance(agents["cli"][1], ClaudePrintBackend)
+    assert isinstance(agents["codex"][1], CodexExecBackend)
     assert agents["cli"][0].supported_interfaces[0].url == "http://127.0.0.1:8701/agents/cli/"

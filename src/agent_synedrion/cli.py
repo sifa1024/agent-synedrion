@@ -32,6 +32,7 @@ from agent_synedrion.common.labels import validate_label
 from agent_synedrion.common.metadata import BUDGET, MAIN_AGENT, MODE
 from agent_synedrion.common.schemas import Price
 from agent_synedrion.config import (
+    CLI_NAMES,
     ENV_PATH,
     MODELS_PATH,
     REGISTRY_PATH,
@@ -94,17 +95,19 @@ def _price_detail(profile: "ModelProfile") -> str:
 
 
 def _shown_model(entry: ModelEntry) -> str:
-    return f"{entry.litellm} (Claude Code)" if entry.backend == "claude_print" else entry.litellm
+    cli = CLI_NAMES.get(entry.backend)
+    return f"{entry.litellm} ({cli})" if cli else entry.litellm
 
 
-def _claude_code_notes(entry: ModelEntry) -> list[str]:
-    """What the user should know about a model that runs in Claude Code (ADR-0007)."""
+def _login_notes(entry: ModelEntry) -> list[str]:
+    """What the user should know about a model that uses their login in a CLI (ADR-0007)."""
     from agent_synedrion.agent.backends.claude_print import is_alias, may_be_billed
 
-    if entry.backend != "claude_print":
+    cli = CLI_NAMES.get(entry.backend)
+    if cli is None:
         return []
     notes = []
-    if is_alias(entry.litellm):
+    if entry.backend == "claude_print" and is_alias(entry.litellm):
         notes.append(
             f"`{entry.litellm}` always means the newest model of its kind, so its tier can be "
             "wrong after a release. Write the full name instead, such as claude-sonnet-5-5."
@@ -116,8 +119,13 @@ def _claude_code_notes(entry: ModelEntry) -> list[str]:
         )
     else:
         notes.append(
-            "calls use your Claude Code login; costs reported for it are an equivalent API cost "
+            f"calls use your {cli} login; costs reported for it are an equivalent API cost "
             "(list price), not a bill. Your remaining quota isn't visible to agent-synedrion."
+        )
+    if entry.backend == "codex_exec":
+        notes.append(
+            "after your plan's limit, Codex goes on with credits if you bought any. That is real "
+            "money, and Codex doesn't ask first."
         )
     return notes
 
@@ -151,7 +159,7 @@ def agent_list() -> None:
         detail = _price_detail(profile)
         if detail:
             typer.echo(f"  {profile.id}: {detail}")
-        for note in _claude_code_notes(entry):
+        for note in _login_notes(entry):
             typer.echo(f"  {entry.id}: {note}")
     Console().print(table)
 
@@ -325,7 +333,7 @@ def doctor() -> None:
         price_detail = _price_detail(profile)
         if price_detail:
             typer.echo(f"  {entry.id}: {price_detail}")
-        for note in _claude_code_notes(entry):
+        for note in _login_notes(entry):
             typer.echo(f"  {entry.id}: {note}")
     Console().print(table)
     Console().print(_who_does_what(settings, roles))

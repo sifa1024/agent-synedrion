@@ -246,7 +246,7 @@ to read files. The five checks listed for `claude_print` above:
   Two layers instead:
   1. *No tools:* `code_mode_host` (through it, current models reach the shell, web search and
      the rest), `shell_tool`, `view_image`, `apps`, `plugins` and `hooks` are turned off, and so are
-     subagents and web search.
+     subagents and web search. The list of the user's skills isn't sent either.
   2. *No files, whatever is left:* a permission profile that contains no path of the user's. With
      every tool on, reading a file outside the working directory failed under it.
 

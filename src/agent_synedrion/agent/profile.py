@@ -26,7 +26,7 @@ from litellm.types.utils import ModelInfo
 from agent_synedrion.agent.backends.claude_print import may_be_billed
 from agent_synedrion.common.labels import PAID_BY_SUBSCRIPTION
 from agent_synedrion.common.schemas import Price
-from agent_synedrion.config import ModelEntry
+from agent_synedrion.config import CLI_NAMES, ModelEntry
 from agent_synedrion.tiers import tier_by_price
 
 # Every path that can reach LiteLLM builds a profile first (a backend needs one to be
@@ -234,7 +234,7 @@ def build_profiles(entries: list[ModelEntry]) -> list[ModelProfile]:
                 tier_label=tiers[entry.id],
                 labels_add=tuple(entry.labels_add),
                 paid_by_subscription=(
-                    entry.backend == "claude_print" and not may_be_billed(entry.litellm)
+                    entry.backend in CLI_NAMES and not may_be_billed(entry.litellm)
                 ),
                 pricing_source=pricing_source,
                 price_reason=price_reason,
