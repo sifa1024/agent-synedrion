@@ -27,7 +27,7 @@ from agent_synedrion.agent.backends.claude_print import may_be_billed
 from agent_synedrion.common.labels import PAID_BY_SUBSCRIPTION
 from agent_synedrion.common.schemas import Price
 from agent_synedrion.config import CLI_NAMES, ModelEntry
-from agent_synedrion.tiers import tier_by_price
+from agent_synedrion.pricing import tier_by_price
 
 # Every path that can reach LiteLLM builds a profile first (a backend needs one to be
 # built at all), so this is the one guaranteed-first place for process-wide LiteLLM

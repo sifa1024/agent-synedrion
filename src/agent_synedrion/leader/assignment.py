@@ -88,8 +88,8 @@ def _candidates(slot: Slot, registry: Registry, listed: Sequence[str]) -> list[R
 
     able = {entry.id: entry for entry in registry.candidates(list(slot.requires))}
     usable = [able[agent_id] for agent_id in listed if agent_id in able]
-    first = slot.turn % max(len(usable), 1)
-    for entry in usable[first:] + usable[:first]:
+    for offset in range(len(usable)):
+        entry = usable[(slot.turn + offset) % len(usable)]
         if entry.id not in slot.failed:
             return [entry]
     if slot.leads and listed and not usable:

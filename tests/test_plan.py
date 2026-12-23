@@ -93,7 +93,6 @@ def test_main_agent_is_offered_only_plain_labels() -> None:
 def test_main_prompt_is_filled_in() -> None:
     role = RoleConfig(
         id="main",
-        function="coordinator",
         description="d",
         for_subtasks=False,
         prompt='At most {max_subtasks}. Labels: {labels}. {"subtasks": []}',

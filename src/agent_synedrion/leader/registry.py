@@ -31,7 +31,7 @@ from agent_synedrion.config import (
     require_unique_ids,
 )
 from agent_synedrion.leader.card_import import CardImportError, fetch_card
-from agent_synedrion.tiers import tier_by_price
+from agent_synedrion.pricing import tier_by_price
 
 
 @dataclass(frozen=True)

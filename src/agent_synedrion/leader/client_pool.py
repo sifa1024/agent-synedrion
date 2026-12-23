@@ -31,9 +31,10 @@ from agent_synedrion.common.metadata import (
     ROLE_PROMPT,
     USAGE,
 )
-from agent_synedrion.common.schemas import Price, Usage
+from agent_synedrion.common.schemas import Usage
 from agent_synedrion.http_client import proxy_mounts
 from agent_synedrion.leader.registry import Registry, RegistryEntry
+from agent_synedrion.pricing import cost_of_tokens
 
 _CANCEL_TIMEOUT_S = 5.0
 
@@ -76,15 +77,6 @@ def _reported_usage(value: Any) -> Usage | None:
         return None
     counts = (usage.prompt_tokens, usage.completion_tokens, usage.reasoning_tokens)
     return usage if min(counts) >= 0 else None
-
-
-def _equivalent_cost(usage: Usage | None, price: Price) -> float | None:
-    """What these tokens cost at the price the user named for an external agent."""
-    if usage is None:
-        return None
-    return (
-        usage.prompt_tokens * price.input_per_mtok + usage.completion_tokens * price.output_per_mtok
-    ) / 1_000_000
 
 
 def _answer_text(artifacts: Sequence[Artifact]) -> str:
@@ -213,8 +205,12 @@ class ClientPool:
         usage = _reported_usage(reported.get(USAGE))
         cost_usd = _reported_cost(reported.get(COST_USD))
         billed = reported.get(COST_BILLED) is not False
-        if cost_usd is None and entry.named_price is not None:
-            cost_usd, billed = _equivalent_cost(usage, entry.named_price), False
+        if cost_usd is None and (price := entry.named_price) is not None:
+            billed = False
+            if usage is not None:
+                cost_usd = cost_of_tokens(
+                    price, prompt=usage.prompt_tokens, completion=usage.completion_tokens
+                )
         # An external agent could claim to be any model, or that its calls cost nothing.
         own = entry.trust == "internal"
         return ClientReply(

@@ -144,7 +144,7 @@ async def test_question_timeout_also_stops_the_agent(settings: Settings) -> None
         ask_user=_nobody_to_ask,
     )
     [assignment] = run.assign([Slot(id="s", role="r")])
-    role = RoleConfig(id="r", function="f", description="d", for_subtasks=False, prompt="p")
+    role = RoleConfig(id="r", description="d", for_subtasks=False, prompt="p")
 
     with pytest.raises(TimeoutError):  # as `leader/executor.py` stops a question
         async with asyncio.timeout(settings.limits.question_timeout_s):

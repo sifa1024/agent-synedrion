@@ -1,6 +1,5 @@
 # Draft prompt: tune it with real questions.
 id: programmer
-function: producer
 description: The result is code, commands, queries, scripts or configuration to run or to fix.
 for_subtasks: true
 prompt: |

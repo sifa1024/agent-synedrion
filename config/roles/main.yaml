@@ -1,7 +1,6 @@
 # Draft prompt: tune it with real questions. {max_subtasks}, {labels} and {roles} are filled in; the
 # last one from the other files here that have `for_subtasks: true`.
 id: main
-function: coordinator
 description: Answers the question itself, or hands out work and answers from the results.
 for_subtasks: false
 prompt: |

@@ -3,5 +3,5 @@
 
 id: delegate
 slots:
-  - { role: main,   count: 1,           requires: [], prefers: [tier:frontier, cap:reasoning, cap:json, cap:long-context] }
-  - { role: worker, count: per_subtask, requires: [], prefers: [] }
+  - { role: main,   requires: [], prefers: [tier:frontier, cap:reasoning, cap:json, cap:long-context] }
+  - { role: worker, requires: [], prefers: [] }

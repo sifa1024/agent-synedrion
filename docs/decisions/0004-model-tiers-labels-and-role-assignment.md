@@ -359,3 +359,9 @@ Two rules stay as they are:
 - **`main` and `answerer` are never replaced silently at the start** (ADR-0001, M4). If none of
   the agents listed for them is available, the question fails and says so. For a subtask that
   would throw away the rest of the team's work, so there the formula steps in, with a note.
+
+## Amendment (2026-12-23, after code review of M4.1 and M4.2)
+
+**A slot has no `count`** (§5). Nothing read it: `single` fills one slot, and in `delegate` the main
+agent decides how many workers there are. A setting that does nothing misleads whoever edits it. The
+first mode with a team size of its own brings it back. For the same reason a role has no `function`.

@@ -2,4 +2,4 @@
 
 id: single
 slots:
-  - { role: answerer, count: 1, requires: [], prefers: [tier:frontier, cap:reasoning] }
+  - { role: answerer, requires: [], prefers: [tier:frontier, cap:reasoning] }

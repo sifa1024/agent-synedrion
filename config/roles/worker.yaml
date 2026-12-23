@@ -1,6 +1,5 @@
 # Draft prompt: tune it with real questions. Also gets the subtasks whose role doesn't exist.
 id: worker
-function: producer
 description: Everything else, such as writing, calculating, planning or judging. Also when unsure.
 for_subtasks: true
 prompt: |

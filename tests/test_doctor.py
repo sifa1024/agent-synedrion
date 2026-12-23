@@ -19,6 +19,7 @@ from typing import Any
 
 import litellm
 import pytest
+import yaml
 from typer.testing import CliRunner
 
 from agent_synedrion import cli
@@ -56,10 +57,9 @@ def _project(monkeypatch: pytest.MonkeyPatch, folder: Path, models: str, pins: s
     monkeypatch.chdir(folder)
     monkeypatch.setenv("COLUMNS", "200")
     shutil.copytree(CONFIG / "roles", folder / "config" / "roles")
-    settings = (CONFIG / "agent_synedrion.yaml").read_text(encoding="utf-8")
-    assert "  pins: {} " in settings
-    settings = settings.replace("  pins: {} ", f"  pins: {{{pins}}} ")
-    (folder / "config" / "agent_synedrion.yaml").write_text(settings, encoding="utf-8")
+    settings = yaml.safe_load((CONFIG / "agent_synedrion.yaml").read_text(encoding="utf-8"))
+    settings["assignment"]["pins"] = yaml.safe_load(f"{{{pins}}}")
+    (folder / "config" / "agent_synedrion.yaml").write_text(yaml.safe_dump(settings))
     (folder / "config" / "models.yaml").write_text(f"models:\n{models}", encoding="utf-8")
 
 

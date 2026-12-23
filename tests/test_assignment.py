@@ -157,7 +157,7 @@ def test_nobody_listed_is_available(settings: Settings) -> None:
 
 
 def test_agent_tagged_with_the_role_is_preferred(settings: Settings) -> None:
-    config = SlotConfig(role="worker", count="per_subtask", requires=[], prefers=[])
+    config = SlotConfig(role="worker", requires=[], prefers=[])
     agents = [_agent("a"), _agent("b", "role:researcher")]
 
     assert _team([build_slot(config, role="researcher")], agents, settings) == {"researcher-1": "b"}

@@ -42,7 +42,7 @@ class DelegateMode(Mode):
     def __init__(self, config: ModeConfig, roles: Mapping[str, RoleConfig]) -> None:
         self._slots = {slot.role: slot for slot in config.slots}
         self._roles = roles
-        self._work_roles = [role for role in roles.values() if role.for_subtasks]
+        self._work_roles = {role.id: role for role in roles.values() if role.for_subtasks}
 
     async def run(self, *, question: str, run: QuestionRun) -> str:
         [main] = run.assign([build_slot(self._slots["main"], leads=True)])
@@ -86,7 +86,7 @@ class DelegateMode(Mode):
             self._roles["main"],
             max_subtasks=run.limits.max_subtasks,
             labels=labels,
-            work_roles=self._work_roles,
+            work_roles=self._work_roles.values(),
         )
         marker = new_marker()
         parts = [marked("the user's question", question, marker=marker)]
@@ -181,7 +181,7 @@ class DelegateMode(Mode):
         """The role its worker plays. The main agent isn't asked again if it made one up: the
         rest of the plan is fine, and another call costs more than a general worker loses.
         """
-        if subtask.role in [role.id for role in self._work_roles]:
+        if subtask.role in self._work_roles:
             return subtask.role
         wrong = (
             f"the role {subtask.role[:40]!r}, which doesn't exist" if subtask.role else "no role"

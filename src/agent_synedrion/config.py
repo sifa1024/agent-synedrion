@@ -200,7 +200,6 @@ class SlotConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     role: str
-    count: int | Literal["per_subtask"]
     requires: list[Label]
     prefers: list[Label]
 
@@ -220,7 +219,6 @@ class RoleConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     id: str
-    function: str
     description: str  # of a subtask role: when to use it. The main agent chooses by this
     for_subtasks: bool  # whether the main agent may give this role to a subtask (ADR-0001, M4.1)
     prompt: str

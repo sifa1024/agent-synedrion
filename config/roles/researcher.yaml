@@ -1,6 +1,5 @@
 # Draft prompt: tune it with real questions.
 id: researcher
-function: producer
 description: The result is knowledge, such as describing or comparing products, methods or options.
 for_subtasks: true
 prompt: |

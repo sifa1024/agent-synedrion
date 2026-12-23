@@ -1,6 +1,5 @@
 # Draft prompt: tune it with real questions.
 id: answerer
-function: producer
 description: Answers the whole question on its own.
 for_subtasks: false
 prompt: |

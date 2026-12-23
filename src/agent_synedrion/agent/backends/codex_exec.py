@@ -27,6 +27,7 @@ from agent_synedrion.agent.backends.cli_process import (
 from agent_synedrion.agent.profile import ModelProfile
 from agent_synedrion.common.schemas import Usage
 from agent_synedrion.config import ModelEntry
+from agent_synedrion.pricing import cost_of_tokens
 
 # There is no single switch. Current models reach most tools through `code_mode_host`; the
 # others are for older models, and for what comes with the user's ChatGPT account (`apps`).
@@ -178,7 +179,5 @@ class CodexExecBackend(Backend):
                 )
             )
         if self._price is None:
-            return None  # unknown stays unknown, never 0 (AGENTS.md §3)
-        return (
-            prompt * self._price.input_per_mtok + completion * self._price.output_per_mtok
-        ) / 1_000_000
+            return None
+        return cost_of_tokens(self._price, prompt=prompt, completion=completion)
