@@ -127,6 +127,7 @@ def _login_notes(entry: ModelEntry) -> list[str]:
             "after your plan's limit, Codex goes on with credits if you bought any. That is real "
             "money, and Codex doesn't ask first."
         )
+        notes.append("Codex also gives the model your own ~/.codex/AGENTS.md, if you have one.")
     return notes
 
 

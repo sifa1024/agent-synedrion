@@ -3,8 +3,10 @@ question on stdin and only a few of our environment variables (ADR-0007).
 """
 
 import asyncio
+import contextlib
 import json
 import os
+import signal
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 
@@ -80,6 +82,7 @@ async def run_cli(
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
+        start_new_session=True,  # its own process group, see `_stop`
     )
     try:
         # The question goes in on stdin, never as an argument: as an argument, text starting with
@@ -92,12 +95,11 @@ async def run_cli(
 
 
 async def _stop(process: asyncio.subprocess.Process) -> None:
-    """Asks first: a `codex` installed with npm only starts the real program, and passes on a
-    SIGTERM but can't pass on a SIGKILL.
+    """Stops it and everything it started: a `codex` installed with npm is only a small program
+    that starts the real one. Asks first, then kills whatever is left.
     """
-    process.terminate()
-    try:
-        await asyncio.wait_for(process.wait(), _STOP_TIMEOUT_S)
-    except TimeoutError:
-        process.kill()
-        await process.wait()
+    for signal_number in (signal.SIGTERM, signal.SIGKILL):
+        with contextlib.suppress(ProcessLookupError):  # nobody is left
+            os.killpg(process.pid, signal_number)
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(process.wait(), _STOP_TIMEOUT_S)

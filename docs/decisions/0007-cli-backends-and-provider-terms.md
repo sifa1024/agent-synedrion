@@ -283,3 +283,18 @@ agent as well: OpenAI has no rule like Antigravity's against "a raw model proxy"
 credits the user bought earlier, without asking, and doesn't say so. Somebody without credits gets
 an error, and another agent takes over. `agent list` and `doctor` say this. Fable is treated
 differently (it counts as billed) because there credits pay from the first call.
+
+## Amendment (2026-12-23, M4.2, after code review)
+
+- **The login that is checked is the one that is used.** Codex can keep a login in a file (its
+  default) or in the system's keyring. `codex exec` runs without the user's `config.toml`, but
+  `codex login status` reads it, so the two could find different logins: one with ChatGPT, one with
+  an API key. Both are now told to use the file. A login in the keyring isn't supported. Codex's
+  `auto` would find either, but it can move the user's login from the file to the keyring.
+- **Cancellation ends everything the CLI started**, not only the program we started. Each call has
+  its own process group. This replaces "SIGTERM first" above: SIGTERM, then SIGKILL, both to all.
+- **An answer needs a finished turn.** Without `turn.completed`, the last message is only a progress
+  report. Without both token counts the cost is unknown.
+- **`~/.codex/AGENTS.md` is the one exception to "no access to the user's real files"** (AGENTS.md
+  §7). It is written for Codex and goes to the same provider as always, and the model can't open any
+  other file. `doctor` and `agent list` say so now.

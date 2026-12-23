@@ -1,8 +1,9 @@
 """`codex_exec` backend: OpenAI's own `codex exec` as a `Backend` (ADR-0007, M4.2).
 
-The official, unmodified `codex` binary, without tools and without access to any file of the
-user's (AGENTS.md §7). The user signs in to Codex themselves; this project never reads, copies
-or parses its credential files.
+The official, unmodified `codex` binary, without tools, so that a model can't reach any file of
+the user's (AGENTS.md §7). Codex itself still puts the user's own `~/.codex/AGENTS.md` in front of
+the question, and has no switch for that. The user signs in to Codex themselves; this project never
+reads, copies or parses its credential files.
 
 Cost: Codex reports tokens only, so the cost is what the same tokens would have cost through the
 API: an "equivalent cost, not an actual bill" (ADR-0007 §3).
@@ -59,6 +60,10 @@ _NO_TRACES = (
     "--config=analytics.enabled=false",
 )
 
+# Where Codex keeps the login. Its default, but the user's config.toml can name another place, and
+# only `codex login status` reads that file: it could find one login and `codex exec` another.
+_LOGIN_PLACE = '--config=cli_auth_credentials_store="file"'
+
 
 class CodexExecError(Exception):
     """`codex` failed, timed out, or gave no answer."""
@@ -108,14 +113,14 @@ class CodexExecBackend(Backend):
                 raise CodexExecError(f"codex did not respond within {self._timeout}s") from None
 
         answer: str | None = None
-        used: dict[str, int] = {}
+        used: dict[str, int] | None = None  # None: Codex never said that it was done
         for event in _events(stdout):
             item = event.get("item") or {}
             if event.get("type") == "item.completed" and item.get("type") == "agent_message":
                 answer = item.get("text")  # the last one: those before it are progress reports
             elif event.get("type") == "turn.completed":
                 used = event.get("usage") or {}
-        if not answer:
+        if not answer or used is None:
             raise CodexExecError("codex ended without an answer")
 
         return BackendReply(
@@ -125,7 +130,7 @@ class CodexExecBackend(Backend):
                 completion_tokens=used.get("output_tokens", 0),
                 reasoning_tokens=used.get("reasoning_output_tokens", 0),
             ),
-            cost_usd=self._equivalent_cost(used) if used else None,
+            cost_usd=self._equivalent_cost(used),
             billed=False,
         )
 
@@ -135,9 +140,10 @@ class CodexExecBackend(Backend):
         with tempfile.TemporaryDirectory() as scratch_dir:
             await self._require_chatgpt_login(cwd=scratch_dir, env=env)
 
-            # Replaces Codex's own prompt, which is about working on code with tools.
+            # Replaces Codex's own prompt, which is about working on code with tools. Codex
+            # doesn't start with an empty one.
             instructions = Path(scratch_dir) / "instructions.md"
-            instructions.write_text(system_prompt, encoding="utf-8")
+            instructions.write_text(system_prompt.strip() or "Answer the user.", encoding="utf-8")
             command = [
                 "codex",
                 "exec",
@@ -145,6 +151,7 @@ class CodexExecBackend(Backend):
                 *_NO_TOOLS,
                 *_NO_FILES,
                 *_NO_TRACES,
+                _LOGIN_PLACE,
                 "--skip-git-repo-check",
                 f"--model={self._model}",
                 # Its value is TOML, where a quoted string is written like in JSON.
@@ -160,15 +167,18 @@ class CodexExecBackend(Backend):
         """Codex can also be signed in with an API key, and then every call is a bill. What it
         says isn't shown: it can contain a part of that key.
         """
-        status = await run_cli(["codex", "login", "status"], cwd=cwd, env=env)
+        status = await run_cli(["codex", "login", "status", _LOGIN_PLACE], cwd=cwd, env=env)
         if b"Logged in using ChatGPT" not in status.stdout + status.stderr:
             raise CodexExecError(
-                "Codex isn't signed in with a ChatGPT account. Run `codex login`. To pay with an "
-                "API key instead, use `litellm: openai/<model-id>` without `backend`."
+                "Codex isn't signed in with a ChatGPT account, or keeps the login in the system's "
+                "keyring, which isn't supported. Run `codex login`. To pay with an API key "
+                "instead, use `litellm: openai/<model-id>` without `backend`."
             )
 
     def _equivalent_cost(self, used: dict[str, int]) -> float | None:
-        prompt, completion = used.get("input_tokens", 0), used.get("output_tokens", 0)
+        prompt, completion = used.get("input_tokens"), used.get("output_tokens")
+        if prompt is None or completion is None:
+            return None  # unknown stays unknown, never 0 (AGENTS.md §3)
         if self._listed_as is not None:
             return sum(
                 litellm.cost_per_token(

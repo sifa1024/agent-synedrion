@@ -3,13 +3,17 @@
 - the answer is Codex's last message, not its progress reports.
 - the role prompt replaces Codex's own; the question arrives on stdin, unchanged.
 - tools are turned off, and no file of the user's can be read.
+- a question without a role prompt is answered as well.
 - the process never inherits provider keys or the shared token.
 - the cost is an equivalent, never a bill: from LiteLLM's price (cached tokens are cheaper), from
-  `pricing_ref` or from the user's own `pricing`. Without a price it is unknown, not 0.
-- without a ChatGPT login nothing is asked, and nothing of an API key is shown.
-- a used-up plan is an error that says so, and so is an answer that never came.
-- a call that times out or is cancelled leaves no process behind, not even if it takes no notice
-  of being asked to stop.
+  `pricing_ref` or from the user's own `pricing`. Without a price, or without the number of
+  tokens, it is unknown, not 0.
+- without a ChatGPT login nothing is asked, and nothing of an API key is shown. The login that is
+  checked is the one that is used.
+- a used-up plan is an error that says so, and so is an answer that never came, also if there was
+  a progress report.
+- a call that times out or is cancelled leaves no process behind, not even one that Codex started
+  and that takes no notice of being asked to stop.
 - by default one call runs at a time.
 
 No real `codex`, no login, no network: a stand-in script takes its place on PATH. What it prints
@@ -57,9 +61,14 @@ _STAND_IN = """#!{python}
 import json, os, signal, sys, time
 from pathlib import Path
 
-if sys.argv[1:] == ["login", "status"]:
+if sys.argv[1:3] == ["login", "status"]:
+    Path({call_path!r}).with_name("login.json").write_text(json.dumps(sys.argv[3:]))
     print({login!r}, file=sys.stderr)
     sys.exit()
+if {hang!r}:
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    if os.fork():  # like npm's `codex`, a small program that starts the real one
+        sys.exit(os.wait()[1])
 settings = dict(arg.removeprefix("--config=").split("=", 1) for arg in sys.argv
                 if arg.startswith("--config="))
 call = {{"pid": os.getpid(), "argv": sys.argv[1:], "env": dict(os.environ),
@@ -68,8 +77,9 @@ call = {{"pid": os.getpid(), "argv": sys.argv[1:], "env": dict(os.environ),
 out = Path({call_path!r})
 out.with_suffix(".tmp").write_text(json.dumps(call), encoding="utf-8")
 out.with_suffix(".tmp").rename(out)
+if not call["instructions"].strip():
+    sys.exit("Error: model instructions file is empty")
 if {hang!r}:
-    signal.signal(signal.SIGTERM, signal.SIG_IGN)
     time.sleep(30)
 print({output!r})
 sys.exit({code!r})
@@ -108,6 +118,10 @@ class _Codex:
     @property
     def was_asked(self) -> bool:
         return self._call_path.exists()
+
+    def login_settings(self) -> list[str]:
+        settings: list[str] = json.loads(self._call_path.with_name("login.json").read_text())
+        return settings
 
     def call(self) -> dict[str, Any]:
         call: dict[str, Any] = json.loads(self._call_path.read_text(encoding="utf-8"))
@@ -158,6 +172,13 @@ async def test_role_prompt_and_question_reach_codex(codex: _Codex, question: str
     assert "--model=gpt-6.2-sol" in call["argv"]
 
 
+async def test_question_without_a_role_prompt_is_answered(codex: _Codex) -> None:
+    """`doctor` asks like this, and Codex refuses to start with an empty prompt."""
+    reply = await _backend().complete(role="doctor", messages=_question()[1:])
+
+    assert reply.output_text == "4."
+
+
 async def test_no_tools_and_no_files(codex: _Codex) -> None:
     await _backend().complete(role="worker", messages=_question())
 
@@ -204,8 +225,13 @@ async def test_cost_is_what_the_api_would_have_charged(
     assert not reply.billed
 
 
-async def test_cost_is_unknown_if_codex_does_not_say_what_it_used(codex: _Codex) -> None:
-    codex.install(events=[*_ANSWERED[:-1], {"type": "turn.completed"}])
+@pytest.mark.parametrize(
+    "usage", [None, {}, {"cached_input_tokens": 400}, {"input_tokens": 5}, {"output_tokens": 5}]
+)
+async def test_cost_is_unknown_if_codex_does_not_say_what_it_used(
+    codex: _Codex, usage: dict[str, int] | None
+) -> None:
+    codex.install(events=[*_ANSWERED[:-1], {"type": "turn.completed", "usage": usage}])
 
     reply = await _backend().complete(role="worker", messages=_question())
 
@@ -224,6 +250,15 @@ async def test_only_a_chatgpt_login_is_used(codex: _Codex, login: str) -> None:
     assert "sk-abc" not in str(error.value)
 
 
+async def test_login_that_is_checked_is_the_one_that_is_used(codex: _Codex) -> None:
+    """Codex can keep one login in a file and another in the system's keyring."""
+    await _backend().complete(role="worker", messages=_question())
+
+    [place] = codex.login_settings()
+    assert place.startswith("--config=cli_auth_credentials_store=")
+    assert place in codex.call()["argv"]
+
+
 async def test_used_up_plan_is_an_error_that_says_so(codex: _Codex) -> None:
     codex.install(events=_LIMIT_REACHED, code=1)
 
@@ -231,11 +266,20 @@ async def test_used_up_plan_is_an_error_that_says_so(codex: _Codex) -> None:
         await _backend().complete(role="worker", messages=_question())
 
 
-async def test_no_answer_is_an_error(codex: _Codex) -> None:
-    codex.install(events=[{"type": "turn.completed", "usage": _USAGE}])
+@pytest.mark.parametrize(
+    "events", [_ANSWERED[-1:], _ANSWERED[:-2]], ids=["no-message", "only-a-progress-report"]
+)
+async def test_no_answer_is_an_error(codex: _Codex, events: list[dict[str, Any]]) -> None:
+    codex.install(events=events)
 
     with pytest.raises(CodexExecError, match="without an answer"):
         await _backend().complete(role="worker", messages=_question())
+
+
+async def _ended(pid: int) -> None:
+    async with asyncio.timeout(1):  # it was killed, but that takes a moment to show
+        while is_running(pid):  # noqa: ASYNC110 -- the event is in another process
+            await asyncio.sleep(0.01)
 
 
 async def test_timeout_raises_and_leaves_no_process(codex: _Codex) -> None:
@@ -244,7 +288,7 @@ async def test_timeout_raises_and_leaves_no_process(codex: _Codex) -> None:
     with pytest.raises(CodexExecError, match="did not respond"):
         await _backend(timeout=2).complete(role="worker", messages=_question())
 
-    assert not is_running(codex.call()["pid"])
+    await _ended(codex.call()["pid"])
 
 
 async def test_cancelling_a_call_leaves_no_process(codex: _Codex) -> None:
@@ -260,7 +304,7 @@ async def test_cancelling_a_call_leaves_no_process(codex: _Codex) -> None:
     with pytest.raises(asyncio.CancelledError):
         await call
 
-    assert not is_running(pid)
+    await _ended(pid)
 
 
 async def test_one_call_at_a_time_by_default(monkeypatch: pytest.MonkeyPatch) -> None:

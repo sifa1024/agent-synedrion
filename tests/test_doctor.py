@@ -3,7 +3,7 @@
 - a model that answers is reported reachable, with its price-known flag and labels.
 - a model whose call fails is reported not reachable, without crashing the whole command.
 - a model that uses the user's login in a CLI says that its cost is an equivalent, not a bill.
-  For Codex it also says when it can cost money after all.
+  For Codex it also says when it can cost money after all, and which file of the user's it sends.
 - it says which model answered. For a `claude_print` model set up with an alias, it says that
   the alias moves; for Fable, that it may cost money.
 - an invalid config/models.yaml says what is wrong, without repeating the values in it.
@@ -112,6 +112,7 @@ def test_doctor_says_cost_of_a_cli_is_not_a_bill(
     [on_login] = [line for line in result.output.splitlines() if "on-login: calls" in line]
     assert "not a bill" in on_login
     assert ("goes on with credits" in result.output) is warns_of_credits
+    assert ("your own ~/.codex/AGENTS.md" in result.output) is (backend == "codex_exec")
 
 
 @pytest.mark.parametrize(
