@@ -13,7 +13,7 @@ and they may not report cost (shown as unknown).
 
 import asyncio
 import os
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal
 
@@ -139,18 +139,17 @@ class Registry:
     def available(self) -> list[RegistryEntry]:
         return [entry for entry in self._entries.values() if entry.available]
 
-    def candidates(self, requires: list[str]) -> list[RegistryEntry]:
+    def candidates(self, requires: Collection[str]) -> list[RegistryEntry]:
         """Available agents whose tags include every label in `requires` (ADR-0004 §6 step 1)."""
-        needed = set(requires)
-        return [entry for entry in self.available() if needed <= entry.tags()]
+        return [entry for entry in self.all() if self.why_not(entry.id, requires) is None]
 
-    def why_not(self, agent_id: str, requires: Iterable[str]) -> str | None:
+    def why_not(self, agent_id: str, requires: Collection[str]) -> str | None:
         """Why this agent is not among the `candidates`, or None if it is."""
         entry = self._entries.get(agent_id)
         if entry is None:
             return "There is no such agent."
         if not entry.available:
-            return entry.unavailable_reason
+            return entry.unavailable_reason or "It isn't available."
         missing = set(requires) - entry.tags()
         return f"It has no label {', '.join(sorted(missing))}." if missing else None
 

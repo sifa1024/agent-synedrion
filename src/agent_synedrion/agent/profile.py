@@ -56,7 +56,6 @@ class ModelProfile:
     id: str
     provider: str
     price: Price | None  # None: unknown
-    max_input_tokens: int | None
     capability_labels: tuple[str, ...]
     tier_label: str
     labels_add: tuple[str, ...]
@@ -229,7 +228,6 @@ def build_profiles(entries: list[ModelEntry]) -> list[ModelProfile]:
                 id=entry.id,
                 provider=_provider(entry, info),
                 price=price,
-                max_input_tokens=info.get("max_input_tokens") if info is not None else None,
                 capability_labels=_capability_labels(info),
                 tier_label=tiers[entry.id],
                 labels_add=tuple(entry.labels_add),

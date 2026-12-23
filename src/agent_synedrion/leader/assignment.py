@@ -86,7 +86,7 @@ def _candidates(slot: Slot, registry: Registry, listed: Sequence[str]) -> list[R
         reasons = "; ".join(f"{e.id}: {e.unavailable_reason}" for e in registry.all())
         raise AssignmentError(f"no agent is available ({reasons or 'none are configured'})")
 
-    able = {entry.id: entry for entry in registry.candidates(list(slot.requires))}
+    able = {entry.id: entry for entry in registry.candidates(slot.requires)}
     usable = [able[agent_id] for agent_id in listed if agent_id in able]
     for offset in range(len(usable)):
         entry = usable[(slot.turn + offset) % len(usable)]
