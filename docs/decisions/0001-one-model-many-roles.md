@@ -128,3 +128,24 @@ was said before, and its answers were missing for whoever came next.
 An external agent that plans, merges or answers alone therefore gets to read the conversation,
 and so does whoever runs it. It has to remember it by `contextId`, which A2A allows but doesn't
 require: one that doesn't knows only the last message.
+
+## Amendment (2026-12-23, M4.1, work roles)
+
+**A subtask has a role that says what kind of work it is.** Until now every subtask went to the
+same `worker`, with the same prompt, whether it was to write a script or to compare products.
+
+- **The main agent names the role of each subtask.** It chooses from the roles that have
+  `for_subtasks: true` in `config/roles/*.yaml`, by their `description`, which says when to use
+  the role. V1 has `programmer`, `researcher`, and `worker` for everything else. `main` and
+  `answerer` lead a question, so they are not on offer.
+- **A new role is a new YAML file**, and nothing else: the list the main agent sees is made from
+  the files. The prompt of a role states working standards, not a persona.
+- **A role that doesn't exist, or none at all, becomes `worker`**, and the user is told. The
+  rest of the plan is fine, and asking for a new one would cost another call.
+- **The main agent never sees which model does what.** It says what the work is; the user's
+  table and the formula choose who does it (ADR-0004, amendment of the same date).
+- A subtask that continues an earlier one keeps that one's role: it is the same worker.
+
+`role:` tags on an agent's card work as ADR-0004 §3 describes them: an agent tagged
+`role:researcher` is preferred for research, and any other can still do it. The rule for external
+agents from the first M4 amendment stays: what counts is whether the user has named the model.

@@ -1,6 +1,6 @@
 # ADR-0004: Model tiers, labels and role assignment
 
-- **Status:** Accepted (amended 2026-12-21, 2026-12-22)
+- **Status:** Accepted (amended 2026-12-21, 2026-12-22, 2026-12-23)
 - **Date:** 2026-12-15
 - **Related:** ADR-0001, ADR-0002, ADR-0003, ADR-0005, ADR-0007
 - **V1 scope:** §1–§6 without the `tier_preferred` term (effort presets are V2). Weights come from `config/agent_synedrion.yaml`. Multi-role rules (judge/producer conflict, reuse and capacity penalties) are V2.
@@ -327,3 +327,35 @@ the $0.040 of one Opus answer. Easy questions with long answers cost more than w
 worker ($0.021), hard ones less ($0.053). It is one call instead of two, so it is also faster.
 Someone who wants the cheap way chooses a cheaper main agent. Within a question that is split,
 easy subtasks still go to cheap models.
+
+## Amendment (2026-12-23, M4.1, the user's table)
+
+**The user can say which models do which kind of work. The formula fills in the rest.** The
+score in §6 knows prices and labels. It doesn't know that one of the user's models writes better
+code than another. The user may.
+
+`assignment.pins` already named one agent per role. Its value can now be a list:
+
+```yaml
+pins:
+  researcher: my-gemini
+  programmer: [my-opus, my-gpt]
+```
+
+- **The subtasks of a role take turns**, in the order of the list: with two agents, the first and
+  the third subtask go to the first one. Each question starts at the beginning. Agents that are
+  not available, or lack a label the subtask requires, are left out.
+- **If an agent fails, the next one in the list takes over**, and after the last one whoever has
+  the best score in §6. The user is told who took over, and why.
+- **Difficulty doesn't matter for a role in the table.** Easy or hard only changes the score.
+- **A role without an entry uses the formula**, as before.
+- **A role or an agent that doesn't exist is a config error**: `serve` and `doctor` say so
+  before anything is started or paid for. `doctor` also shows the table.
+
+Two rules stay as they are:
+
+- **Naming an agent in the table is not a yes to paying for it in place of a free one.** If it
+  would take over from an agent that costs nothing, the user is asked first (ADR-0003).
+- **`main` and `answerer` are never replaced silently at the start** (ADR-0001, M4). If none of
+  the agents listed for them is available, the question fails and says so. For a subtask that
+  would throw away the rest of the team's work, so there the formula steps in, with a note.

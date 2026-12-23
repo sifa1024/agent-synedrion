@@ -146,3 +146,30 @@ help, which is known to be unreliable. We accept it because a wrong "I can do th
 single mode gives, the best model's own answer, and a wrong "I need help" costs money but stays
 within the limits. `--mode single` still forces one answer. How often it decides well is for the
 eval harness (V1.1) to measure.
+
+## Amendment (2026-12-23, M4.1, when to hand out work)
+
+**The main agent looks at how a question is built, not at how hard it is.** "Can I do this
+well?" is a question models answer badly. "Does it have parts that don't need each other?" is
+one they can answer by reading it.
+
+| Hand out work | Answer it yourself |
+|---|---|
+| two or more parts that can be answered independently | later steps depend on earlier results |
+| parts that each need a lot of detail | one question, even a hard one |
+| "Compare backup and restore in PostgreSQL, MySQL and SQL Server" | "Why is this SQL query slow?", "What is an index?" |
+
+**What it costs is known; whether it is worth it is not.** One broad question was tried five
+ways (2026-12-23, one run each, scored by one model from another provider that didn't know which
+was which):
+
+| | Score | Equivalent cost |
+|---|---:|---:|
+| Team, all Claude Sonnet | 93 | $0.370 |
+| One Sonnet, asked to go into depth | 90 | $0.071 |
+| Team, Haiku workers asked for depth | 87 | $0.267 |
+| One Sonnet, as `--mode single` is now | 85 | $0.038 |
+| Team, Haiku workers asked to be brief | 76 | $0.085 |
+
+So a team of models that know the same things adds little. Work roles exist to give the parts to
+models that differ. The eval harness (V1.1) has to show whether that is better.
