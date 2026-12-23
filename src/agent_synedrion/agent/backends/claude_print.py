@@ -17,17 +17,16 @@ import json
 import os
 import re
 import tempfile
-from collections.abc import Sequence
-from dataclasses import asdict
 from typing import Any
 
 from agent_synedrion.agent.backends.base import Backend, BackendMessage, BackendReply
+from agent_synedrion.agent.backends.cli_process import (
+    DEFAULT_TIMEOUT_S,
+    inherited_env,
+    run_cli,
+    split_messages,
+)
 from agent_synedrion.common.schemas import Usage
-
-# Startup (loading Claude Code itself) plus inference can take longer than a direct API
-# call; generous relative to litellm_sdk.py's 60s default. The agent host passes
-# `limits.subtask_timeout_s` instead.
-_DEFAULT_TIMEOUT_S = 120.0
 
 # `--restricted` alone is not enough: it leaves WebSearch, Write, Skill and others on offer,
 # and still loads MCP servers. `--tools ""` and `--strict-mcp-config` remove both.
@@ -41,31 +40,9 @@ _NO_MODEL_SWITCH = {"CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK": "1"}
 # spends them without asking. `claude` doesn't report how a call was paid.
 _MAY_BE_BILLED = "fable"
 
-# The only variables `claude` inherits. An allowlist, because `.env` puts every provider
-# key and the shared bearer token in our environment: `claude` has no use for those, and
-# an inherited ANTHROPIC_API_KEY would silently move calls from the subscription to a paid
-# key. CLAUDE_CODE_OAUTH_TOKEN is Claude Code's own headless subscription login.
+# Claude Code's own headless subscription login.
 _LOGIN_TOKEN_ENV = "CLAUDE_CODE_OAUTH_TOKEN"  # noqa: S105 -- a variable's name
-_INHERITED_ENV = (
-    "PATH",
-    "HOME",
-    "USER",
-    "LOGNAME",
-    "LANG",
-    "LC_ALL",
-    "TMPDIR",
-    "XDG_CONFIG_HOME",
-    "CLAUDE_CONFIG_DIR",
-    _LOGIN_TOKEN_ENV,
-    "HTTP_PROXY",
-    "HTTPS_PROXY",
-    "NO_PROXY",
-    "http_proxy",
-    "https_proxy",
-    "no_proxy",
-    "SSL_CERT_FILE",
-    "NODE_EXTRA_CA_CERTS",
-)
+_CLAUDE_ENV = ("CLAUDE_CONFIG_DIR", "NODE_EXTRA_CA_CERTS", _LOGIN_TOKEN_ENV)
 
 
 class ClaudePrintError(Exception):
@@ -114,22 +91,6 @@ def _is_same_model(configured: str, answered: str) -> bool:
     return re.fullmatch(rf"{re.escape(configured)}(-\d{{8}})?", answered) is not None
 
 
-def _split_messages(messages: Sequence[BackendMessage]) -> tuple[str, str]:
-    """(system prompt, user prompt). `claude -p` takes one prompt, so earlier turns become part
-    of it: as JSON, so that no text in a turn can pass for the start of another one.
-    """
-    system_parts = [message.content for message in messages if message.role == "system"]
-    *earlier, question = [message for message in messages if message.role != "system"]
-    prompt = question.content
-    if earlier:
-        turns = json.dumps([asdict(turn) for turn in earlier], ensure_ascii=False)
-        prompt = (
-            f"Our conversation so far, as JSON. You are the assistant in it:\n{turns}\n\n"
-            f"My next message:\n{prompt}"
-        )
-    return "\n".join(system_parts), prompt
-
-
 class ClaudePrintBackend(Backend):
     """Runs one `claude -p` subprocess per call, sandboxed, with a concurrency cap."""
 
@@ -137,7 +98,7 @@ class ClaudePrintBackend(Backend):
         self,
         *,
         model: str,
-        timeout: float = _DEFAULT_TIMEOUT_S,
+        timeout: float = DEFAULT_TIMEOUT_S,
         max_concurrent: int = 1,
     ) -> None:
         self._model = model
@@ -146,50 +107,37 @@ class ClaudePrintBackend(Backend):
 
     async def _run(self, *, system_prompt: str, user_prompt: str) -> bytes:
         """One `claude -p` process, start to finish. Returns its stdout."""
-        inherited = {name: os.environ[name] for name in _INHERITED_ENV if name in os.environ}
+        command = [
+            "claude",
+            "-p",
+            "--output-format",
+            "json",
+            *_SANDBOX_FLAGS,
+            "--no-session-persistence",
+            "--model",
+            self._model,
+            "--system-prompt",
+            system_prompt,
+        ]
+        env = {**inherited_env(*_CLAUDE_ENV), **_NO_MODEL_SWITCH}
         with tempfile.TemporaryDirectory() as scratch_dir:
-            process = await asyncio.create_subprocess_exec(
-                "claude",
-                "-p",
-                "--output-format",
-                "json",
-                *_SANDBOX_FLAGS,
-                "--no-session-persistence",
-                "--model",
-                self._model,
-                "--system-prompt",
-                system_prompt,
-                cwd=scratch_dir,
-                env={**inherited, **_NO_MODEL_SWITCH},
-                stdin=asyncio.subprocess.PIPE,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-            )
             try:
-                # The prompt goes in on stdin, never as an argument: as an argument, text
-                # starting with "-" is parsed as a flag, and long text exceeds the OS limit.
-                stdout, stderr = await asyncio.wait_for(
-                    process.communicate(user_prompt.encode()), timeout=self._timeout
-                )
+                async with asyncio.timeout(self._timeout):
+                    result = await run_cli(command, stdin=user_prompt, cwd=scratch_dir, env=env)
             except TimeoutError:
                 raise ClaudePrintError(
                     f"claude -p did not respond within {self._timeout}s"
                 ) from None
-            finally:
-                # Also reached when the caller is cancelled: without this, `claude` would
-                # keep running, and keep using quota, for an answer nobody will read.
-                if process.returncode is None:
-                    process.kill()
-                    await process.wait()
 
-        if process.returncode != 0:
+        if result.returncode != 0:
             raise ClaudePrintError(
-                f"claude -p exited {process.returncode}: {_failure_reason(stdout, stderr)}"
+                f"claude -p exited {result.returncode}: "
+                f"{_failure_reason(result.stdout, result.stderr)}"
             )
-        return stdout
+        return result.stdout
 
     async def complete(self, *, role: str, messages: list[BackendMessage]) -> BackendReply:
-        system_prompt, user_prompt = _split_messages(messages)
+        system_prompt, user_prompt = split_messages(messages)
         async with self._semaphore:
             stdout = await self._run(system_prompt=system_prompt, user_prompt=user_prompt)
 

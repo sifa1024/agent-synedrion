@@ -37,8 +37,8 @@ def build_agents(
 
 
 def main() -> None:
-    # By default SIGTERM ends Python on the spot, and a `claude` started by the claude_print
-    # backend would outlive us. As a KeyboardInterrupt, running calls get to clean up.
+    # By default SIGTERM ends Python on the spot, and a provider's CLI started by one of
+    # our backends would outlive us. As a KeyboardInterrupt, running calls get to clean up.
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     settings = load_settings(SETTINGS_PATH)
     app = build_host_app(

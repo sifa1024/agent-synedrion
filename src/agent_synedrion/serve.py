@@ -24,7 +24,7 @@ _STOP_TIMEOUT_S = 10.0
 
 # What the leader process inherits, besides the tokens it needs: enough to run Python and to
 # reach external agents. An allowlist, because a model key can have any name. Not shared with
-# the list in `claude_print.py`: what `claude` may see is a separate decision.
+# the list in `cli_process.py`: what a provider's CLI may see is a separate decision.
 _LEADER_ENV = (
     "PATH",
     "HOME",
