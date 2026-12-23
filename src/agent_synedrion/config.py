@@ -1,4 +1,4 @@
-"""Config files (config/*.yaml and .env): their shapes and how to read them.
+"""Config files (config/*.yaml and .env): their shapes, how to read them, and adding a model.
 
 Only the entry points read them: `cli.py` and the two `__main__.py`. Everything else is
 given the values it needs as arguments, so it works the same wherever they came from.
@@ -280,6 +280,10 @@ class ModelEntry(BaseModel):
             )
         return self
 
+    def shown_model(self) -> str:
+        cli = CLI_NAMES.get(self.backend)
+        return f"{self.litellm} ({cli})" if cli else self.litellm
+
 
 class _ModelsFile(BaseModel):
     models: list[ModelEntry] | None = None
@@ -288,6 +292,32 @@ class _ModelsFile(BaseModel):
 def load_model_entries(path: Path) -> list[ModelEntry]:
     """Parses `models.yaml`, or [] if there is none. Never touches an env var's value."""
     return _load(path, _ModelsFile).models or [] if path.exists() else []
+
+
+def add_model_entry(path: Path, entry: ModelEntry) -> None:
+    """Adds one line at the end of `models.yaml`, and touches nothing else: the user's comments
+    are in there. Raises `ConfigError` with that line if it wouldn't mean the same there.
+    """
+    flow = yaml.safe_dump(
+        entry.model_dump(exclude_unset=True), default_flow_style=True, sort_keys=False, width=1000
+    )
+    line = f"- {flow.strip()}"
+    text = path.read_text(encoding="utf-8") if path.exists() else ""
+    first = re.search(r"^( *)- ", text, re.MULTILINE)
+    added = "" if text.endswith("\n") or not text else "\n"
+    if not re.search(r"^models:", text, re.MULTILINE):
+        added += "models:\n"
+    added += f"{first[1] if first else '  '}{line}\n"
+    expected = [*load_model_entries(path), entry]
+    try:
+        models = _ModelsFile.model_validate(yaml.safe_load(text + added)).models
+    except (yaml.YAMLError, ValidationError):
+        models = None
+    if models != expected:
+        raise ConfigError(f"{path} is written in another way. Add this to its models:\n  {line}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as file:
+        file.write(added)
 
 
 UNKNOWN_MODEL = "unknown"  # what the user types if they can't find out (ADR-0008, M4)

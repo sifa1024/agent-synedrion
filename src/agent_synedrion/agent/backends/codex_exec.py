@@ -21,10 +21,12 @@ import litellm
 from agent_synedrion.agent.backends.base import Backend, BackendMessage, BackendReply
 from agent_synedrion.agent.backends.cli_process import (
     DEFAULT_TIMEOUT_S,
+    CliError,
     inherited_env,
     run_cli,
     split_messages,
 )
+from agent_synedrion.agent.backends.codex_account import LOGIN_PLACE, NO_ANALYTICS
 from agent_synedrion.agent.profile import ModelProfile
 from agent_synedrion.common.schemas import Usage
 from agent_synedrion.config import ModelEntry
@@ -57,15 +59,11 @@ _NO_TRACES = (
     "--ephemeral",
     "--ignore-user-config",
     "--ignore-rules",
-    "--config=analytics.enabled=false",
+    NO_ANALYTICS,
 )
 
-# Where Codex keeps the login. Its default, but the user's config.toml can name another place, and
-# only `codex login status` reads that file: it could find one login and `codex exec` another.
-_LOGIN_PLACE = '--config=cli_auth_credentials_store="file"'
 
-
-class CodexExecError(Exception):
+class CodexExecError(CliError):
     """`codex` failed, timed out, or gave no answer."""
 
 
@@ -151,7 +149,7 @@ class CodexExecBackend(Backend):
                 *_NO_TOOLS,
                 *_NO_FILES,
                 *_NO_TRACES,
-                _LOGIN_PLACE,
+                LOGIN_PLACE,
                 "--skip-git-repo-check",
                 f"--model={self._model}",
                 # Its value is TOML, where a quoted string is written like in JSON.
@@ -167,7 +165,7 @@ class CodexExecBackend(Backend):
         """Codex can also be signed in with an API key, and then every call is a bill. What it
         says isn't shown: it can contain a part of that key.
         """
-        status = await run_cli(["codex", "login", "status", _LOGIN_PLACE], cwd=cwd, env=env)
+        status = await run_cli(["codex", "login", "status", LOGIN_PLACE], cwd=cwd, env=env)
         if b"Logged in using ChatGPT" not in status.stdout + status.stderr:
             raise CodexExecError(
                 "Codex isn't signed in with a ChatGPT account, or keeps the login in the system's "

@@ -4,7 +4,7 @@ Formerly named agora.
 
 A self-hosted chat where several AI agents work on your question together, connected by the [A2A protocol](https://a2a-protocol.org). Bring your own models.
 
-> **Status: pre-alpha (milestone M4.3).** You can ask a question, and one agent or a team answers it, with its cost. A full interactive terminal is next (M4.5). See [docs/roadmap.md](docs/roadmap.md).
+> **Status: pre-alpha (milestone M4.5).** You can ask questions in an interactive terminal, and one agent or a team answers them, with their cost. See [docs/roadmap.md](docs/roadmap.md).
 
 ## Six ideas
 
@@ -26,9 +26,11 @@ uv run agent-synedrion serve                        # leave this running
 uv run agent-synedrion chat                         # in another terminal; Ctrl-C stops an answer
 ```
 
+In `chat`, Enter sends and `\` with Enter starts another line. `/help` lists the commands: `/model` chooses the main agent, `/model add` adds a model from what your logins and keys offer, `/usage` shows how much of your subscriptions is used, `/cost` what the conversation has cost.
+
 `chat --main <agent id>` chooses the main agent, `chat --mode single` does without a team, `chat --check` has the answer checked (`--no-check`: never), and `chat --budget 3` stops a question at $3. Without it there is no limit on money, only on the number of calls and the time; `limits.budget_cap_usd` in `config/agent_synedrion.yaml` sets one for every question. Calls paid by a subscription don't count towards it.
 
-A model can be an API model, a model on your own machine, or one you reach through Claude Code or Codex, signed in with your own account; `config/models.yaml.example` shows each. For those two, costs are shown as an equivalent API cost, and your remaining quota is not visible to agent-synedrion yet: `/usage` in Claude Code and `/status` in Codex show it. Check for yourself that your plan's terms allow what you do with it; [docs/provider-terms.md](docs/provider-terms.md) has what we found.
+A model can be an API model, a model on your own machine, or one you reach through Claude Code or Codex, signed in with your own account; `config/models.yaml.example` shows each. For those two, costs are shown as an equivalent API cost. Check for yourself that your plan's terms allow what you do with it; [docs/provider-terms.md](docs/provider-terms.md) has what we found.
 
 ## For contributors and coding agents
 

@@ -13,6 +13,7 @@ import os
 import litellm
 from litellm.exceptions import ModelNotMappedError
 from litellm.types.utils import CostPerToken
+from litellm.utils import get_valid_models
 
 from agent_synedrion.agent.backends.base import Backend, BackendMessage, BackendReply
 from agent_synedrion.agent.profile import ModelProfile
@@ -116,6 +117,17 @@ class LiteLLMBackend(Backend):
             cost_usd=cost_usd,
             model=response.model,
         )
+
+
+def api_models(provider: str, key: str) -> list[str]:
+    """The models this key can use, as the provider itself lists them; if it has no list, those
+    LiteLLM knows. LiteLLM logs a failure and returns none. The names are ready for
+    `ModelEntry.litellm`.
+    """
+    names = get_valid_models(
+        check_provider_endpoint=True, custom_llm_provider=provider, api_key=key
+    )
+    return sorted({f"{provider}/{name.removeprefix(f'{provider}/')}" for name in names})
 
 
 def build_backend(

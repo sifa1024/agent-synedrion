@@ -19,16 +19,14 @@ Each branch builds on the one listed before it here, which is the order they wer
 | **M4.1** ✅ | `feat/work-roles` | Work roles: the main agent says what kind of work a subtask is (`programmer`, `researcher`, `worker`), and the user's own table says which models do it, with turns and replacements (ADR-0001, 0004, 0005 amendments) | Separating what a task needs from who does it |
 | **M4.2** ✅ | `feat/codex-exec-backend` | CLI backend `codex_exec`: GPT models through Codex and the user's ChatGPT login (ADR-0007 amendment). Moved forward from M6, so that a team can mix providers | A second CLI behind the same interface |
 | **M4.3** ✅ | `feat/cross-check` | Cross-check: another model, best from another provider, looks for faults in an answer before you get it, and the main agent repairs them. The main agent decides which answers are worth it, or you with `chat --check` (ADR-0009). Moved forward from V1.1. Longer time limits (ADR-0003 amendment) | Untrusted text between agents, keeping a result when a later step fails |
-| **M4.5** | `feat/interactive-cli` | `chat` as a full interactive CLI: input history, multi-line input, slash commands (`/cost`, `/usage`: how much of your subscription is used, `/agents`, `/mode`), and `/model`: choose the main agent, or add models by picking from the list your key or Claude Code login offers | Terminal UI |
+| **M4.5** ✅ | `feat/interactive-cli` | `chat` as a full interactive CLI (ADR-0010): earlier questions, multi-line input, slash commands (`/cost`, `/usage`: how much of your subscriptions is used, `/agents`, `/mode`, `/check`, `/new`), and `/model`: choose the main agent, or add models by picking from the list your key, Claude Code or Codex login offers | Terminal UI |
 | **M5** | `feat/init-and-first-run` | `agent-synedrion init`: guided first setup, using M4.5's model list; end-to-end with one real key | Onboarding |
 | **M6** | `feat/more-cli-backends` | CLI backend `acp` (ADR-0007). Antigravity works on subtasks only; as the main agent only behind an experimental flag, off by default | Other CLIs behind the same interface |
 
 To see one stage's changes: `git diff <previous branch>..<branch>`, for example
 `git diff feat/leader-a2a-server..feat/claude-print-backend`.
 
-**M4.5 needs an ADR first**, for whether to add a dependency for terminal input. It comes after
-M4 because it shows M4's streaming progress and uses its cancellation. Agents still have no
-tools: reading files and running commands stay in V2.
+Agents still have no tools: reading files and running commands stay in V2.
 
 ### V1 is done when
 

@@ -1,4 +1,4 @@
-# Copy to config/models.yaml, or let `agent-synedrion init` write it (ADR-0002).
+# Copy to config/models.yaml. `/model add` in `agent-synedrion chat` adds entries to it.
 # Never put a key here: only the NAME of the environment variable that holds it.
 
 models:

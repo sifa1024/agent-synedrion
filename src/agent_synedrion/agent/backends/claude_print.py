@@ -13,6 +13,7 @@ has one there, an alias like `sonnet`, or a model newer than our LiteLLM, needs 
 """
 
 import asyncio
+import contextlib
 import json
 import os
 import re
@@ -21,7 +22,9 @@ from typing import Any
 
 from agent_synedrion.agent.backends.base import Backend, BackendMessage, BackendReply
 from agent_synedrion.agent.backends.cli_process import (
+    ACCOUNT_TIMEOUT_S,
     DEFAULT_TIMEOUT_S,
+    CliError,
     inherited_env,
     run_cli,
     split_messages,
@@ -45,7 +48,11 @@ _LOGIN_TOKEN_ENV = "CLAUDE_CODE_OAUTH_TOKEN"  # noqa: S105 -- a variable's name
 _CLAUDE_ENV = ("CLAUDE_CONFIG_DIR", "NODE_EXTRA_CA_CERTS", _LOGIN_TOKEN_ENV)
 
 
-class ClaudePrintError(Exception):
+# The names Claude Code has for the newest model of each kind.
+_KINDS = ("opus", "sonnet", "haiku", "fable")
+
+
+class ClaudePrintError(CliError):
     """`claude -p` failed, timed out, or printed something other than the expected JSON. The
     message is shown to the user, so the one secret `claude` gets from us is taken out of it.
     """
@@ -91,6 +98,53 @@ def _is_same_model(configured: str, answered: str) -> bool:
     return re.fullmatch(rf"{re.escape(configured)}(-\d{{8}})?", answered) is not None
 
 
+async def _run_claude(prompt: str, *flags: str, timeout: float) -> bytes:  # noqa: ASYNC109
+    """One `claude -p` process, start to finish. Returns its stdout."""
+    command = ["claude", "-p", *flags, *_SANDBOX_FLAGS, "--no-session-persistence"]
+    env = {**inherited_env(*_CLAUDE_ENV), **_NO_MODEL_SWITCH}
+    with tempfile.TemporaryDirectory() as scratch_dir:
+        try:
+            async with asyncio.timeout(timeout):
+                result = await run_cli(command, stdin=prompt, cwd=scratch_dir, env=env)
+        except TimeoutError:
+            raise ClaudePrintError(f"claude -p did not respond within {timeout}s") from None
+
+    if result.returncode != 0:
+        raise ClaudePrintError(
+            f"claude -p exited {result.returncode}: {_failure_reason(result.stdout, result.stderr)}"
+        )
+    return result.stdout
+
+
+async def claude_usage() -> str:
+    """How much of the user's plan is used, in Claude Code's own words (ADR-0010). No model is
+    asked, so it costs nothing.
+    """
+    stdout = await _run_claude("/usage", "--output-format", "json", timeout=ACCOUNT_TIMEOUT_S)
+    try:
+        usage = str(json.loads(stdout)["result"])
+    except (ValueError, KeyError, TypeError):
+        raise ClaudePrintError("Claude Code didn't say how much is used") from None
+    return usage.partition("\n\nWhat's contributing")[0]  # tips about Claude Code itself
+
+
+async def claude_models() -> list[str]:
+    """The full name of the newest model of each kind (ADR-0010). Costs nothing either."""
+    return list(await asyncio.gather(*(_newest(kind) for kind in _KINDS)))
+
+
+async def _newest(kind: str) -> str:
+    """`claude` says which model it is going to use before it does anything."""
+    flags = ("--output-format", "stream-json", "--verbose", "--model", kind)
+    stdout = await _run_claude("/usage", *flags, timeout=ACCOUNT_TIMEOUT_S)
+    for line in stdout.splitlines():
+        with contextlib.suppress(ValueError, KeyError, TypeError):
+            event = json.loads(line)
+            if event["subtype"] == "init":
+                return str(event["model"])
+    raise ClaudePrintError(f"Claude Code didn't say which model `{kind}` is")
+
+
 class ClaudePrintBackend(Backend):
     """Runs one `claude -p` subprocess per call, sandboxed, with a concurrency cap."""
 
@@ -105,41 +159,13 @@ class ClaudePrintBackend(Backend):
         self._timeout = timeout
         self._semaphore = asyncio.Semaphore(max_concurrent)
 
-    async def _run(self, *, system_prompt: str, user_prompt: str) -> bytes:
-        """One `claude -p` process, start to finish. Returns its stdout."""
-        command = [
-            "claude",
-            "-p",
-            "--output-format",
-            "json",
-            *_SANDBOX_FLAGS,
-            "--no-session-persistence",
-            "--model",
-            self._model,
-            "--system-prompt",
-            system_prompt,
-        ]
-        env = {**inherited_env(*_CLAUDE_ENV), **_NO_MODEL_SWITCH}
-        with tempfile.TemporaryDirectory() as scratch_dir:
-            try:
-                async with asyncio.timeout(self._timeout):
-                    result = await run_cli(command, stdin=user_prompt, cwd=scratch_dir, env=env)
-            except TimeoutError:
-                raise ClaudePrintError(
-                    f"claude -p did not respond within {self._timeout}s"
-                ) from None
-
-        if result.returncode != 0:
-            raise ClaudePrintError(
-                f"claude -p exited {result.returncode}: "
-                f"{_failure_reason(result.stdout, result.stderr)}"
-            )
-        return result.stdout
-
     async def complete(self, *, role: str, messages: list[BackendMessage]) -> BackendReply:
         system_prompt, user_prompt = split_messages(messages)
+        flags = ("--output-format", "json", "--model", self._model)
         async with self._semaphore:
-            stdout = await self._run(system_prompt=system_prompt, user_prompt=user_prompt)
+            stdout = await _run_claude(
+                user_prompt, *flags, "--system-prompt", system_prompt, timeout=self._timeout
+            )
 
         try:
             data = json.loads(stdout)

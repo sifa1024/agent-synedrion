@@ -19,11 +19,12 @@ src/agent_synedrion/a2a/      Agent Card, A2A server setup, and running a task o
 src/agent_synedrion/middleware/  HTTP middleware, used by both servers
 src/agent_synedrion/agent/    agent host, Agent Cards, model profiles, backends (the only place keys are read)
 src/agent_synedrion/leader/   orchestration: registry, client pool, assignment, budget, modes
-src/agent_synedrion/config.py config files and .env: their shapes and how to read them
+src/agent_synedrion/config.py config files and .env: their shapes, how to read them, adding a model
 src/agent_synedrion/http_client.py  proxy rule for every HTTP client we create
 src/agent_synedrion/pricing.py  a model's tier and the cost of its tokens, used by both sides
 src/agent_synedrion/terminal.py  the only way untrusted text is shown to the user
 src/agent_synedrion/cli.py    the commands; chat.py is the A2A client behind `chat`
+src/agent_synedrion/interactive.py  `chat` as a prompt with commands; model_picker.py picks a new model
 src/agent_synedrion/serve.py  starts the agent host and the leader as two processes
 data/                         what every call cost (git-ignored, written by the leader)
 tests/                        pytest; fake backend only

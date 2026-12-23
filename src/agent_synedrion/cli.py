@@ -27,7 +27,7 @@ from a2a.types import AgentCard
 from rich.console import Console
 from rich.table import Table
 
-from agent_synedrion.chat import Answer, ChatError, ask, cost_lines, fetch_leader_card, stop
+from agent_synedrion.chat import Answer, ChatError, ask, fetch_leader_card, stop
 from agent_synedrion.common.labels import validate_label
 from agent_synedrion.common.metadata import BUDGET, CHECK, MAIN_AGENT, MODE
 from agent_synedrion.common.schemas import Price
@@ -44,6 +44,7 @@ from agent_synedrion.config import (
     ModelEntry,
     RoleConfig,
     Settings,
+    add_model_entry,
     load_dotenv,
     load_external_agents,
     load_model_entries,
@@ -57,14 +58,16 @@ from agent_synedrion.config import (
     with_budget,
 )
 from agent_synedrion.http_client import proxy_mounts
+from agent_synedrion.interactive import InteractiveChat, show_answer
 from agent_synedrion.leader.card_import import (
     CardImportError,
     CardNeedsToken,
     fetch_card,
     write_external_agent,
 )
+from agent_synedrion.model_picker import pick_model
 from agent_synedrion.serve import ServeError, leader_environment, run_services
-from agent_synedrion.terminal import literal, markdown, printable
+from agent_synedrion.terminal import literal, printable
 
 # `agent_synedrion.agent` imports LiteLLM, which can take 20 seconds. Only `agent list` and
 # `doctor` need it, so they import it themselves and `chat` starts quickly.
@@ -96,11 +99,6 @@ def _price_detail(profile: "ModelProfile") -> str:
     return f"{detail}. If it runs on your own machine, set `tier: local` to price it at 0."
 
 
-def _shown_model(entry: ModelEntry) -> str:
-    cli = CLI_NAMES.get(entry.backend)
-    return f"{entry.litellm} ({cli})" if cli else entry.litellm
-
-
 def _login_notes(entry: ModelEntry) -> list[str]:
     """What the user should know about a model that uses their login in a CLI (ADR-0007)."""
     from agent_synedrion.agent.backends.claude_print import is_alias, may_be_billed
@@ -122,7 +120,7 @@ def _login_notes(entry: ModelEntry) -> list[str]:
     else:
         notes.append(
             f"calls use your {cli} login; costs reported for it are an equivalent API cost "
-            "(list price), not a bill. Your remaining quota isn't visible to agent-synedrion."
+            "(list price), not a bill. `/usage` in `chat` shows how much of your plan is used."
         )
     if entry.backend == "codex_exec":
         notes.append(
@@ -153,7 +151,7 @@ def agent_list() -> None:
     for entry, profile in zip(entries, build_profiles(entries), strict=True):
         table.add_row(
             profile.id,
-            _shown_model(entry),
+            entry.shown_model(),
             profile.provider,
             profile.pricing_source or "unknown",
             ", ".join(profile.labels()),
@@ -340,7 +338,7 @@ def _check_models(entries: list[ModelEntry]) -> None:
         price_known = "yes" if profile.price is not None else "no"
         table.add_row(
             entry.id,
-            _shown_model(entry),
+            entry.shown_model(),
             reachable,
             price_known,
             profile.pricing_source or "unknown",
@@ -474,7 +472,8 @@ def chat(
         "agent decides.",
     ),
 ) -> None:
-    """Ask the leader questions. Needs `agent-synedrion serve` in another terminal.
+    """Ask the leader questions. Needs `agent-synedrion serve` in another terminal. Without a
+    question, `chat` keeps asking for the next one, and has commands: /help lists them.
 
     Ctrl-C stops the question that is being answered.
     """
@@ -502,7 +501,7 @@ def chat(
 def _chat(
     question: str, *, settings: Settings, token: str, asked_for: Mapping[str, str | float]
 ) -> bool:
-    """Answers `question`, or keeps asking for one if it is empty. False if a single
+    """Answers `question`, or starts an interactive chat if it is empty. False if a single
     `question` got no answer.
 
     Waits for the user outside asyncio, which would hold back a Ctrl-C until they press Enter.
@@ -523,7 +522,9 @@ def _chat(
         async with leader() as httpx_client:
             return await fetch_leader_card(httpx_client, leader_url=settings.leader.base_url)
 
-    async def ask_leader(question: str, *, task_id: str = "") -> Answer:
+    async def ask_leader(
+        question: str, conversation: str, asked_for: Mapping[str, str | float], task_id: str = ""
+    ) -> Answer:
         async with leader() as httpx_client:
             with progress.status("Thinking ... (Ctrl-C stops)"):
                 return await ask(
@@ -540,8 +541,8 @@ def _chat(
         async with leader() as httpx_client:
             return await stop(task_id, card=card, httpx_client=httpx_client)
 
-    def answer_to(question: str) -> Answer:
-        answer = asyncio.run(ask_leader(question))
+    def answer_to(question: str, conversation: str, asked_for: Mapping[str, str | float]) -> Answer:
+        answer = asyncio.run(ask_leader(question, conversation, asked_for))
         while answer.asks_in_task:
             task_id = answer.asks_in_task
             progress.print(literal(answer.text), style="yellow")
@@ -552,43 +553,51 @@ def _chat(
             except KeyboardInterrupt:
                 answer = asyncio.run(stop_leader(task_id))
                 continue
-            answer = asyncio.run(ask_leader(reply, task_id=task_id))
+            answer = asyncio.run(ask_leader(reply, conversation, asked_for, task_id))
         return answer
 
-    conversation = str(uuid4())
     card = asyncio.run(fetch_card_of_leader())
     if question:
-        answer = answer_to(question)
-        answered = _show(answer, console)
+        answer = answer_to(question, str(uuid4()), asked_for)
+        show_answer(answer, console)
         if answer.stopped:
             raise KeyboardInterrupt  # there is no other question to go on with
-        return answered
+        return not answer.failed
 
-    console.print("Your next question can refer to earlier answers. An empty line quits.")
-    while question := _next_question(console):
-        _show(answer_to(question), console)
+    with _config_errors_explained():
+        models, external_agents = _load_agents()
+    InteractiveChat(
+        answer_to,
+        settings=settings,
+        models=models,
+        external_agents=external_agents,
+        asked_for=asked_for,
+        add_model=lambda: _add_model(console),
+        console=console,
+    ).run()
     return True
 
 
-def _next_question(console: Console) -> str:
-    """What the user types at the prompt; empty when they are done."""
+def _add_model(console: Console) -> None:
+    """Lets the user pick a model, and adds it to config/models.yaml (ADR-0010 §3)."""
     try:
-        return console.input("\n[bold]You:[/bold] ").strip()
-    except EOFError:
-        return ""
-
-
-def _show(answer: Answer, console: Console) -> bool:
-    """Prints an answer and its cost. False if it is a failure."""
-    if answer.failed:
-        console.print(literal(f"No answer: {answer.text}"), style="red")
-    else:
-        console.print(markdown(answer.text))
-    for note in answer.notes:
-        console.print(literal(note), style="yellow")
-    if answer.cost is not None:
-        console.print(literal("\n".join(cost_lines(answer.cost))), style="dim")
-    return not answer.failed
+        models, external_agents = _load_agents()  # there can be more than when `chat` started
+        taken = {*(model.id for model in models), *(agent.id for agent in external_agents)}
+        entry = pick_model({**read_dotenv(ENV_PATH), **os.environ}, taken=taken, console=console)
+        if entry is None:
+            return
+        add_model_entry(MODELS_PATH, entry)
+    except ConfigError as error:
+        console.print(literal(str(error)))
+        return
+    for note in _login_notes(entry):
+        console.print(literal(f"{entry.id}: {note}"))
+    console.print(
+        literal(
+            f"Added {entry.id!r} to {MODELS_PATH}. `agent-synedrion doctor` says whether it can be "
+            "reached and its price is known. Then restart `agent-synedrion serve` to use it."
+        )
+    )
 
 
 def main() -> None:

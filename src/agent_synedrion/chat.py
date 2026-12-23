@@ -4,7 +4,7 @@ It holds no state and no model keys, only the shared bearer token.
 """
 
 import asyncio
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 
 import httpx
@@ -42,6 +42,20 @@ def _amount(calls: list[CallCost]) -> str:
     return f"${sum(call.cost_usd or 0 for call in calls):.4f}"
 
 
+def _total(calls: Sequence[CallCost]) -> str:
+    known = [call for call in calls if call.cost_usd is not None]
+    billed = [call for call in known if call.billed]
+    equivalent = [call for call in known if not call.billed]
+    parts = []
+    if billed or not known:
+        parts.append(_amount(billed))
+    if equivalent:
+        parts.append(f"{_amount(equivalent)} equivalent API cost, not billed")
+    if len(known) < len(calls):  # what is known, and never a $0 that isn't one
+        parts = [*parts, "unknown"] if any(call.cost_usd for call in known) else ["unknown"]
+    return " + ".join(parts)
+
+
 def _model(call: CallCost) -> str:
     if call.model is None:
         return ""
@@ -53,19 +67,7 @@ def cost_lines(report: CostReport) -> list[str]:
     """The total, then one line per call. Equivalent cost is always labelled as not a bill
     (ADR-0007 §3) and unknown cost as unknown (ADR-0002 §5).
     """
-    known = [call for call in report.calls if call.cost_usd is not None]
-    billed = [call for call in known if call.billed]
-    equivalent = [call for call in known if not call.billed]
-    parts = []
-    if billed or not known:
-        parts.append(_amount(billed))
-    if equivalent:
-        parts.append(f"{_amount(equivalent)} equivalent API cost, not billed")
-    if report.total_usd is None:  # what is known, and never a $0 that isn't one
-        parts = [*parts, "unknown"] if report.known_usd else ["unknown"]
-    total = " + ".join(parts)
-
-    lines = [f"Cost: {total}"]
+    lines = [f"Cost: {_total(report.calls)}"]
     for call in report.calls:
         tokens = (
             f"{call.usage.prompt_tokens} in, {call.usage.completion_tokens} out"
@@ -74,6 +76,15 @@ def cost_lines(report: CostReport) -> list[str]:
         )
         cost = "cost unknown" if call.cost_usd is None else f"${call.cost_usd:.4f}"
         lines.append(f"  {call.agent_id}{_model(call)} as {call.role}: {tokens}, {cost}")
+    return lines
+
+
+def conversation_cost_lines(calls: Sequence[CallCost]) -> list[str]:
+    """What several answers cost together: the total, then one line per agent."""
+    lines = [f"Cost of this conversation: {_total(calls)}"]
+    for agent_id in dict.fromkeys(call.agent_id for call in calls):
+        theirs = [call for call in calls if call.agent_id == agent_id]
+        lines.append(f"  {agent_id}: {len(theirs)} calls, {_total(theirs)}")
     return lines
 
 

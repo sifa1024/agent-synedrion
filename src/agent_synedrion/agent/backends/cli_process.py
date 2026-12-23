@@ -7,7 +7,7 @@ import contextlib
 import json
 import os
 import signal
-from collections.abc import Mapping, Sequence
+from collections.abc import AsyncIterator, Mapping, Sequence
 from dataclasses import asdict, dataclass
 
 from agent_synedrion.agent.backends.base import BackendMessage
@@ -17,7 +17,11 @@ from agent_synedrion.agent.backends.base import BackendMessage
 # instead.
 DEFAULT_TIMEOUT_S = 120.0
 
+# For what a CLI says about the user's account. No model is asked, so it takes seconds.
+ACCOUNT_TIMEOUT_S = 30.0
+
 _STOP_TIMEOUT_S = 2.0
+_MAX_LINE_BYTES = 2**20  # for those who read line by line; one line can be a list of all models
 
 # What a CLI needs to run and to find its own login. An allowlist, because `.env` puts every
 # provider key and the shared bearer token in our environment: a CLI has no use for those, and
@@ -39,6 +43,10 @@ _INHERITED_ENV = (
     "no_proxy",
     "SSL_CERT_FILE",
 )
+
+
+class CliError(Exception):
+    """A CLI failed, or said something we don't understand. Shown to the user."""
 
 
 @dataclass(frozen=True)
@@ -69,10 +77,11 @@ def split_messages(messages: Sequence[BackendMessage]) -> tuple[str, str]:
     return "\n".join(system_parts), prompt
 
 
-async def run_cli(
-    command: Sequence[str], *, stdin: str = "", cwd: str, env: Mapping[str, str]
-) -> CliResult:
-    """One process, start to finish. It is stopped if the caller is cancelled or out of time:
+@contextlib.asynccontextmanager
+async def running_cli(
+    command: Sequence[str], *, cwd: str, env: Mapping[str, str]
+) -> AsyncIterator[asyncio.subprocess.Process]:
+    """One process. It is stopped if the caller is done with it, cancelled or out of time:
     otherwise it would keep running, and keep using quota, for an answer nobody will read.
     """
     process = await asyncio.create_subprocess_exec(
@@ -83,14 +92,23 @@ async def run_cli(
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
         start_new_session=True,  # its own process group, see `_stop`
+        limit=_MAX_LINE_BYTES,
     )
     try:
-        # The question goes in on stdin, never as an argument: as an argument, text starting with
-        # "-" is parsed as a flag, and long text exceeds the OS limit.
-        stdout, stderr = await process.communicate(stdin.encode())
+        yield process
     finally:
         if process.returncode is None:
             await _stop(process)
+
+
+async def run_cli(
+    command: Sequence[str], *, stdin: str = "", cwd: str, env: Mapping[str, str]
+) -> CliResult:
+    """One process, start to finish."""
+    async with running_cli(command, cwd=cwd, env=env) as process:
+        # The question goes in on stdin, never as an argument: as an argument, text starting with
+        # "-" is parsed as a flag, and long text exceeds the OS limit.
+        stdout, stderr = await process.communicate(stdin.encode())
     return CliResult(process.returncode, stdout, stderr)
 
 
