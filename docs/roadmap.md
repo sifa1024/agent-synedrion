@@ -18,6 +18,7 @@ Each branch builds on the one listed before it here, which is the order they wer
 | **M4** ✅ | `feat/delegate-mode` | Delegate mode: a main agent that answers itself or hands out work, parallel workers, and a check of their results that can ask for more (ADR-0004, 0005, 0006 amendments), `auto` as the default mode, choosing the main agent (`chat --main`), external agents in any role once their model is named, another model taking over when one fails, asking first if that may cost money (ADR-0003 amendment), follow-up questions that remember the conversation (ADR-0001 amendment), streaming progress, cancellation, per-task usage log | Task lifecycle, conversations across tasks (`contextId`), streaming, cancellation |
 | **M4.1** ✅ | `feat/work-roles` | Work roles: the main agent says what kind of work a subtask is (`programmer`, `researcher`, `worker`), and the user's own table says which models do it, with turns and replacements (ADR-0001, 0004, 0005 amendments) | Separating what a task needs from who does it |
 | **M4.2** ✅ | `feat/codex-exec-backend` | CLI backend `codex_exec`: GPT models through Codex and the user's ChatGPT login (ADR-0007 amendment). Moved forward from M6, so that a team can mix providers | A second CLI behind the same interface |
+| **M4.3** ✅ | `feat/cross-check` | Cross-check: another model, best from another provider, looks for faults in an answer before you get it, and the main agent repairs them. The main agent decides which answers are worth it, or you with `chat --check` (ADR-0009). Moved forward from V1.1. Longer time limits (ADR-0003 amendment) | Untrusted text between agents, keeping a result when a later step fails |
 | **M4.5** | `feat/interactive-cli` | `chat` as a full interactive CLI: input history, multi-line input, slash commands (`/cost`, `/usage`: how much of your subscription is used, `/agents`, `/mode`), and `/model`: choose the main agent, or add models by picking from the list your key or Claude Code login offers | Terminal UI |
 | **M5** | `feat/init-and-first-run` | `agent-synedrion init`: guided first setup, using M4.5's model list; end-to-end with one real key | Onboarding |
 | **M6** | `feat/more-cli-backends` | CLI backend `acp` (ADR-0007). Antigravity works on subtasks only; as the main agent only behind an experimental flag, off by default | Other CLIs behind the same interface |
@@ -32,7 +33,7 @@ tools: reading files and running commands stay in V2.
 ### V1 is done when
 
 1. With one key, `agent-synedrion init` then `agent-synedrion chat` works.
-2. A simple question is answered with one call. A broad one is split into at most N subtasks, assigned, run, checked, and turned into one answer.
+2. A simple question is answered with one call. A broad one is split into at most N subtasks, assigned, run, checked, and turned into one answer. An answer where a mistake would matter is checked by another model.
 3. Every answer shows its cost with a per-agent breakdown; unknown prices show as "unknown".
 4. An external agent added by card URL works on subtasks, and can be the main agent if you name its model.
 5. Exceeding the budget cap, if you set one, stops the run and marks the answer budget-limited.
@@ -48,12 +49,12 @@ tools: reading files and running commands stay in V2.
 - **Eval harness** (ADR-0005): single-agent baseline measured against delegate mode
   under an equal total token budget (summed across subtasks from task metadata);
   rule-based scoring where a gold answer exists, otherwise an LLM judge from a
-  different provider than the agent being judged; reports quality, cost and latency.
+  different provider than the agent being judged; reports quality, cost and latency. Also:
+  the same answer not checked, checked by its own model, and by another provider (ADR-0009).
 - **Tuning when to hand out work** (ADR-0005): since M4 the main agent decides that itself. The
   eval harness measures how well, and its prompt is tuned with that.
-- **Verifier role and clarification** (ADR-0006): a cross-provider verifier checks
-  answers against the original question; ambiguous questions get an A2A
-  `input-required` round-trip before planning.
+- **Clarification** (ADR-0006): ambiguous questions get an A2A `input-required` round-trip before
+  planning.
 - **Per-task cost table** (ADR-0004 amendment): the eval harness aggregates the V1
   per-task usage log into average cost per task/model/category, which assignment uses
   when available instead of the list-price proxy. Every model is measured on the same set of

@@ -175,3 +175,13 @@ subscription could turn into a bill the user only sees afterwards.
 was chosen at the start keeps its place after a no. Example: the user chose a paid main agent, and a
 worker's subscription is used up. The main agent still writes the answer; without it, the work that
 is already done and paid for would be lost.
+
+## Amendment (2026-12-24, M4.3, more time)
+
+**600 seconds per call and 1800 per question** (replaces 120 and 600 above). Measured on hard
+questions: one Opus answer took 200 seconds, GPT up to 209, a worker up to 318. Such calls were cut
+off, and paid for all the same. What stops a runaway loop is mostly `max_calls_per_question`, which
+stays at 20.
+
+**If time runs out while an answer is being checked, the user gets that answer** (ADR-0009 §6), not
+only the message that time ran out.

@@ -8,7 +8,7 @@ Read this file fully before changing anything. If a request conflicts with this 
 - A **multi-agent chat** where several agents work on one question together, connected by the **A2A protocol** (spec 1.0, official `a2a-sdk`).
 - **Single-user, self-hosted, open source.** Each user runs their own copy on their own machine with their own keys (BYOK). There is no shared server, no accounts, no multi-tenancy. Do not add any.
 - **No default models.** Users add models; agent-synedrion generates agents and Agent Cards from them (ADR-0002).
-- **V1 scope** (docs/roadmap.md): delegate mode only, cost on every answer, Agent Card input (generated + external). Anything else is out of scope unless the roadmap says otherwise.
+- **V1 scope** (docs/roadmap.md): delegate mode only, a check of answers that need one, cost on every answer, Agent Card input (generated + external). Anything else is out of scope unless the roadmap says otherwise.
 
 ## 2. Repository map
 

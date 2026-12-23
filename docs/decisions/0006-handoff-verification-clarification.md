@@ -106,3 +106,14 @@ If it can't answer after that, for any reason, the user still gets every result 
 **If every worker fails, the main agent still gets to answer** (replaces "Only if every worker
 fails does the question fail" above). It is told that there are no results, and can do the work
 itself. The user is told which parts had no result, and why.
+
+## Amendment (2026-12-24, M4.3)
+
+**The verifier of §2 is built, earlier than planned: see ADR-0009.** Three things differ from §2 and
+from the open question above:
+
+- It should run on another provider than the writer, but it doesn't have to.
+- It returns text or `NO PROBLEMS`, no structured verdict.
+- What it finds goes back to the main agent, once, which repairs the answer.
+
+Clarification (§3) stays in V1.1.
