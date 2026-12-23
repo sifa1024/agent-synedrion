@@ -27,7 +27,7 @@ uv run agent-synedrion chat                         # in another terminal; Ctrl-
 
 `chat --main <agent id>` chooses the main agent, `chat --mode single` does without a team, and `chat --budget 3` stops a question at $3. Without it there is no limit on money, only on the number of calls and the time; `limits.budget_cap_usd` in `config/agent_synedrion.yaml` sets one for every question. Calls paid by a subscription don't count towards it.
 
-A model can be an API model, a model on your own machine, or Claude Code signed in with your own account; `config/models.yaml.example` shows each. For Claude Code, costs are shown as an equivalent API cost, and your remaining quota is not visible to agent-synedrion yet: `/usage` in Claude Code shows it.
+A model can be an API model, a model on your own machine, or one you reach through Claude Code or Codex, signed in with your own account; `config/models.yaml.example` shows each. For those two, costs are shown as an equivalent API cost, and your remaining quota is not visible to agent-synedrion yet: `/usage` in Claude Code and `/status` in Codex show it. Check for yourself that your plan's terms allow what you do with it; [docs/provider-terms.md](docs/provider-terms.md) has what we found.
 
 ## For contributors and coding agents
 

@@ -18,7 +18,13 @@ models:
   #   backend: claude_print
   #   litellm: claude-<name>-<version>  # the full name; `sonnet` moves with every release
   #   pricing_ref: anthropic/<model-id> # only if `agent list` finds no price for that name
-  #   max_concurrent: 2                 # how many it answers at once; 1 for Claude Code, else 2
+  #   max_concurrent: 2                 # how many it answers at once; 1 for Claude Code and Codex, else 2
+
+  # GPT through Codex, using your ChatGPT login: run `codex login` first (ADR-0007).
+  # - id: my-gpt
+  #   backend: codex_exec
+  #   litellm: gpt-<version>-<name>     # a `slug` from `codex debug models`
+  #   pricing_ref: openai/<model-id>    # only if `agent list` finds no price for that name
 
   # Claude through the API instead, paid per call with your own key.
   # - id: claude-api

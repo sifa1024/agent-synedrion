@@ -8,6 +8,7 @@ flowchart LR
     L -->|A2A + token| H["Agent host<br/>/agents/{id}<br/>reads keys"]
     L -.->|A2A, trust: external| X["External A2A agent"]
     H --> LL["LiteLLM SDK"] --> P["Model providers<br/>or local Ollama"]
+    H --> CLI2["Official CLIs: claude, codex<br/>your own login, no tools"] --> S["Your subscription"]
 ```
 
 - **Agent host**: one process serving one agent per model (model + tools), each with its own Agent Card. Keeps the conversations of all its agents, by `contextId`, in memory. The only place keys are read.
