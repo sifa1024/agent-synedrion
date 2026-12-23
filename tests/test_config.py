@@ -265,10 +265,12 @@ async def _reachable(*_: object) -> tuple[str, str]:
     return "yes", ""
 
 
-def test_external_agent_with_the_id_of_a_model_stops_serve(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+@pytest.mark.parametrize("command", [["serve"], ["doctor"], ["agent", "list"]])
+def test_external_agent_with_the_id_of_a_model_is_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, command: list[str]
 ) -> None:
     monkeypatch.setattr("agent_synedrion.cli.run_services", lambda *_, **__: None)
+    monkeypatch.setattr("agent_synedrion.cli._check_reachable", _reachable)
     _project(
         tmp_path,
         monkeypatch,
@@ -276,10 +278,31 @@ def test_external_agent_with_the_id_of_a_model_stops_serve(
         registry=_REGISTRY + _REGISTRY_SAME,
     )
 
-    result = CliRunner().invoke(app, ["serve"])
+    result = CliRunner().invoke(app, command)
 
     assert result.exit_code == 1
     assert "external_agents.1 in config/registry.yaml has the same id as models.0" in result.output
+
+
+@pytest.mark.parametrize("command", ["serve", "doctor"])
+@pytest.mark.parametrize("name", ["OUR_MODEL_KEY", "AGENT_SYNEDRION_TOKEN"])
+def test_external_agent_never_gets_a_key_of_ours(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, command: str, name: str
+) -> None:
+    """The leader would hold it, and send it to that agent's server as its token."""
+    monkeypatch.setattr("agent_synedrion.cli.run_services", lambda *_, **__: None)
+    monkeypatch.setattr("agent_synedrion.cli._check_reachable", _reachable)
+    _project(
+        tmp_path,
+        monkeypatch,
+        models="models:\n  - {id: a, litellm: acme/x, key_env: OUR_MODEL_KEY}\n",
+        registry=f"{_REGISTRY}    token_env: {name}\n",
+    )
+
+    result = CliRunner().invoke(app, [command])
+
+    assert result.exit_code == 1
+    assert "external_agents.0.token_env in config/registry.yaml names a key" in result.output
 
 
 @pytest.mark.parametrize(
@@ -312,10 +335,12 @@ def test_no_dotenv_file_means_no_values(tmp_path: Path) -> None:
     assert read_dotenv(tmp_path / ".env") == {}
 
 
-def test_doctor_reads_dotenv_before_litellm_does(tmp_path: Path) -> None:
+def test_doctor_reads_dotenv_before_litellm_does(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     """LiteLLM loads `.env` itself while being imported, and expands `${...}` in it."""
-    (tmp_path / "config").mkdir()
-    (tmp_path / "config" / "models.yaml").write_text("models: [{id: a, litellm: acme/x}]")
+    _project(tmp_path, monkeypatch)
+    shutil.copytree(CONFIG / "roles", tmp_path / "config" / "roles")
     (tmp_path / ".env").write_text("SOME_KEY=a${HOME}b\n")
     code = """
 import os, sys

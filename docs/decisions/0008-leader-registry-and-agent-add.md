@@ -177,3 +177,14 @@ its cost and tier can't be known, so it was always the last choice, however good
 - **Its cost.** If the agent reports tokens but no cost, the cost is tokens times the stored
   price, shown as an equivalent and not a bill: we don't know who pays for its calls. If it
   reports no tokens either, the cost stays unknown.
+
+## Amendment (2026-12-23, after code review of M4.1 and M4.2)
+
+- **An external agent can't have one of the user's own keys as its token.** `token_env` may not name
+  a model's `key_env` or the shared token. The leader would hold that key, and send it to somebody
+  else's server. `agent add` refuses it before it sends anything; `serve` and `doctor` refuse it in
+  `registry.yaml`.
+- `agent list` now also stops if a model and an external agent have the same id. Before, it only
+  compared models.
+- A card that can't be fetched is explained without its full address, which can have a password in it.
+- `doctor` works with external agents only, like `serve`.

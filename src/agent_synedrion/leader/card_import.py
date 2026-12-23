@@ -111,8 +111,10 @@ async def fetch_card(
             card = await resolver.get_agent_card()
     except AgentCardResolutionError as error:
         refused = error.status_code in (httpx.codes.UNAUTHORIZED, httpx.codes.FORBIDDEN)
+        # Not the error's own text: it repeats the whole address, which can have a password in it.
+        reason = f"HTTP {error.status_code}" if error.status_code else error.__cause__
         raise (CardNeedsToken if refused else CardImportError)(
-            f"could not fetch or validate the card at {card_url}: {error}"
+            f"could not fetch or validate the card at {_server(registered)}: {reason}"
         ) from error
     _check_required_fields(card)
     _check_urls(card, registered=registered)

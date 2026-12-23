@@ -9,7 +9,8 @@
 - an invalid config/models.yaml says what is wrong, without repeating the values in it.
 - it shows who plays each role: the user's table, and the roles they left to the score. A role or
   an agent in it that doesn't exist stops `doctor` and `serve` before anything is called.
-- missing config/models.yaml exits with a clear message instead of a traceback.
+- without any agent it exits with a clear message instead of a traceback. External agents alone
+  are enough.
 """
 
 import shutil
@@ -145,12 +146,29 @@ def test_invalid_models_file_is_explained_without_its_values(
 def test_doctor_without_models_file_exits_cleanly(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.chdir(tmp_path)
+    _project(monkeypatch, tmp_path, "")
+    (tmp_path / "config" / "models.yaml").unlink()
 
     result = runner.invoke(app, ["doctor"])
 
     assert result.exit_code == 1
     assert "models.yaml" in result.output
+
+
+def test_doctor_with_external_agents_only_shows_the_roles(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _project(monkeypatch, tmp_path, "", pins="main: theirs")
+    (tmp_path / "config" / "models.yaml").unlink()
+    (tmp_path / "config" / "registry.yaml").write_text(
+        "external_agents: [{id: theirs, card_url: 'https://agent.example/card.json'}]"
+    )
+
+    result = runner.invoke(app, ["doctor"])
+
+    assert result.exit_code == 0, result.output
+    [main] = [line for line in result.output.splitlines() if "main" in line]
+    assert "theirs" in main
 
 
 def _models_command(

@@ -122,6 +122,7 @@ def network(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _Network:
     """In a project folder with one model of the user's own."""
     for folder in ("modes", "roles"):
         shutil.copytree(CONFIG / folder, tmp_path / "config" / folder)
+    shutil.copy(CONFIG / "agent_synedrion.yaml", tmp_path / "config")
     (tmp_path / "config" / "models.yaml").write_text(
         "models: [{id: my-model, litellm: acme/x, "
         "pricing: {input_per_mtok: 1, output_per_mtok: 1}}]"

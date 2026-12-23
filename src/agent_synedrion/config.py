@@ -10,7 +10,7 @@ moment a backend needs them (ADR-0002 §4). Nothing in this module may log a sec
 import ipaddress
 import os
 import re
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Container, Iterable
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self
 
@@ -319,6 +319,25 @@ class _RegistryFile(BaseModel):
 def load_external_agents(path: Path) -> list[ExternalAgentEntry]:
     """Parses `registry.yaml`, which `agent add` creates, or [] if there is none."""
     return _load(path, _RegistryFile).external_agents or [] if path.exists() else []
+
+
+def own_secrets(models: Iterable[ModelEntry], settings: Settings) -> set[str]:
+    """The env vars with the user's model keys and the token between our own servers."""
+    return {settings.auth.token_env, *(model.key_env for model in models if model.key_env)}
+
+
+def require_own_tokens(
+    external_agents: Iterable[ExternalAgentEntry], secrets: Container[str]
+) -> None:
+    """Raises `ConfigError` if an external agent's `token_env` names one of our `secrets`: the
+    leader would get it, and send it to that agent's server.
+    """
+    for i, agent in enumerate(external_agents):
+        if agent.token_env in secrets:
+            raise ConfigError(
+                f"external_agents.{i}.token_env in {REGISTRY_PATH} names a key of your own, which "
+                "would be sent to that agent's server. Name the variable with its own token."
+            )
 
 
 def require_unique_ids(

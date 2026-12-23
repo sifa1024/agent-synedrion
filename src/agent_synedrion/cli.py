@@ -17,7 +17,7 @@ import asyncio
 import contextlib
 import os
 import re
-from collections.abc import Iterator, Mapping
+from collections.abc import Container, Iterator, Mapping
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
@@ -49,8 +49,10 @@ from agent_synedrion.config import (
     load_model_entries,
     load_roles,
     load_settings,
+    own_secrets,
     read_dotenv,
     require_known_pins,
+    require_own_tokens,
     require_unique_ids,
     with_budget,
 )
@@ -141,8 +143,7 @@ def agent_list() -> None:
         raise typer.Exit(code=1)
 
     with _config_errors_explained():
-        entries = load_model_entries(MODELS_PATH)
-        require_unique_ids(entries, [])
+        entries, _external_agents = _load_agents()
     if not entries:
         typer.echo(f"No models configured in {MODELS_PATH}.")
         return
@@ -175,13 +176,24 @@ def _environment_value(name: str) -> str | None:
     return os.environ.get(name) or read_dotenv(ENV_PATH).get(name)
 
 
-def _fetch_card_for_user(card_url: str) -> tuple[AgentCard, str | None]:
+def _refuse_own_secret(token_env: str, secrets: Container[str]) -> None:
+    """Stops if the user named one of their own `secrets` as an external agent's token."""
+    if token_env in secrets:
+        typer.echo(
+            f"{token_env} is your own: a model's key, or the token between your own servers. It "
+            "would be sent to this agent's server. Nothing was added."
+        )
+        raise typer.Exit(code=1)
+
+
+def _fetch_card_for_user(card_url: str, secrets: Container[str]) -> tuple[AgentCard, str | None]:
     """The card, and the env var name of the token it took to read it, if it took one."""
     try:
         return asyncio.run(fetch_card(card_url)), None
     except CardNeedsToken:
         typer.echo("This server only shows its card to somebody with a token.")
     token_env = typer.prompt("Env var name holding this agent's bearer token")
+    _refuse_own_secret(token_env, secrets)
     token = _environment_value(token_env)
     if not token:
         raise CardImportError(
@@ -235,11 +247,13 @@ def _ask_model() -> tuple[str, Price | None, list[str]]:
 @agent_app.command("add")
 def agent_add(card_url: str) -> None:
     """Fetch an external agent's card and register it in config/registry.yaml (ADR-0008 §3)."""
+    settings = _load_settings()
     with _config_errors_explained():
-        taken_ids = {entry.id for entry in load_model_entries(MODELS_PATH)}
-        taken_ids |= {entry.id for entry in load_external_agents(REGISTRY_PATH)}
+        models, external_agents = _load_agents()
+    taken_ids = {*(model.id for model in models), *(agent.id for agent in external_agents)}
+    secrets = own_secrets(models, settings)
     try:
-        card, token_env = _fetch_card_for_user(card_url)
+        card, token_env = _fetch_card_for_user(card_url, secrets)
     except CardImportError as error:
         typer.echo(printable(str(error)))
         raise typer.Exit(code=1) from error
@@ -280,6 +294,8 @@ def agent_add(card_url: str) -> None:
     if token_env is None:
         prompt = "Env var name holding this agent's bearer token (blank if none)"
         token_env = typer.prompt(prompt, default="") or None
+        if token_env is not None:
+            _refuse_own_secret(token_env, secrets)
 
     entry = ExternalAgentEntry(
         id=agent_id,
@@ -298,21 +314,22 @@ def doctor() -> None:
     """One minimal call per configured model: reachable? price known? labels? (ADR-0002 §2)."""
     # Before LiteLLM is imported: it loads `.env` by itself then, and expands `${...}` in it.
     load_dotenv(ENV_PATH)
-    from agent_synedrion.agent.profile import build_profiles, price_map_source
-
-    if not MODELS_PATH.exists():
-        typer.echo(f"No {MODELS_PATH} yet. Copy config/models.yaml.example to get started.")
-        raise typer.Exit(code=1)
 
     settings = _load_settings()
     with _config_errors_explained():
-        entries = load_model_entries(MODELS_PATH)
-        external_agents = load_external_agents(REGISTRY_PATH)
-        require_unique_ids(entries, external_agents)
-        roles = _load_roles_for(settings, entries, external_agents)
-    if not entries:
-        typer.echo(f"No models configured in {MODELS_PATH}.")
-        return
+        models, _external_agents, roles = _load_team(settings)
+    if models:  # the user can also have external agents only
+        _check_models(models)
+    Console().print(_who_does_what(settings, roles))
+    typer.echo(
+        "Several agents take turns, and the next one takes over if one fails. After them, and for "
+        "every other role, the best score decides. To change it: assignment.pins in "
+        f"{SETTINGS_PATH}."
+    )
+
+
+def _check_models(entries: list[ModelEntry]) -> None:
+    from agent_synedrion.agent.profile import build_profiles, price_map_source
 
     typer.echo(price_map_source())
     profiles = {profile.id: profile for profile in build_profiles(entries)}
@@ -337,24 +354,30 @@ def doctor() -> None:
         for note in _login_notes(entry):
             typer.echo(f"  {entry.id}: {note}")
     Console().print(table)
-    Console().print(_who_does_what(settings, roles))
-    typer.echo(
-        "Several agents take turns, and the next one takes over if one fails. After them, and for "
-        "every other role, the best score decides. To change it: assignment.pins in "
-        f"{SETTINGS_PATH}."
-    )
 
 
-def _load_roles_for(
-    settings: Settings, models: list[ModelEntry], external_agents: list[ExternalAgentEntry]
-) -> dict[str, RoleConfig]:
-    """Every role. Raises `ConfigError` if the user's table names one that isn't there, or an
-    agent they don't have.
+def _load_agents() -> tuple[list[ModelEntry], list[ExternalAgentEntry]]:
+    """The user's agents. Raises `ConfigError` if two of them have the same id."""
+    models = load_model_entries(MODELS_PATH)
+    external_agents = load_external_agents(REGISTRY_PATH)
+    require_unique_ids(models, external_agents)
+    return models, external_agents
+
+
+def _load_team(
+    settings: Settings,
+) -> tuple[list[ModelEntry], list[ExternalAgentEntry], dict[str, RoleConfig]]:
+    """The user's agents, and every role. Raises `ConfigError` if there are no agents, or if the
+    files don't fit together.
     """
+    models, external_agents = _load_agents()
+    if not models and not external_agents:
+        raise ConfigError(f"No models yet. Add one to {MODELS_PATH} (see {MODELS_PATH}.example).")
+    require_own_tokens(external_agents, own_secrets(models, settings))
     roles = load_roles(ROLES_DIR)
     agent_ids = [*(model.id for model in models), *(agent.id for agent in external_agents)]
     require_known_pins(settings, roles=roles, agent_ids=agent_ids)
-    return roles
+    return models, external_agents, roles
 
 
 def _who_does_what(settings: Settings, roles: Mapping[str, RoleConfig]) -> Table:
@@ -415,13 +438,7 @@ def serve() -> None:
     """Start the agent host and the leader on this machine. Ctrl-C stops both."""
     settings, token = _load_settings_and_token()
     with _config_errors_explained():
-        models = load_model_entries(MODELS_PATH)
-        external_agents = load_external_agents(REGISTRY_PATH)
-        require_unique_ids(models, external_agents)
-        _load_roles_for(settings, models, external_agents)
-    if not models and not external_agents:
-        typer.echo(f"No models yet. Add one to {MODELS_PATH} (see config/models.yaml.example).")
-        raise typer.Exit(code=1)
+        _models, external_agents, _roles = _load_team(settings)
 
     environment = {**read_dotenv(ENV_PATH), **os.environ, settings.auth.token_env: token}
     try:

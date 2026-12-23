@@ -5,13 +5,16 @@
 - a plain http:// URL to a non-loopback host is refused before any request is made.
 - JSON that is not an Agent Card is refused, and says what is missing.
 - when the card itself needs a token, the user is asked where it is, and the card is fetched
-  again with it. The token only goes to the server the user typed.
+  again with it. The token only goes to the server the user typed, and it is never a model's key
+  or the token between our own servers.
+- a failure doesn't repeat the address: it can have a password in it.
 - an id that one of your agents already has is rejected.
 - the user has to say which model it runs. Its price is looked up, a typo gets suggestions,
   and a model without a listed price can be priced by hand. `unknown` has to be typed.
 - an invalid entered label is rejected with a clear message, not written.
 """
 
+import shutil
 from functools import partial
 from pathlib import Path
 
@@ -38,6 +41,7 @@ import agent_synedrion.cli as cli_module
 from agent_synedrion.cli import app
 from agent_synedrion.leader.card_import import CardImportError, fetch_card
 
+CONFIG = Path(__file__).resolve().parents[1] / "config"
 runner = CliRunner()
 CARD_URL = "https://example.internal/.well-known/agent-card.json"
 
@@ -73,6 +77,12 @@ def _fake_card() -> AgentCard:
         },
         security_requirements=[SecurityRequirement(schemes={"bearer": StringList(list=[])})],
     )
+
+
+@pytest.fixture(autouse=True)
+def _settings(tmp_path: Path) -> None:
+    (tmp_path / "config").mkdir()
+    shutil.copy(CONFIG / "agent_synedrion.yaml", tmp_path / "config")
 
 
 @pytest.fixture(autouse=True)
@@ -199,7 +209,6 @@ def test_id_that_is_already_used_is_rejected(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, taken_by: str
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    (tmp_path / "config").mkdir()
     path = tmp_path / "config" / f"{taken_by}.yaml"
     path.write_text(
         "models: [{id: remote-researcher, litellm: acme/x}]"
@@ -286,6 +295,44 @@ def test_card_behind_a_token(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
     assert (entry["id"], entry["token_env"]) == ("r", "REMOTE_TOKEN")
     assert server.asked == [("agent.example", None), ("agent.example", "Bearer the-token")]
     assert "the-token" not in result.output
+
+
+@pytest.mark.parametrize("name", ["OUR_MODEL_KEY", "AGENT_SYNEDRION_TOKEN"])
+@pytest.mark.parametrize("card_needs_token", [True, False])
+def test_key_of_ours_is_never_sent_to_an_external_agent(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, name: str, card_needs_token: bool
+) -> None:
+    monkeypatch.setenv(name, "ours")
+    (tmp_path / "config" / "models.yaml").write_text(
+        "models: [{id: a, litellm: acme/x, key_env: OUR_MODEL_KEY}]"
+    )
+    server = _CardBehindToken(card_json())
+    if card_needs_token:
+        result = _add_from(server, monkeypatch, tmp_path, f"{name}\n")
+    else:
+        monkeypatch.chdir(tmp_path)
+        result = runner.invoke(app, ["agent", "add", CARD_URL], input=f"r\nunknown\n\n{name}\n")
+
+    assert result.exit_code == 1
+    assert f"{name} is your own" in result.output
+    assert "Bearer ours" not in {token for _host, token in server.asked}
+    assert not (tmp_path / "config" / "registry.yaml").exists()
+
+
+@pytest.mark.parametrize("status", [404, None])
+async def test_failure_does_not_repeat_a_password_in_the_address(status: int | None) -> None:
+    def answer(request: httpx.Request) -> httpx.Response:
+        if status is None:
+            raise httpx.ConnectError("All connection attempts failed", request=request)
+        return httpx.Response(status)
+
+    with pytest.raises(CardImportError) as raised:
+        await fetch_card(
+            "https://me:pass-word@agent.example/card.json?key=pass-word",
+            transport=httpx.MockTransport(answer),
+        )
+    reason = f"HTTP {status}" if status else "All connection attempts failed"
+    assert str(raised.value).endswith(f"the card at https://agent.example: {reason}")
 
 
 @pytest.mark.parametrize("name", ["OLD_TOKEN", "NOT_SET"])

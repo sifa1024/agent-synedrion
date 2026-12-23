@@ -114,6 +114,8 @@ def test_card_text_in_agent_add(monkeypatch: pytest.MonkeyPatch, tmp_path: Path)
 
     monkeypatch.setattr(cli, "fetch_card", fake_fetch_card)
     monkeypatch.chdir(tmp_path)
+    (tmp_path / "config").mkdir()
+    shutil.copy(CONFIG / "agent_synedrion.yaml", tmp_path / "config")
 
     result = CliRunner().invoke(cli.app, ["agent", "add", CARD_URL], input="r\nunknown\n\n\n")
 
