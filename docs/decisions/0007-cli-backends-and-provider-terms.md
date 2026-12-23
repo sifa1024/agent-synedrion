@@ -233,3 +233,53 @@ with `claude` 2.1.355 and the flags `claude_print` uses: it took 2 seconds, no t
   model on the same login is no way out when one is reached.
 
 `/usage` in our own CLI comes with M4.5. Codex and Antigravity have not been checked (M6).
+
+## Amendment (2026-12-23, M4.2: `codex_exec`)
+
+`codex_exec` moves forward from M6 to its own stage, M4.2, at the user's request; `acp` stays in
+M6. Everything below was tried with Codex CLI 0.180.0 on Linux, without a login and without a
+network: a stand-in for OpenAI's server recorded what Codex sends, and played a model that tries
+to read files. The five checks listed for `claude_print` above:
+
+- **Tools.** `--sandbox read-only` alone is not enough: the pretend model read a file outside the
+  working directory, so it could have read `.env` too. There is no single switch for all tools.
+  Two layers instead:
+  1. *No tools:* `code_mode_host` (through it, current models reach the shell, web search and
+     the rest), `shell_tool`, `view_image`, `apps`, `plugins` and `hooks` are turned off, and so are
+     subagents and web search.
+  2. *No files, whatever is left:* a permission profile that contains no path of the user's. With
+     every tool on, reading a file outside the working directory failed under it.
+
+  `apply_patch` and an `exec` that always fails are still offered to the model. Neither can read or
+  write a file. If a later Codex no longer knows one of these switches it refuses to start, which
+  is what we want: better no answer than one with tools.
+- **Prompt on stdin**, the same as `claude_print`. The role prompt replaces Codex's own (26,000
+  characters about working on code), from a file in the temporary directory.
+- **Environment allowlist.** No provider key and no token of ours.
+- **It uses the ChatGPT login only.** Codex can also be signed in with an API key, and then every
+  call is a bill. Before each call the backend asks `codex login status`, which takes 13 ms, and
+  refuses anything but a ChatGPT login. Codex has a setting for this, `forced_login_method`, but it
+  signs the user out when it doesn't match.
+- **Cancellation** ends the process. SIGTERM first: Codex installed with npm is a small program
+  that starts the real one, and only passes on a signal it can catch.
+
+What differs from `claude_print`:
+
+- **Codex reports tokens, not cost.** The equivalent cost is computed from LiteLLM's price for the
+  model, or for `pricing_ref`, or from `pricing`. Without any of them it is unknown.
+- **It doesn't say which model answered**, so we can't notice if it is another one.
+- **`~/.codex/AGENTS.md` still reaches the model.** Codex has no switch for it. It is the user's own
+  text, and there are no tools it could steer. `config.toml`, with its MCP servers, is not loaded.
+- **Analytics are turned off.** Not loading `config.toml` would undo a user's own choice to turn
+  them off.
+
+**No experimental flag.** §5 wants one for gray areas. This isn't one: OpenAI documents running
+`codex exec` from scripts with the saved login, on the user's own machine (`docs/provider-terms.md`,
+read again today). It recommends an API key for automation, so nothing here runs on a schedule, and
+nobody gets this backend without writing `backend: codex_exec` themselves. Codex may be the main
+agent as well: OpenAI has no rule like Antigravity's against "a raw model proxy".
+
+**Calls count as a subscription's, with one warning.** After a plan's limit, Codex goes on with
+credits the user bought earlier, without asking, and doesn't say so. Somebody without credits gets
+an error, and another agent takes over. `agent list` and `doctor` say this. Fable is treated
+differently (it counts as billed) because there credits pay from the first call.

@@ -1,6 +1,6 @@
 # Provider terms for CLI backends
 
-Checked 2026-12-21. These are summaries of terms that change often — re-check the
+Checked 2026-12-21, OpenAI again on 2026-12-23. These are summaries of terms that change often — re-check the
 primary source before relying on this for a real deployment; this is not legal advice.
 
 This document exists because ADR-0007 adds CLI backends that run on a user's own
@@ -68,42 +68,43 @@ generic third-party harness) isn't named either way.
 
 ## OpenAI (Codex / ChatGPT)
 
-**Sources:** OpenAI's developer pricing page and help articles (not independently
-fetched line-by-line; summarized from search results, so treat with more caution than
-the two entries above — re-check directly before relying on this).
+**Sources**, read directly on 2026-12-23:
+[non-interactive mode](https://learn.chatgpt.com/docs/non-interactive-mode),
+[authentication](https://learn.chatgpt.com/docs/auth),
+[pricing](https://learn.chatgpt.com/docs/pricing) and the
+[Terms of Use](https://openai.com/policies/row-terms-of-use/) (effective 2026-01-01).
 
-- **"Sign in with ChatGPT" plan usage is a named-partner program, not a general
-  mechanism.** Announced 2026-09-29 (DevDay) with roughly 16 launch partners (e.g.
-  Cognition's Devin, Notion, Vercel). Plus/Pro users can spend their plan allowance
-  inside a *participating* third-party app; unlisted developers must apply to join.
-  agent-synedrion is not a listed partner, so this pathway does not apply to it.
-- **Codex CLI itself is different from that program.** Signing in to Codex with a
-  ChatGPT account is governed by the ordinary ChatGPT Terms of Use, which don't address
-  scripted/automated `codex exec` runs one way or the other.
-- **OpenAI's own docs point automation at the API-key tier, not the plan-login tier**:
-  the developer pricing page recommends the API-key tier "for automation in shared
-  environments like CI," while Plus/Pro plan login is framed around ordinary,
-  interactive use.
+- **Scripts are a documented use of Codex, also with a ChatGPT login.** "Non-interactive mode lets
+  you run Codex from scripts", and "`codex exec` reuses saved CLI authentication by default."
+- **For automation, OpenAI recommends an API key**: "Use API key authentication for programmatic
+  Codex CLI workflows, such as CI/CD jobs", and "Don't expose Codex execution in untrusted or
+  public environments."
+- **The Terms of Use** forbid sharing an account, getting around rate limits, and to "automatically
+  or programmatically extract data or Output". They don't mention Codex or scripts. We read the last
+  one as not meant for the program OpenAI itself offers for scripts, but no page says so.
+- **After the plan's limit**, on Plus and Pro, "eligible requests can automatically use credits you
+  already have". No page describes a way to turn that off.
+- **"Sign in with ChatGPT" for other apps is something else**: a program for listed partners.
+  agent-synedrion is not one of them and doesn't use it. Only the official CLI signs in.
 
-**Reading for this project:** of the three providers, OpenAI's terms give the least
-explicit guidance for `codex_exec` specifically. Nothing found says scripted `codex exec`
-on a personal Plus/Pro login is banned, but nothing blesses it either the way Anthropic's
-and Google's terms do for their CLIs. Despite `codex_exec` being the first CLI backend
-implemented (ADR-0007), its automation story is the least settled of the three — treat
-it as the one most likely to need a second look as OpenAI's terms evolve.
+**Reading for this project:** one person who runs the unmodified Codex CLI on their own machine,
+with their own login, for questions they ask themselves, is inside what the documentation
+describes. No page is about another program starting the CLI for them, neither for nor against. So:
+no schedules, no shared logins, and only for users who configure it.
 
-## What each CLI can tell us (checked 2026-12-22)
+## What each CLI can tell us (checked 2026-12-22, Codex on 2026-12-23)
 
-For choosing a model from a list (M4.5) and for the backends in M6. Claude Code was tried on a
-real installation (2.1.355); the other two are from their documentation only.
+For choosing a model from a list (M4.5) and for the CLI backends. Claude Code (2.1.355) and Codex
+(0.180.0, without a login) were tried on a real installation; Antigravity is from its
+documentation only.
 
 | | Claude Code | Codex CLI | Antigravity CLI |
 |---|---|---|---|
 | List the models | the `initialize` request the Agent SDK sends; no model call | `codex debug models` (JSON) | `agy models` (plain text) |
 | Is the user signed in? | `claude auth status` | `codex login status` | `agy login --status` |
-| Model that answered | yes, `modelUsage` | not documented | only the one asked for with `--model`; an unknown one is an error |
+| Model that answered | yes, `modelUsage` | no | only the one asked for with `--model`; an unknown one is an error |
 | Tokens / cost | both | tokens only | tokens only |
-| A way to turn all tools off | yes, `--tools ""` | no single switch: `web_search = "disabled"`, and probably `features.shell_tool = false`; none found for `apply_patch` | no switch: `deny` rules, for one run with `--settings` |
+| A way to turn all tools off | yes, `--tools ""` | no single switch; what `codex_exec` does is in ADR-0007 (M4.2) | no switch: `deny` rules, for one run with `--settings` |
 | One prompt, JSON result | `-p --output-format json` | `exec --json --ephemeral --ignore-user-config` | `-p --output-format json` |
 | Paid extra after the plan's limit | Fable only, if you have usage credits | uses credits you already have | only if you turn on `useG1Credits` |
 
@@ -121,12 +122,10 @@ real installation (2.1.355); the other two are from their documentation only.
   tool or subagent from another harness", which is what a worker is. They ban using it as "a
   raw model proxy for an external agent loop" and don't say where that starts, so planning and
   merging are a gray area: only behind the experimental flag.
-- **Codex: use an API key for automation**, its docs recommend. A ChatGPT login also works
-  with `codex exec`; nothing found forbids it for one's own scripts
-  ([authentication](https://learn.chatgpt.com/docs/auth)).
-- **To try before building either backend** (M6): whether every tool is really off, and whether
-  Codex's read-only sandbox can still read files outside its working directory. The docs don't
-  say, and AGENTS.md §7 requires both.
+- **Codex's read-only sandbox can read every file the user can**, also outside its working
+  directory. The documentation doesn't say so; a test did (ADR-0007, M4.2).
+- **To try before building the `acp` backend** (M6): whether every tool is really off, and which
+  files Antigravity can still read. AGENTS.md §7 requires both.
 - **Gemini CLI is not worth a backend.** It stopped serving personal Google logins on
   2026-06-18 ([announcement](https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/)).
   It still works with a paid API key, which LiteLLM already covers.
@@ -139,7 +138,7 @@ real installation (2.1.355); the other two are from their documentation only.
   banned outright for Antigravity, and exactly what Anthropic's "on behalf of their
   users" language targets.
 - No scheduled/unattended CLI runs by default, given Antigravity's terms leave this
-  unaddressed and Codex's leave automation unclear.
+  unaddressed and OpenAI recommends an API key for automation.
 - Gray-area behavior (anything not clearly inside the patterns above) stays behind an
   explicit experimental flag, off by default, with its own warning.
 - Never advertise "use your subscription for free" — these terms change often and the
