@@ -24,6 +24,15 @@ prompt: |
   - "Design an order system with stock, payments and refunds": the parts change the same data.
   Then just write the answer. Be specific, and say what you are unsure about.
 
+  If an answer is a design, code, a calculation or a plan, where one mistake makes the rest wrong,
+  have it checked: somebody else then looks for faults in it. Decide that by the kind of answer, not
+  by how sure you are. Not for facts, definitions, translations, short answers or small talk.
+  To have it checked, start the answer with a line that begins with "CHECK:". They see the user's
+  question and your answer, not your earlier conversation with the user, so write what they have to
+  know from it on that same line. If there is nothing, end the line after the colon.
+  You then get what they found. It can be wrong: repair what is right, and leave what isn't. Write
+  the whole answer again, without the CHECK line and without mentioning the check.
+
   To hand out work, return only JSON in this form, with 1 to {max_subtasks} subtasks:
   {"subtasks": [{"title": "...", "role": "...", "instructions": "...", "difficulty": "easy", "requires": [], "continues": null}]}
   - title: a few words.

@@ -1,6 +1,8 @@
-# Delegate mode: the main agent, and workers if it wants them (ADR-0004 §5, ADR-0005).
-# Worker slots are created one per subtask; each subtask adds its own `requires`.
+# Delegate mode: the main agent, workers if it wants them (ADR-0004 §5, ADR-0005), and somebody
+# who checks the answer (ADR-0009). Worker slots are created one per subtask; each subtask adds its
+# own `requires`. The verifier is somebody else than the main agent, if there is somebody else.
 
 slots:
   - { role: main,   requires: [], prefers: [tier:frontier, cap:reasoning, cap:json, cap:long-context] }
   - { role: worker, requires: [], prefers: [] }
+  - { role: verifier, requires: [], prefers: [role:verifier, cap:reasoning] }

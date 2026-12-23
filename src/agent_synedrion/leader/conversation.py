@@ -41,6 +41,8 @@ class Conversation:
         self._heard[memory] = len(self._turns)
 
     def end_question(self, question: str, answer: str) -> None:
-        """Notes an answer that no agent gave: results that could not be merged."""
-        if not self._turns or self._turns[-1]["answered"] != answer:
+        """Notes an answer that no agent gave: results that could not be merged. One without the
+        line that asks for a check (ADR-0009) is no other answer.
+        """
+        if not self._turns or answer not in self._turns[-1]["answered"]:
             self._turns.append({"asked": question, "answered": answer})

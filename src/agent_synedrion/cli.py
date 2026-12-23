@@ -29,7 +29,7 @@ from rich.table import Table
 
 from agent_synedrion.chat import Answer, ChatError, ask, cost_lines, fetch_leader_card, stop
 from agent_synedrion.common.labels import validate_label
-from agent_synedrion.common.metadata import BUDGET, MAIN_AGENT, MODE
+from agent_synedrion.common.metadata import BUDGET, CHECK, MAIN_AGENT, MODE
 from agent_synedrion.common.schemas import Price
 from agent_synedrion.config import (
     CLI_NAMES,
@@ -467,6 +467,12 @@ def chat(
         help="The most each question may cost, in USD. Without it: limits.budget_cap_usd in the "
         "settings, which is no limit unless you set one. A subscription's calls don't count.",
     ),
+    check: bool | None = typer.Option(
+        None,
+        "--check/--no-check",
+        help="Whether another agent looks for faults in the answer first. Without it, the main "
+        "agent decides.",
+    ),
 ) -> None:
     """Ask the leader questions. Needs `agent-synedrion serve` in another terminal.
 
@@ -481,6 +487,8 @@ def chat(
             with _config_errors_explained():
                 with_budget(settings, budget)  # refuses a number that is no limit
             asked_for[BUDGET] = budget
+        if check is not None:
+            asked_for[CHECK] = check
         answered = _chat(question, settings=settings, token=token, asked_for=asked_for)
     except ChatError as error:
         typer.echo(f"Error: {error}")

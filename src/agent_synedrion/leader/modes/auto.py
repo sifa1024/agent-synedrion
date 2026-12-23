@@ -19,9 +19,15 @@ class AutoMode(Mode):
     async def run(self, *, question: str, run: QuestionRun) -> str:
         mode_id = run.requested_mode or self._default
         if mode_id == "auto":
-            mode_id = "delegate" if len(run.available_agents()) > 1 else "single"
+            team = len(run.available_agents()) > 1 or run.check
+            mode_id = "delegate" if team else "single"
         if mode_id not in self._modes:
             known = ", ".join(["auto", *self._modes])
             raise QuestionError(f"there is no mode {mode_id!r}; choose one of: {known}")
+        if mode_id == "single" and run.check:
+            raise QuestionError(
+                "single mode is one call, so nobody can check its answer. Use `--mode auto` with "
+                "`--check`"
+            )
         run.mode = mode_id
         return await self._modes[mode_id].run(question=question, run=run)

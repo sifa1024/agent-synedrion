@@ -24,6 +24,10 @@
   their own part
 - subtasks stop before the budget cap, so that there can still be an answer; if the main agent
   can't give one, the user gets each result in full
+- an answer that the main agent wants checked, or the user, goes to a verifier: somebody else if
+  there is somebody else. It sees the question, the answer and what the main agent says about the
+  conversation; what it finds goes back to the main agent as data, once, and not if it finds
+  nothing. If the check or the repair fails, or time runs out, the user still gets the answer
 - the user sees each step when it starts and when it ends
 - every call is logged with what it cost and how it went, and without a word of the question,
   the plan or an answer; if that fails, the user still gets the answer
@@ -47,7 +51,7 @@ from in_process import ask_leader
 
 from agent_synedrion.agent.backends.base import Backend, BackendMessage, BackendReply
 from agent_synedrion.agent.backends.fake import DEFAULT_USAGE
-from agent_synedrion.common.metadata import BUDGET, COST_REPORT, MAIN_AGENT, MODE, NOTES
+from agent_synedrion.common.metadata import BUDGET, CHECK, COST_REPORT, MAIN_AGENT, MODE, NOTES
 from agent_synedrion.common.schemas import CostReport, Price
 from agent_synedrion.config import ModelEntry, Settings, load_mode, load_roles
 from agent_synedrion.leader.modes.auto import AutoMode
@@ -142,6 +146,7 @@ class _Agents:
         self.sent: list[str] = []  # the message of each call, without what was said before
         self.prompts: dict[str, str] = {}  # what each role was told to be
         self.running = self.most_at_once = 0
+        self.slow = ""  # a role that never gets done
 
     def backend(self, agent_id: str) -> Backend:
         agents = self
@@ -154,7 +159,7 @@ class _Agents:
                 agents.calls.append((agent_id, role, text))
                 agents.running += 1
                 agents.most_at_once = max(agents.most_at_once, agents.running)
-                await asyncio.sleep(0.05)
+                await asyncio.sleep(60 if role == agents.slow else 0.05)
                 agents.running -= 1
                 script = agents.replies.get(role)
                 reply = script.pop(0) if script else f"{role} was here"
@@ -922,3 +927,155 @@ async def test_unavailable_main_agent_fails_the_question(settings: Settings) -> 
 
     assert "'gone'" in reason
     assert agents.calls == []
+
+
+DRAFT = "CHECK:\nthe draft"
+
+
+async def test_answer_is_checked_by_somebody_else_and_repaired(settings: Settings) -> None:
+    agents = _Agents(main=[DRAFT, "the repaired answer"], verifier=["Line 2 is wrong."])
+    steps: list[str] = []
+
+    task = await _ask(settings, agents, on_progress=steps.append)
+
+    assert _answer(task) == "the repaired answer"
+    assert [(agent_id, role) for agent_id, role, _text in agents.calls] == [
+        ("strong", "main"),
+        ("cheap", "verifier"),
+        ("strong", "main"),
+    ]
+    assert _notes(task) == "Checked by cheap, then revised."
+    assert steps[2::2] == ["Looking for faults (cheap) ...", "Repairing the answer (strong) ..."]
+    [seen] = agents.texts("verifier")
+    assert "why?" in seen
+    assert "the draft" in seen
+    assert "CHECK:" not in seen
+    assert re.search(
+        r"<<<(\w+) what somebody found .*>>>\nLine 2 is wrong.\n<<<end \1", agents.sent[-1]
+    )
+
+
+async def test_verifier_that_finds_nothing_ends_the_check(settings: Settings) -> None:
+    agents = _Agents(main=[DRAFT], verifier=["**NO PROBLEMS**."])
+
+    task = await _ask(settings, agents)
+
+    assert _answer(task) == "the draft"
+    assert len(agents.calls) == 2
+    assert _notes(task) == "Checked by cheap: no problems found."
+
+
+async def test_merged_answer_can_be_checked_too(settings: Settings) -> None:
+    agents = _Agents(main=[_plan("easy", "easy"), DRAFT, "repaired"], verifier=["Wrong."])
+
+    assert _answer(await _ask(settings, agents)) == "repaired"
+    assert "worker was here" not in agents.texts("verifier")[0]
+
+
+async def test_verifier_hears_what_the_main_agent_says_about_the_conversation(
+    settings: Settings,
+) -> None:
+    agents = _Agents(
+        main=["first answer", "**CHECK:** All prices are in euros.\nthe draft"],
+        verifier=["NO PROBLEMS"],
+    )
+
+    task = await _ask(settings, agents, questions=("first question", "second question"))
+
+    assert _answer(task) == "the draft"
+    [seen] = agents.texts("verifier")
+    assert "All prices are in euros." in seen
+    assert "first" not in seen
+
+
+async def test_checked_answer_is_not_told_again_in_the_next_question(settings: Settings) -> None:
+    agents = _Agents(main=[DRAFT, "next answer"], verifier=["NO PROBLEMS"])
+
+    await _ask(settings, agents, questions=("why?", "and then?"))
+
+    assert "while you were not here" not in agents.sent[-1]
+
+
+async def test_user_decides_whether_an_answer_is_checked(settings: Settings) -> None:
+    never = _Agents(main=[DRAFT])
+    assert _answer(await _ask(settings, never, **{CHECK: False})) == "the draft"
+    assert len(never.calls) == 1
+
+    always = _Agents(main=["no line", "repaired"], verifier=["Wrong."])
+    assert _answer(await _ask(settings, always, **{CHECK: True})) == "repaired"
+    assert "start it with the CHECK line" in always.sent[0]
+
+    single = _failure(await _ask(settings, _Agents(), **{CHECK: True, MODE: "single"}))
+    assert "single mode is one call" in single
+
+
+async def test_only_agent_checks_its_own_answer_if_asked_to(settings: Settings) -> None:
+    agents = _Agents(main=[DRAFT, "repaired"], verifier=["Wrong."])
+
+    task = await _ask(settings, agents, models=MODELS[:1], **{CHECK: True})
+
+    assert _answer(task) == "repaired"
+    assert agents.by_role("verifier") == ["strong"]
+    assert "which also wrote it" in _notes(task)
+
+
+async def test_next_verifier_takes_over(settings: Settings) -> None:
+    settings.assignment.pins = {"verifier": ["cheap"]}
+    agents = _Agents(main=[DRAFT, "repaired"], verifier=[RuntimeError("quota"), "Wrong."])
+
+    task = await _ask(settings, agents)
+
+    assert _answer(task) == "repaired"
+    assert agents.by_role("verifier") == ["cheap", "strong"]
+    assert "strong took over as verifier" in _notes(task)
+
+
+async def test_answer_survives_a_failed_check(settings: Settings) -> None:
+    agents = _Agents(main=[DRAFT], verifier=[RuntimeError("down"), RuntimeError("down")])
+
+    task = await _ask(settings, agents)
+
+    assert _answer(task) == "the draft"
+    assert "This answer was not checked: " in _notes(task)
+    assert "down" in _notes(task)
+
+
+async def test_answer_and_faults_survive_a_failed_repair(settings: Settings) -> None:
+    down = RuntimeError("down")
+    agents = _Agents(main=[DRAFT, down, down], verifier=["Line 2 is wrong."])
+
+    task = await _ask(settings, agents)
+
+    assert _answer(task) == "the draft\n\n## What the check found\n\nLine 2 is wrong."
+    assert "Checked by cheap, but not repaired: " in _notes(task)
+
+
+async def test_check_that_wants_more_work_is_no_answer(settings: Settings) -> None:
+    agents = _Agents(main=[DRAFT, _plan("easy"), _plan("easy")], verifier=["Wrong."])
+
+    assert _answer(await _ask(settings, agents)).startswith("the draft")
+    assert agents.by_role("worker") == []
+
+
+async def test_answer_survives_when_time_runs_out(settings: Settings) -> None:
+    settings.limits.question_timeout_s = 0.5
+    agents = _Agents(main=[DRAFT])
+    agents.slow = "verifier"
+
+    task = await _ask(settings, agents)
+
+    assert _answer(task) == "the draft"
+    assert "question_timeout_s" in _notes(task)
+
+
+@pytest.mark.parametrize("limit", ["calls", "budget"])
+async def test_check_starts_only_if_a_repair_can_follow(settings: Settings, limit: str) -> None:
+    if limit == "calls":
+        settings.limits.max_calls_per_question = 2
+    agents = _Agents(main=[DRAFT], cost_usd=0.001)
+
+    task = await _ask(settings, agents, **({BUDGET: 0.001} if limit == "budget" else {}))
+
+    assert _answer(task) == "the draft"
+    assert agents.by_role("verifier") == []
+    assert "This answer was not checked: " in _notes(task)

@@ -40,6 +40,7 @@ sequenceDiagram
     participant L as Leader
     participant M as Main agent
     participant W as Workers
+    participant V as Verifier
 
     U->>L: question (streaming)
     L->>M: task: role=main, contextId of the conversation with you
@@ -57,6 +58,12 @@ sequenceDiagram
             L->>M: the results, same contextId as before
         end
         M-->>L: answer + cost
+    end
+    opt the main agent or you want it checked (ADR-0009)
+        L->>V: task: role=verifier, question and answer, its own contextId
+        V-->>L: faults, or NO PROBLEMS
+        L->>M: the faults
+        M-->>L: repaired answer
     end
     L-->>U: final answer + cost per agent
 ```

@@ -49,6 +49,7 @@ class QuestionRun:
         conversation: Conversation,
         requested_mode: str | None = None,
         main_agent: str | None = None,
+        check: bool | None = None,
         on_progress: Callable[[str], Awaitable[None]],
         ask_user: Callable[[str], Awaitable[bool]],
     ) -> None:
@@ -67,6 +68,10 @@ class QuestionRun:
         self._on_progress = on_progress
         self.requested_mode = requested_mode
         self.mode = requested_mode
+        self.check = (
+            check  # whether the user wants the answer checked; None: the main agent decides
+        )
+        self.draft: str | None = None  # an answer that is being checked: better than none at all
         self.limits = settings.limits
         self.team: list[Assignment] = []
         self.notes: list[str] = []
@@ -92,6 +97,10 @@ class QuestionRun:
             self._seats[slot.id] = _Seat(slot, conversation, not_again, assignment)
             self._note_who_is_missing(slot, assignment)
         return assignments
+
+    def who_has(self, assignment: Assignment) -> str:
+        """The agent in that slot now: another one can have taken over."""
+        return self._seats[assignment.slot_id].assignment.agent_id
 
     def _note_who_is_missing(self, slot: Slot, assignment: Assignment) -> None:
         """Tells the user if the agent whose turn it was can't do it (ADR-0004, M4.1)."""

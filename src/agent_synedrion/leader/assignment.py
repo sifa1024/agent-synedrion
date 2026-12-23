@@ -32,6 +32,7 @@ class Slot:
     leads: bool = False  # the main agent's: in the conversation with the user (ADR-0001)
     turn: int = 0  # how many slots of this role were filled before it: who is next in the table
     failed: frozenset[str] = frozenset()  # agents that could not do it
+    checks: str | None = None  # the agent whose answer it checks, best done by another (ADR-0009)
 
 
 def build_slot(
@@ -42,6 +43,7 @@ def build_slot(
     easy: bool = False,
     leads: bool = False,
     requires: Sequence[str] = (),
+    checks: str | None = None,
 ) -> Slot:
     """The `number`th place for `config`'s role. A subtask names its own `role`; an agent
     labelled with that is preferred (ADR-0004 §3).
@@ -53,6 +55,7 @@ def build_slot(
         prefers=(*config.prefers, *([f"role:{role}"] if role else [])),
         easy=easy,
         leads=leads,
+        checks=checks,
     )
 
 
@@ -90,7 +93,7 @@ def _candidates(slot: Slot, registry: Registry, listed: Sequence[str]) -> list[R
     usable = [able[agent_id] for agent_id in listed if agent_id in able]
     for offset in range(len(usable)):
         entry = usable[(slot.turn + offset) % len(usable)]
-        if entry.id not in slot.failed:
+        if entry.id not in {*slot.failed, slot.checks}:
             return [entry]
     if slot.leads and listed and not usable:
         raise AssignmentError(
@@ -106,6 +109,9 @@ def _candidates(slot: Slot, registry: Registry, listed: Sequence[str]) -> list[R
                 f"nobody can be {slot.role}: no agent's model is known. Say which one yours "
                 "runs (`model:` in config/registry.yaml), or choose it anyway with `--main`"
             )
+    if slot.checks is not None:  # whoever wrote the answer comes last, also after the table
+        others = [entry for entry in candidates if entry.id != slot.checks and entry.can_lead]
+        candidates = others or [entry for entry in candidates if entry.id == slot.checks]
     if not candidates:
         raise AssignmentError(
             f"the {slot.role} slot needs an agent labelled {', '.join(slot.requires)}, and no "
@@ -129,19 +135,19 @@ def assign(
     listed = {slot.id: listed_agents(slot, settings, main_agent) for slot in slots}
     candidates = {slot.id: _candidates(slot, registry, listed[slot.id]) for slot in slots}
     costs = _relative_costs(registry.available())
-    providers_used = {
-        entry.provider for member in team if (entry := registry.by_id(member.agent_id))
-    }
+    providers = {entry.id: entry.provider for entry in registry.all()}
+    providers_used = {providers.get(member.agent_id) for member in team}
     picked: dict[str, Assignment] = {}
 
     for slot in sorted(slots, key=lambda slot: len(candidates[slot.id])):
         scored = []
+        others = {providers.get(slot.checks)} if slot.checks else providers_used
         for entry in candidates[slot.id]:
             matched = sum(label in entry.tags() for label in slot.prefers)
             terms = {
                 "quality": 0 if slot.easy else settings.tier_quality.get(entry.tier, 0),
                 "cost": -settings.cost_weight * costs[entry.id],
-                "diversity": settings.diversity_weight * (entry.provider not in providers_used),
+                "diversity": settings.diversity_weight * (entry.provider not in others),
                 "prefers": settings.prefers_weight * matched / max(len(slot.prefers), 1),
             }
             scored.append((-sum(terms.values()), entry.id, entry.provider, terms))

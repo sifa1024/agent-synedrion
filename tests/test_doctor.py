@@ -250,6 +250,7 @@ def test_doctor_shows_who_plays_each_role(monkeypatch: pytest.MonkeyPatch, tmp_p
         "main": "my-opus",
         "programmer": "my-gpt, my-opus",
         "researcher": "best score",
+        "verifier": "best score",
         "worker": "best score",
     }
 

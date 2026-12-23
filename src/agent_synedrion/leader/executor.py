@@ -20,6 +20,7 @@ from a2a.types import Message, Part, TaskState
 
 from agent_synedrion.common.metadata import (
     BUDGET,
+    CHECK,
     COST_REPORT,
     COST_USD,
     MAIN_AGENT,
@@ -148,6 +149,7 @@ class LeaderAgentExecutor(AgentExecutor):
         settings = self._settings
         if BUDGET in asked_for:
             settings = with_budget(settings, asked_for[BUDGET])
+        check = asked_for.get(CHECK)
         question = self._questions[updater.task_id] = _Question(updater)
         conversation = self._conversations.setdefault(
             updater.context_id, Conversation(updater.context_id)
@@ -159,6 +161,7 @@ class LeaderAgentExecutor(AgentExecutor):
             conversation=conversation,
             requested_mode=_text(asked_for.get(MODE)),
             main_agent=_text(asked_for.get(MAIN_AGENT)),
+            check=check if isinstance(check, bool) else None,
             on_progress=question.show,
             ask_user=question.ask_user,
         )
@@ -170,9 +173,18 @@ class LeaderAgentExecutor(AgentExecutor):
     async def _answer(
         self, text: str, run: QuestionRun, conversation: Conversation, task_id: str
     ) -> str:
+        timeout_s = self._settings.limits.question_timeout_s
         try:
-            async with asyncio.timeout(self._settings.limits.question_timeout_s):
+            async with asyncio.timeout(timeout_s):
                 answer = await self._mode.run(question=text, run=run)
+        except TimeoutError:
+            if run.draft is None:
+                raise
+            answer = run.draft
+            run.notes.append(
+                f"The check of this answer was stopped after {timeout_s:g}s "
+                "(limits.question_timeout_s)."
+            )
         finally:
             if self._usage_log is not None:
                 self._usage_log.write(task_id, run)

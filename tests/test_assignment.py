@@ -7,6 +7,8 @@
   and after the last one the best score
 - the table doesn't override a required label or give work to an agent that isn't available. A
   subtask then goes to the next one; a main agent the user chose is not replaced
+- an answer is checked by somebody else than who wrote it, best from another provider; the writer
+  itself comes last, also after the table (ADR-0009)
 - an agent tagged with the role of a subtask is preferred for it
 - the same inputs always produce the same team (determinism)
 - with models from two providers, the team uses both (diversity)
@@ -22,6 +24,7 @@ import pytest
 from a2a.types import AgentCapabilities, AgentCard, AgentExtension, AgentSkill
 
 from agent_synedrion.common.metadata import PRICING_EXTENSION_URI
+from agent_synedrion.common.schemas import Assignment
 from agent_synedrion.config import Settings, SlotConfig
 from agent_synedrion.leader.assignment import Slot, assign, build_slot
 from agent_synedrion.leader.errors import AssignmentError
@@ -164,6 +167,39 @@ def test_agent_tagged_with_the_role_is_preferred(settings: Settings) -> None:
     assert _team([build_slot(config, role="programmer")], agents, settings) == {"worker-1": "a"}
 
 
+@pytest.mark.parametrize(
+    ("pins", "failed", "expected"),
+    [
+        ([], "", "other"),  # another provider, though `same` is as good and `writer` better
+        (["same"], "", "same"),  # the user's table comes first
+        (["writer", "same"], "", "same"),  # but whoever wrote it comes last there too
+        (["writer"], "", "other"),
+        ([], "other", "same"),
+        ([], "other same", "writer"),  # better than no check
+    ],
+)
+def test_answer_is_checked_by_somebody_else(
+    settings: Settings, pins: list[str], failed: str, expected: str
+) -> None:
+    settings.assignment.pins = {"verifier": pins} if pins else {}
+    agents = [
+        _agent("writer", "tier:frontier", "provider:a", price=1),
+        _agent("same", "tier:standard", "provider:a", price=1),
+        _agent("other", "tier:standard", "provider:b", price=1),
+    ]
+    slot = Slot(id="v", role="verifier", checks="writer", failed=frozenset(failed.split()))
+    team = [
+        Assignment(slot_id="m", role="main", agent_id="writer", pinned=False, score=0, terms={})
+    ]
+    team += [
+        team[0].model_copy(update={"slot_id": "w", "agent_id": "other"})
+    ]  # it worked on it too
+
+    [assignment] = assign([slot], Registry(agents), settings.assignment, team=team)
+
+    assert assignment.agent_id == expected
+
+
 def test_same_inputs_same_team(settings: Settings) -> None:
     agents = [_agent(name, "tier:standard", price=1) for name in ("c", "a", "b")]
     slot = Slot(id="w", role="worker")
@@ -218,6 +254,13 @@ def test_external_agent_leads_once_its_model_is_named(settings: Settings) -> Non
 
     settings.assignment.pins = {"main": ["theirs"]}
     assert _team(slots, [own, unknown], settings)["p"] == "theirs"
+
+
+def test_unknown_model_checks_no_answer(settings: Settings) -> None:
+    slot = Slot(id="v", role="verifier", checks="own")
+    agents = [_agent("own"), _agent("other", "tier:fast", price=1), _external("theirs", model=None)]
+
+    assert _team([slot], agents, settings) == {"v": "other"}
 
 
 def test_nobody_can_lead_says_what_to_do(settings: Settings) -> None:

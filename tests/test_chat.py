@@ -24,7 +24,7 @@ from typer.testing import CliRunner
 from agent_synedrion import cli
 from agent_synedrion.chat import Answer, ChatError, ask, cost_lines, fetch_leader_card
 from agent_synedrion.cli import app
-from agent_synedrion.common.metadata import BUDGET
+from agent_synedrion.common.metadata import BUDGET, CHECK
 from agent_synedrion.common.schemas import CallCost, CostReport, Usage
 from agent_synedrion.config import Settings
 from agent_synedrion.leader.client_pool import ClientPool
@@ -102,13 +102,19 @@ async def test_leader_not_running_says_what_to_start() -> None:
 
 
 @pytest.mark.parametrize(
-    ("arguments", "asked_for"), [([], {}), (["--budget", "2.5"], {BUDGET: 2.5})]
+    ("arguments", "asked_for"),
+    [
+        ([], {}),
+        (["--budget", "2.5"], {BUDGET: 2.5}),
+        (["--check"], {CHECK: True}),
+        (["--no-check"], {CHECK: False}),
+    ],
 )
-def test_budget_is_sent_with_the_question(
+def test_what_the_user_wants_is_sent_with_the_question(
     monkeypatch: pytest.MonkeyPatch,
     settings: Settings,
     arguments: list[str],
-    asked_for: dict[str, float],
+    asked_for: dict[str, float | bool],
 ) -> None:
     sent: list[object] = []
 

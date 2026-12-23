@@ -20,8 +20,8 @@ limits:
   max_calls_per_question: 20    # always holds, also without a budget or when costs are unknown
   max_subtasks: 5               # at one time
   max_rounds: 2                 # the main agent can hand out work, and once more after checking it
-  subtask_timeout_s: 120
-  question_timeout_s: 600
+  subtask_timeout_s: 600        # one call, also of the main agent
+  question_timeout_s: 1800
 
 assignment:                     # ADR-0004 §6 weights, starting values
   cost_weight: 0.5
@@ -30,4 +30,4 @@ assignment:                     # ADR-0004 §6 weights, starting values
   tier_quality: { frontier: 1.0, standard: 0.6, local: 0.4, fast: 0.3, unclassified: 0.3 }
   # Your own table: who plays a role of config/roles/. It comes before the score. Several agents
   # take turns, and replace each other if one fails. `chat --main <id>`: only for one question.
-  pins: {}                      # e.g. { main: my-opus, programmer: [my-opus, my-gpt] }
+  pins: {}                      # e.g. { main: my-opus, programmer: [my-opus, my-gpt], verifier: my-gpt }
