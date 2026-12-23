@@ -10,8 +10,9 @@ An ADR records a decision that is hard to reverse: the context, the decision, th
 | [0004](0004-model-tiers-labels-and-role-assignment.md) | Model tiers, labels and role assignment | Accepted (amended 2026-12-21, 2026-12-22) |
 | [0005](0005-single-mode-and-auto-escalate.md) | Single mode and auto-escalate | Accepted (amended 2026-12-22) |
 | [0006](0006-handoff-verification-clarification.md) | Handoff, verification, clarification | Accepted (amended 2026-12-22, 2026-12-24) |
-| [0007](0007-cli-backends-and-provider-terms.md) | CLI backends and provider terms | Accepted (amended 2026-12-21, 2026-12-22) |
+| [0007](0007-cli-backends-and-provider-terms.md) | CLI backends and provider terms | Accepted (amended 2026-12-21, 2026-12-22, 2026-12-23, 2026-12-24) |
 | [0008](0008-leader-registry-and-agent-add.md) | Leader registry, card refresh, and `agent add` | Accepted (amended 2026-12-22) |
 | [0009](0009-cross-check.md) | Cross-check: another model looks for faults first | Accepted |
+| [0010](0010-interactive-chat.md) | `chat` as an interactive CLI | Accepted |
 
 Template: Status, Date, Related, V1 scope · Context · Decision · Alternatives considered · Consequences · Open questions.

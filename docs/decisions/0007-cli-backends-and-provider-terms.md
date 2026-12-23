@@ -298,3 +298,15 @@ differently (it counts as billed) because there credits pay from the first call.
 - **`~/.codex/AGENTS.md` is the one exception to "no access to the user's real files"** (AGENTS.md
   §7). It is written for Codex and goes to the same provider as always, and the model can't open any
   other file. `doctor` and `agent list` say so now.
+
+## Amendment (2026-12-24, M4.5: how much of a ChatGPT plan is used)
+
+**The used share of a ChatGPT plan can be read too** (completes the amendment of 2026-12-22, which
+left Codex open): `codex app-server`, method `account/rateLimits/read`. Checked with Codex CLI 0.180.0:
+under a second, no tokens. It gives the used percentage of each window and when it resets, as JSON.
+The same interface lists the models the login offers. How both are used is in ADR-0010.
+
+- It is the interface behind OpenAI's own editor extensions, and OpenAI marks it as experimental. Only
+  `/usage` and `/model add` need it, never a question.
+- Codex does it with its own login. We still read no credential file, and start nothing that asks
+  a model.
