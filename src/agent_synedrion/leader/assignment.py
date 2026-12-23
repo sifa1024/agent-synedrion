@@ -37,16 +37,19 @@ def build_slot(
     config: SlotConfig,
     number: int = 1,
     *,
+    role: str | None = None,
     easy: bool = False,
     leads: bool = False,
     requires: Sequence[str] = (),
 ) -> Slot:
-    """The `number`th place for `config`'s role."""
+    """The `number`th place for `config`'s role. A subtask names its own `role`; an agent
+    labelled with that is preferred (ADR-0004 §3).
+    """
     return Slot(
-        id=f"{config.role}-{number}",
-        role=config.role,
+        id=f"{role or config.role}-{number}",
+        role=role or config.role,
         requires=(*config.requires, *requires),
-        prefers=tuple(config.prefers),
+        prefers=(*config.prefers, *([f"role:{role}"] if role else [])),
         easy=easy,
         leads=leads,
     )

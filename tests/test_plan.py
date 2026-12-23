@@ -3,19 +3,23 @@
 - a valid plan is accepted, also with text or a code fence around the JSON.
 - a reply without subtasks is an answer, also if it contains other JSON.
 - any other plan is refused with a reason that can be sent back to the main agent.
-- a subtask without a valid difficulty is hard.
+- a subtask without a valid difficulty is hard. A role that isn't text is no role; neither
+  makes the plan unusable.
 - it may only continue subtasks that exist, each of them once at a time.
 - the main agent may only ask for labels that an available agent has. Labels are offered to it
   only if they are plain names: an external agent wrote some of them.
 """
 
 import json
+import shutil
+from pathlib import Path
 
 import pytest
 
-from agent_synedrion.config import RoleConfig
+from agent_synedrion.config import RoleConfig, load_roles
 from agent_synedrion.leader.plan import PlanError, main_role, parse_plan, plannable_labels
 
+ROLES = Path(__file__).resolve().parents[1] / "config" / "roles"
 ONE = {"title": "t", "instructions": "do it"}
 
 
@@ -36,6 +40,18 @@ def test_valid_plan(around: str) -> None:
 @pytest.mark.parametrize("difficulty", ["EASY!", "medium", 3, None, ["easy"]])
 def test_unclear_difficulty_is_hard(difficulty: object) -> None:
     assert _parse(json.dumps({"subtasks": [{**ONE, "difficulty": difficulty}]})) == [("t", "hard")]
+
+
+@pytest.mark.parametrize(
+    ("role", "expected"),
+    [("programmer", "programmer"), ("lawyer", "lawyer"), (3, None), (["worker"], None)],
+)
+def test_role_never_makes_a_plan_unusable(role: object, expected: str | None) -> None:
+    text = json.dumps({"subtasks": [{**ONE, "role": role}]})
+    plan = parse_plan(text, max_subtasks=2, labels=[], can_continue=[])
+
+    assert plan is not None
+    assert plan.subtasks[0].role == expected
 
 
 @pytest.mark.parametrize(
@@ -83,7 +99,29 @@ def test_main_prompt_is_filled_in() -> None:
         prompt='At most {max_subtasks}. Labels: {labels}. {"subtasks": []}',
     )
 
-    assert main_role(role, max_subtasks=3, labels=["role:critic"]).prompt == (
+    assert main_role(role, max_subtasks=3, labels=["role:critic"], work_roles=[]).prompt == (
         'At most 3. Labels: role:critic. {"subtasks": []}'
     )
-    assert "Labels: none." in main_role(role, max_subtasks=3, labels=[]).prompt
+    assert "Labels: none." in main_role(role, max_subtasks=3, labels=[], work_roles=[]).prompt
+
+
+def test_new_role_file_is_offered_to_the_main_agent(tmp_path: Path) -> None:
+    shutil.copytree(ROLES, tmp_path, dirs_exist_ok=True)
+    text = (ROLES / "researcher.yaml").read_text(encoding="utf-8")
+    text = text.replace("id: researcher", "id: translator")
+    (tmp_path / "translator.yaml").write_text(
+        "\n".join(
+            "description: The result is a translation." if line.startswith("description:") else line
+            for line in text.splitlines()
+        ),
+        encoding="utf-8",
+    )
+    roles = load_roles(tmp_path)
+    work_roles = [role for role in roles.values() if role.for_subtasks]
+
+    prompt = main_role(roles["main"], max_subtasks=3, labels=[], work_roles=work_roles).prompt
+
+    assert "\n  - translator: The result is a translation.\n" in prompt
+    assert "\n  - programmer: " in prompt
+    assert "answerer" not in prompt
+    assert "{roles}" not in prompt

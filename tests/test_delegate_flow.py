@@ -3,6 +3,9 @@
 - the main agent answers a simple question itself, with one call and no workers
 - or it hands out work: workers at the same time, then it answers from their results
 - easy subtasks go to the cheap agent, hard ones to the strong one
+- each worker gets the prompt of its subtask's role. One the main agent made up, or none, becomes
+  `worker`: the user is told, and the main agent isn't asked again
+- the main agent is told which roles there are, and never which agents or models
 - it can hand out work again after it has seen the results: to a new worker, or to one that
   goes on with its own work; only as often as the limits allow
 - everyone sees the question itself; text from others is marked as data
@@ -27,6 +30,7 @@
 
 import asyncio
 import json
+import re
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
@@ -81,9 +85,14 @@ class _User:
         return self._reply
 
 
-def _plan(*difficulties: str) -> str:
+def _plan(*difficulties: str, role: str = "worker") -> str:
     subtasks = [
-        {"title": f"Part {number}", "instructions": f"Do {number}.", "difficulty": difficulty}
+        {
+            "title": f"Part {number}",
+            "role": role,
+            "instructions": f"Do {number}.",
+            "difficulty": difficulty,
+        }
         for number, difficulty in enumerate(difficulties, start=1)
     ]
     return json.dumps({"subtasks": subtasks})
@@ -92,8 +101,22 @@ def _plan(*difficulties: str) -> str:
 def _more(*continues: int | None) -> str:
     """A plan for a second round, with one hard subtask per number of the one it continues."""
     subtasks = [
-        {"title": "More", "instructions": f"More on {number}.", "continues": number}
+        {
+            "title": "More",
+            "role": "worker",
+            "instructions": f"More on {number}.",
+            "continues": number,
+        }
         for number in continues
+    ]
+    return json.dumps({"subtasks": subtasks})
+
+
+def _with_roles(*roles: object) -> str:
+    """A plan with one hard subtask per role."""
+    subtasks = [
+        {"title": f"Part {number}", "instructions": f"Do {number}.", "role": role}
+        for number, role in enumerate(roles, start=1)
     ]
     return json.dumps({"subtasks": subtasks})
 
@@ -114,6 +137,7 @@ class _Agents:
         self.billed = billed
         self.calls: list[tuple[str, str, str]] = []  # agent, role, text
         self.sent: list[str] = []  # the message of each call, without what was said before
+        self.prompts: dict[str, str] = {}  # what each role was told to be
         self.running = self.most_at_once = 0
 
     def backend(self, agent_id: str) -> Backend:
@@ -123,6 +147,7 @@ class _Agents:
             async def complete(self, *, role: str, messages: list[BackendMessage]) -> BackendReply:
                 text = "\n".join(message.content for message in messages[1:])  # all it sees
                 agents.sent.append(messages[-1].content)
+                agents.prompts[role] = messages[0].content
                 agents.calls.append((agent_id, role, text))
                 agents.running += 1
                 agents.most_at_once = max(agents.most_at_once, agents.running)
@@ -252,6 +277,52 @@ async def test_subtask_goes_to_an_agent_that_suits_it(
 
     assert _answer(await _ask(settings, agents)) == "because"
     assert agents.by_role("worker") == [agent_id]
+
+
+async def test_worker_gets_the_prompt_of_its_role(settings: Settings) -> None:
+    agents = _Agents(main=[_with_roles("programmer", "researcher"), "merged"])
+
+    task = await _ask(settings, agents)
+
+    assert _answer(task) == "merged"
+    assert [role for _agent_id, role, _text in agents.calls].count("worker") == 0
+    assert "Clearly mark every step that overwrites or deletes data" in agents.prompts["programmer"]
+    assert "Keep apart what is certain and what must be verified" in agents.prompts["researcher"]
+    assert not MessageToDict(task.artifacts[0].metadata).get(NOTES)
+
+
+@pytest.mark.parametrize("role", ["lawyer", "main", "answerer", "", None, 3])
+async def test_role_that_does_not_exist_becomes_worker(settings: Settings, role: object) -> None:
+    agents = _Agents(main=[_with_roles(role), "merged"])
+
+    task = await _ask(settings, agents)
+
+    assert _answer(task) == "merged"
+    assert [called for _agent_id, called, _text in agents.calls] == ["main", "worker", "main"]
+    assert "Part 1 was given" in _notes(task)
+    assert "so worker did it" in _notes(task)
+
+
+async def test_subtask_that_goes_on_keeps_its_role(settings: Settings) -> None:
+    agents = _Agents(main=[_with_roles("programmer"), _more(1), "merged"])
+
+    await _ask(settings, agents)
+
+    assert len(agents.texts("programmer")) == 2
+    assert agents.by_role("worker") == []
+
+
+async def test_main_agent_never_hears_which_agents_there_are(settings: Settings) -> None:
+    settings.assignment.pins = {"worker": "cheap"}
+    agents = _Agents(main=[_plan("hard"), "merged"])
+
+    await _ask(settings, agents)
+
+    seen = "\n".join([agents.prompts["main"], *agents.texts("main")])
+    assert "- programmer: " in seen
+    for model in MODELS:
+        assert re.search(rf"\b{model.id}\b", seen) is None
+        assert model.litellm not in seen
 
 
 async def test_main_agent_asks_for_more_after_seeing_the_results(settings: Settings) -> None:

@@ -28,12 +28,16 @@ def plannable_labels(tags: Iterable[str]) -> list[str]:
     return sorted({tag for tag in tags if _PLANNABLE_LABEL.fullmatch(tag)})
 
 
-def main_role(role: RoleConfig, *, max_subtasks: int, labels: Sequence[str]) -> RoleConfig:
+def main_role(
+    role: RoleConfig, *, max_subtasks: int, labels: Sequence[str], work_roles: Iterable[RoleConfig]
+) -> RoleConfig:
     """`role` with the blanks in its prompt filled in. Not with `str.format`: the prompt
-    contains JSON.
+    contains JSON. `work_roles` are those a subtask can have.
     """
     prompt = role.prompt.replace("{max_subtasks}", str(max_subtasks))
     prompt = prompt.replace("{labels}", ", ".join(labels) or "none")
+    offered = "\n".join(f"  - {work.id}: {work.description}" for work in work_roles)
+    prompt = prompt.replace("{roles}", offered)
     return role.model_copy(update={"prompt": prompt})
 
 

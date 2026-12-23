@@ -21,12 +21,18 @@ def _easy_or_hard(value: Any) -> str:
     return "easy" if value == "easy" else "hard"
 
 
+def _text_or_none(value: Any) -> str | None:
+    return value if isinstance(value, str) else None
+
+
 class Subtask(BaseModel):
     """One part of a question, for one agent. Anything but a clear `easy` is hard: a strong
     model on an easy part costs a little more, a weak one on a hard part spoils the answer.
+    `role` is what the main agent wrote, which may be no role at all (ADR-0001, M4.1).
     """
 
     title: str = Field(min_length=1)
+    role: Annotated[str | None, BeforeValidator(_text_or_none)] = None
     instructions: str = Field(min_length=1)
     difficulty: Annotated[Literal["easy", "hard"], BeforeValidator(_easy_or_hard)] = "hard"
     requires: list[str] = []

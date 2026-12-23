@@ -22,6 +22,8 @@ from agent_synedrion.leader.modes.base import Mode
 from agent_synedrion.leader.plan import PlanError, main_role, parse_plan, plannable_labels
 from agent_synedrion.leader.run import QuestionRun
 
+_FALLBACK = "worker"  # the role of a subtask that has none, or one that doesn't exist
+
 
 @dataclass(frozen=True)
 class _Result:
@@ -40,6 +42,7 @@ class DelegateMode(Mode):
     def __init__(self, config: ModeConfig, roles: Mapping[str, RoleConfig]) -> None:
         self._slots = {slot.role: slot for slot in config.slots}
         self._roles = roles
+        self._work_roles = [role for role in roles.values() if role.for_subtasks]
 
     async def run(self, *, question: str, run: QuestionRun) -> str:
         [main] = run.assign([build_slot(self._slots["main"], leads=True)])
@@ -79,7 +82,12 @@ class DelegateMode(Mode):
         plans.
         """
         labels = plannable_labels(tag for agent in run.available_agents() for tag in agent.tags())
-        role = main_role(self._roles["main"], max_subtasks=run.limits.max_subtasks, labels=labels)
+        role = main_role(
+            self._roles["main"],
+            max_subtasks=run.limits.max_subtasks,
+            labels=labels,
+            work_roles=self._work_roles,
+        )
         marker = new_marker()
         parts = [marked("the user's question", question, marker=marker)]
         for result in new:
@@ -133,8 +141,9 @@ class DelegateMode(Mode):
             run.assign(
                 [
                     build_slot(
-                        self._slots["worker"],
+                        self._slots[_FALLBACK],
                         number,
+                        role=self._role_of(subtask, run),
                         easy=subtask.difficulty == "easy",
                         requires=subtask.requires,
                     )
@@ -168,6 +177,18 @@ class DelegateMode(Mode):
         ]
         return results
 
+    def _role_of(self, subtask: Subtask, run: QuestionRun) -> str:
+        """The role its worker plays. The main agent isn't asked again if it made one up: the
+        rest of the plan is fine, and another call costs more than a general worker loses.
+        """
+        if subtask.role in [role.id for role in self._work_roles]:
+            return subtask.role
+        wrong = (
+            f"the role {subtask.role[:40]!r}, which doesn't exist" if subtask.role else "no role"
+        )
+        run.notes.append(f"{subtask.title} was given {wrong}, so {_FALLBACK} did it.")
+        return _FALLBACK
+
     async def _work(
         self, question: str, number: int, subtask: Subtask, worker: Assignment, run: QuestionRun
     ) -> _Result:
@@ -181,7 +202,7 @@ class DelegateMode(Mode):
         try:
             reply = await run.call(
                 worker,
-                self._roles["worker"],
+                self._roles[worker.role],
                 text=text,
                 step=f"Working on: {subtask.title}",
                 keep_reserve=True,
