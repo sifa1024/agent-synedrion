@@ -5,7 +5,7 @@
 - any other plan is refused with a reason that can be sent back to the main agent.
 - a subtask without a valid difficulty is hard. A role that isn't text is no role; neither
   makes the plan unusable.
-- it may only continue subtasks that exist, each of them once at a time.
+- it may only continue subtasks that have a result, and give each worker one thing at a time.
 - the main agent may only ask for labels that an available agent has. Labels are offered to it
   only if they are plain names: an external agent wrote some of them.
 """
@@ -21,10 +21,11 @@ from agent_synedrion.leader.plan import PlanError, main_role, parse_plan, planna
 
 ROLES = Path(__file__).resolve().parents[1] / "config" / "roles"
 ONE = {"title": "t", "instructions": "do it"}
+_WORKERS = {1: "worker-1", 2: "worker-2", 4: "worker-1"}  # who did each subtask so far
 
 
 def _parse(text: str) -> list[tuple[str, str]]:
-    plan = parse_plan(text, max_subtasks=2, labels=["role:critic"], can_continue=[1, 2])
+    plan = parse_plan(text, max_subtasks=2, labels=["role:critic"], can_continue=_WORKERS)
     assert plan is not None
     return [(subtask.title, subtask.difficulty) for subtask in plan.subtasks]
 
@@ -48,7 +49,7 @@ def test_unclear_difficulty_is_hard(difficulty: object) -> None:
 )
 def test_role_never_makes_a_plan_unusable(role: object, expected: str | None) -> None:
     text = json.dumps({"subtasks": [{**ONE, "role": role}]})
-    plan = parse_plan(text, max_subtasks=2, labels=[], can_continue=[])
+    plan = parse_plan(text, max_subtasks=2, labels=[], can_continue={})
 
     assert plan is not None
     assert plan.subtasks[0].role == expected
@@ -62,14 +63,19 @@ def test_role_never_makes_a_plan_unusable(role: object, expected: str | None) ->
         ('{"subtasks": [{"title": "t"}]}', "instructions"),
         ('{"subtasks": [{"title": "", "instructions": "x"}]}', "title"),
         (json.dumps({"subtasks": [ONE, ONE, ONE]}), "3 subtasks, but at most 2"),
-        (json.dumps({"subtasks": [{**ONE, "requires": ["tool:web"]}]}), "tool:web"),
-        (json.dumps({"subtasks": [{**ONE, "continues": 3}]}), "no subtask 3"),
-        (json.dumps({"subtasks": [{**ONE, "continues": 1}] * 2}), "1 is continued twice"),
+        (
+            json.dumps({"subtasks": [{**ONE, "requires": ["sk-1"]}]}),
+            "only these labels: role:critic",
+        ),
+        (json.dumps({"subtasks": [{**ONE, "continues": 3}]}), "no result of subtask 3"),
+        (json.dumps({"subtasks": [{**ONE, "continues": 1}] * 2}), "same worker"),
+        (json.dumps({"subtasks": [{**ONE, "continues": n} for n in (1, 4)]}), "same worker"),
     ],
 )
 def test_unusable_plan_is_refused_with_a_reason(text: str, reason: str) -> None:
-    with pytest.raises(PlanError, match=reason):
+    with pytest.raises(PlanError, match=reason) as refused:
         _parse(text)
+    assert "sk-1" not in str(refused.value)  # the reason is ours, not the model's text
 
 
 @pytest.mark.parametrize(
@@ -77,7 +83,7 @@ def test_unusable_plan_is_refused_with_a_reason(text: str, reason: str) -> None:
     ["Use SQLite.", '```json\n{"name": "shop", "sizes": [1, 2]}\n```', "Its subtasks: none."],
 )
 def test_reply_without_subtasks_is_an_answer(text: str) -> None:
-    assert parse_plan(text, max_subtasks=2, labels=[], can_continue=[]) is None
+    assert parse_plan(text, max_subtasks=2, labels=[], can_continue={}) is None
 
 
 def test_plan_may_say_something_before_its_subtasks() -> None:

@@ -409,6 +409,40 @@ async def test_main_agent_asks_for_more_after_seeing_the_results(settings: Setti
     assert "result one" in agents.texts("main")[-1]
 
 
+async def test_worker_gets_one_thing_at_a_time(settings: Settings) -> None:
+    settings.limits.max_rounds = 3
+    # Subtasks 1 and 2 are the same worker's, so continuing both would mix up its conversation.
+    agents = _Agents(main=[_plan("hard"), _more(1), _more(1, 2), _more(2), "merged"])
+
+    task = await _ask(settings, agents)
+
+    assert _answer(task) == "merged"
+    assert "same worker" in agents.sent[-3]
+    assert len(agents.texts("worker")) == 3
+    assert agents.most_at_once == 1
+
+
+async def test_failed_subtask_is_not_continued(settings: Settings) -> None:
+    outage = [RuntimeError("outage")] * 2
+    agents = _Agents(main=[_plan("hard"), _more(1), "my own"], worker=[*outage, "too late"])
+
+    task = await _ask(settings, agents)
+
+    assert _answer(task) == "my own"
+    assert agents.by_role("worker") == ["strong", "cheap"]
+
+
+async def test_blank_answer_counts_as_a_failure(settings: Settings) -> None:
+    agents = _Agents(main=[" \n", "because"])
+
+    task = await _ask(settings, agents)
+
+    assert _answer(task) == "because"
+    assert agents.by_role("main") == ["strong", "cheap"]
+    assert agents.texts("main")[1] == agents.texts("main")[0]  # it never saw the blank one
+    assert "finished without an answer" in _notes(task)
+
+
 async def test_work_is_not_handed_out_forever(settings: Settings) -> None:
     agents = _Agents(main=[_plan("easy"), _more(None), _more(None), "the answer"])
 
@@ -642,6 +676,22 @@ async def test_after_a_no_only_free_agents_take_over(settings: Settings) -> None
     assert "you didn't agree" in _notes(task)
     assert len(user.asked) == 1
     assert "cheap" not in {agent_id for agent_id, _role, _text in agents.calls}
+
+
+async def test_after_a_no_a_paid_agent_keeps_the_place_it_had(settings: Settings) -> None:
+    """It didn't take over: the user chose it to answer, and only it knows the plan."""
+    settings.assignment.pins = {"worker": ["strong"]}
+    agents = _Agents(main=[_plan("hard"), "my own"], worker=[RuntimeError("limit reached")])
+    user = _User("no")
+
+    task = await _ask(
+        settings, agents, models=[SUBSCRIPTION, PAID], on_ask=user, **{MAIN_AGENT: "cheap"}
+    )
+
+    assert _answer(task) == "my own"
+    assert len(user.asked) == 1
+    assert agents.by_role("worker") == ["strong"]
+    assert agents.by_role("main") == ["cheap", "cheap"]
 
 
 async def test_a_free_agent_takes_over_without_asking(settings: Settings) -> None:

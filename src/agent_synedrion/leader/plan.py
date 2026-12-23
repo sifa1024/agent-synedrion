@@ -5,7 +5,7 @@ A plan is untrusted model output: nothing in it runs unless all of it is valid.
 """
 
 import re
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 
 from pydantic import ValidationError
 
@@ -42,10 +42,11 @@ def main_role(
 
 
 def parse_plan(
-    text: str, *, max_subtasks: int, labels: Sequence[str], can_continue: Collection[int]
+    text: str, *, max_subtasks: int, labels: Sequence[str], can_continue: Mapping[int, str]
 ) -> Plan | None:
     """The plan in the main agent's reply, or None if the reply is an answer. Models often put
-    text or a code fence around a plan. `can_continue`: the numbers of the subtasks so far.
+    text or a code fence around a plan. `can_continue`: the worker's slot of each subtask, by
+    number, that has a result.
     """
     start = _PLAN_START.search(text)
     if start is None:
@@ -61,11 +62,11 @@ def parse_plan(
         raise PlanError(f"it has {len(plan.subtasks)} subtasks, but at most {max_subtasks} allowed")
     unknown = {label for subtask in plan.subtasks for label in subtask.requires} - set(labels)
     if unknown:
-        raise PlanError(f"no available agent has the label {', '.join(sorted(unknown))}")
+        raise PlanError(f"`requires` takes only these labels: {', '.join(labels) or 'none'}")
     continued = [subtask.continues for subtask in plan.subtasks if subtask.continues is not None]
     for number in continued:
         if number not in can_continue:
-            raise PlanError(f"there is no subtask {number} to continue")
-        if continued.count(number) > 1:
-            raise PlanError(f"subtask {number} is continued twice")
+            raise PlanError(f"there is no result of subtask {number} to continue")
+    if len({can_continue[number] for number in continued}) < len(continued):
+        raise PlanError("two subtasks go on with the same worker, which does one thing at a time")
     return plan

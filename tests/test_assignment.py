@@ -160,8 +160,8 @@ def test_agent_tagged_with_the_role_is_preferred(settings: Settings) -> None:
     config = SlotConfig(role="worker", requires=[], prefers=[])
     agents = [_agent("a"), _agent("b", "role:researcher")]
 
-    assert _team([build_slot(config, role="researcher")], agents, settings) == {"researcher-1": "b"}
-    assert _team([build_slot(config, role="programmer")], agents, settings) == {"programmer-1": "a"}
+    assert _team([build_slot(config, role="researcher")], agents, settings) == {"worker-1": "b"}
+    assert _team([build_slot(config, role="programmer")], agents, settings) == {"worker-1": "a"}
 
 
 def test_same_inputs_same_team(settings: Settings) -> None:

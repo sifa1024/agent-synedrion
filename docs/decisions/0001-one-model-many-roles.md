@@ -149,3 +149,12 @@ same `worker`, with the same prompt, whether it was to write a script or to comp
 `role:` tags on an agent's card work as ADR-0004 §3 describes them: an agent tagged
 `role:researcher` is preferred for research, and any other can still do it. The rule for external
 agents from the first M4 amendment stays: what counts is whether the user has named the model.
+
+## Amendment (2026-12-23, after code review of M4.1 and M4.2)
+
+- **A worker does one thing at a time.** With three rounds or more, two subtasks can go on from
+  different subtasks of the same worker. Both would then use one conversation at the same time. Such
+  a plan is sent back, like any other unusable one.
+- **Only a subtask with a result can be continued.** If its agent failed, the main agent does that
+  part itself or hands it out again. Before, the agent that had failed was asked once more.
+- **A blank answer is a failure**, so another agent takes over. What the call cost still counts.

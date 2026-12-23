@@ -168,3 +168,10 @@ subscription could turn into a bill the user only sees afterwards.
   questions as well. The reply is a message for the same task, and the work done so far is kept.
 - Without somebody to ask (`chat "..."` in a script) the answer is no.
 - Waiting for the reply counts towards `limits.question_timeout_s`.
+
+## Amendment (2026-12-23, after code review of M4.1 and M4.2)
+
+**A no is about who takes over, not about who is already there.** An agent that may cost money and
+was chosen at the start keeps its place after a no. Example: the user chose a paid main agent, and a
+worker's subscription is used up. The main agent still writes the answer; without it, the work that
+is already done and paid for would be lost.

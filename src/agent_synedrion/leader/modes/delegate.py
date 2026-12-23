@@ -53,7 +53,7 @@ class DelegateMode(Mode):
             while True:
                 may_hand_out = rounds_left > 0 and run.has_room_for_work()
                 reply = await self._ask_main(
-                    main, question, new, run, known=len(results), may_hand_out=may_hand_out
+                    main, question, new, run, earlier=results, may_hand_out=may_hand_out
                 )
                 if isinstance(reply, str):
                     return reply
@@ -74,11 +74,11 @@ class DelegateMode(Mode):
         new: Sequence[_Result],
         run: QuestionRun,
         *,
-        known: int,
+        earlier: Sequence[_Result],
         may_hand_out: bool,
     ) -> str | Plan:
         """Its answer, or the work it hands out. It is told the `new` results; it remembers the
-        others of the `known` ones. Raises `AgentCallFailed` if it fails, or returns two unusable
+        others of the `earlier` ones. Raises `AgentCallFailed` if it fails, or returns two unusable
         plans.
         """
         labels = plannable_labels(tag for agent in run.available_agents() for tag in agent.tags())
@@ -114,7 +114,11 @@ class DelegateMode(Mode):
                     reply.output_text,
                     max_subtasks=run.limits.max_subtasks if may_hand_out else 0,
                     labels=labels,
-                    can_continue=range(1, known + 1),
+                    can_continue={
+                        result.number: result.worker.slot_id
+                        for result in earlier
+                        if result.output is not None
+                    },
                 )
             except PlanError as error:
                 reason = str(error)

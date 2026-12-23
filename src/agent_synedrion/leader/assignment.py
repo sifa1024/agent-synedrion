@@ -47,7 +47,7 @@ def build_slot(
     labelled with that is preferred (ADR-0004 §3).
     """
     return Slot(
-        id=f"{role or config.role}-{number}",
+        id=f"{config.role}-{number}",  # not `role`: a subtask's could be the main agent's
         role=role or config.role,
         requires=(*config.requires, *requires),
         prefers=(*config.prefers, *([f"role:{role}"] if role else [])),

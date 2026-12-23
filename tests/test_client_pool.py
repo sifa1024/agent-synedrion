@@ -2,7 +2,8 @@
 
 - a successful send maps the agent's usage/cost onto `ClientReply` correctly.
 - a cost that isn't a usable amount (negative, not finite, not a number) is unknown.
-- all text of all artifacts is the answer, in order.
+- all text of all artifacts is the answer, in order. Without any text the call failed, and what
+  it cost is still known.
 - an external agent can't say which model it is: nobody could check that.
 - an external agent that reports tokens but no cost gets one from the price the user named,
   marked as not billed. Without tokens, or without that price, it stays unknown.
@@ -240,11 +241,19 @@ async def test_all_text_of_all_artifacts_is_the_answer(
     assert (reply.succeeded, reply.output_text) == (True, answer)
 
 
-async def test_task_without_an_artifact_is_a_failure_with_a_reason() -> None:
-    reply = await _reply_from(AnswersWith())
+@pytest.mark.parametrize(
+    ("artifacts", "cost"),
+    [([], None), ([([" \n"], {USAGE: USED, COST_USD: 0.002})], 0.002)],
+    ids=["no-artifact", "blank"],
+)
+async def test_no_text_is_a_failure_with_its_cost(
+    artifacts: list[tuple[list[str], dict[str, Any]]], cost: float | None
+) -> None:
+    reply = await _reply_from(AnswersWith(*artifacts))
 
     assert not reply.succeeded
     assert reply.error == f"{AGENT_ID}: finished without an answer"
+    assert reply.cost_usd == cost
 
 
 @pytest.mark.parametrize(

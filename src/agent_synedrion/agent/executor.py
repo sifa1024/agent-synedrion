@@ -90,7 +90,7 @@ class SynedrionAgentExecutor(AgentExecutor):
             return
 
         # Only now: whoever takes over after a failure is asked the same question again.
-        if reply.output_text:  # providers refuse a conversation with an empty turn in it
+        if reply.output_text.strip():  # to the leader, a blank answer is a failure too
             answer = BackendMessage(role="assistant", content=reply.output_text)
             self._conversations[updater.context_id] = [*earlier, question, answer]
 

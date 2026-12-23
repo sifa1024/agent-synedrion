@@ -197,8 +197,8 @@ class ClientPool:
             state = TaskState.Name(task.status.state)
             return _unavailable(f"{entry.id}: {reason or f'task ended in state {state}'}")
 
-        if not task.artifacts:
-            return _unavailable(f"{entry.id}: finished without an answer")
+        answer = _answer_text(task.artifacts)
+        succeeded = bool(answer.strip())  # a model can use up its tokens before it says anything
         reported = {
             key: value for artifact in task.artifacts for key, value in artifact.metadata.items()
         }
@@ -214,11 +214,11 @@ class ClientPool:
         # An external agent could claim to be any model, or that its calls cost nothing.
         own = entry.trust == "internal"
         return ClientReply(
-            output_text=_answer_text(task.artifacts),
+            output_text=answer,
             usage=usage,
             cost_usd=cost_usd,
-            succeeded=True,
-            error=None,
+            succeeded=succeeded,
+            error=None if succeeded else f"{entry.id}: finished without an answer",
             billed=billed,
             model=_reported_model(reported.get(MODEL)) if own else entry.named_model,
             instead_of=_reported_model(reported.get(INSTEAD_OF)) if own else None,
