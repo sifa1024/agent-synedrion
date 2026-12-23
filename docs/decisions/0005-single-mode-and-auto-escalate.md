@@ -173,3 +173,42 @@ was which):
 
 So a team of models that know the same things adds little. Work roles exist to give the parts to
 models that differ. The eval harness (V1.1) has to show whether that is better.
+
+## Amendment (2026-12-23, M4.2, parts that share something)
+
+The table above looks at whether later steps need earlier results. It misses parts that can be
+written at the same time but have to fit together. `config/roles/main.yaml` now also says:
+
+- **Parts that share data, formats or an order of steps stay together**: the main agent answers
+  itself, however much detail each part needs.
+- **What parts have in common is decided first** and written into the instructions of each worker
+  it concerns, with a few words on what the others do. Workers still don't see each other.
+- **Results that don't fit together go back** to the worker that has to change something, instead
+  of being listed for the user.
+
+The reason is one design question with tightly coupled parts (a matching engine with cross margin;
+2026-12-23, one run each, compared by a Claude model that could partly tell which was which). The
+two reviews below found 15 real problems in the first answer:
+
+| | Problems avoided | Equivalent cost | Time |
+|---|---:|---:|---:|
+| One Claude Sonnet | 0 of 15 | $0.12 | 79 s |
+| It reviews its own answer, then repairs it | 11 | $0.46 | 267 s |
+| GPT reviews it, then Claude repairs it | 14 | $0.40 | 279 s |
+| A team, told to split the work, with these rules | 9 | $1.47 | 436 s |
+
+The list comes from the two reviews, so it favours the two answers that were repaired with them.
+Each review found real problems that the other one missed.
+
+What the rules changed, as far as so few runs can show:
+
+- The second one works: the main agent wrote one set of types, units and interfaces into every
+  subtask. Before, workers were told neither that nor what the others did.
+- It wasn't enough. The parts still had 9 conflicts between or inside them, 8 without the rules.
+- The third one was not followed: the main agent could have sent work back, and listed the
+  conflicts instead.
+- The first one made no difference here: unless told to split this question, the main agent
+  answered it itself with the old prompt too. Both prompts split the comparison of three databases.
+
+So for one coupled piece of work, a second model that looks for faults did more than workers. That
+is not a mode yet: it needs a place on the roadmap and a decision of its own.
