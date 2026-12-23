@@ -89,6 +89,15 @@ All five checks must pass before a change is considered done.
 
 ## 8. How to work
 
+- **CodeGraph first (must).** Before you search with `grep`/`find` or open files to understand,
+  locate or change code, ask CodeGraph: the MCP tool `codegraph_explore`, or
+  `codegraph explore "<symbols or question>"` in a shell. Treat the source it returns as read.
+  - Run `codegraph sync` before your first question, and again after code changed or you switched
+    branches. The index doesn't always notice changes by itself, and an old one misleads.
+  - Use `grep` or open files only for what it doesn't cover: docs, prompts, plain text, or a
+    detail that is missing from its answer.
+  - If `codegraph` isn't installed, or `codegraph status` shows no index, say so and ask the user.
+    Don't quietly work without it.
 - **One milestone at a time** (docs/roadmap.md). Each change is a small, focused PR that a human can read in one sitting.
 - **Every milestone ships a doc** in `docs/milestones/` using the template there: what changed, a Mermaid sequence diagram, why, how to try it, which tests demonstrate it.
 - **Decisions that are hard to reverse get an ADR** in `docs/decisions/` before the code.
