@@ -6,10 +6,11 @@ A self-hosted chat where several AI agents work on your question together, conne
 
 > **Status: pre-alpha (milestone M4).** You can ask a question, and one agent or a team answers it, with its cost. A full interactive terminal is next (M4.5). See [docs/roadmap.md](docs/roadmap.md).
 
-## Four ideas
+## Five ideas
 
 - **Model**: what thinks. You add your own (any provider LiteLLM supports, or a local model). agent-synedrion ships with none.
-- **Mode**: how the team works. **delegate**: the main agent answers simple questions itself. For a broad one it hands out parts, easy ones to cheap models and hard ones to strong models, checks the results, and answers. **single**: the best agent answers, and can't hand out anything. The default is delegate as soon as you have two agents.
+- **Mode**: how the team works. **delegate**: the main agent answers simple questions itself. A question with independent parts it hands out, checks the results, and answers. **single**: the best agent answers, and can't hand out anything. The default is delegate as soon as you have two agents.
+- **Role**: what kind of work a part is: `programmer`, `researcher` or `worker`. The main agent names it; your own table says which of your models does it (`assignment.pins` in `config/agent_synedrion.yaml`). For a role you leave open, easy parts go to cheap models and hard ones to strong models.
 - **Context**: agents remember the conversation, so you can ask follow-up questions. If a model fails or runs out of quota, another one goes on with the same conversation, and you are told. If that could cost you money and the first one didn't, you are asked first.
 - **Cost**: every answer shows what it cost, broken down by agent.
 

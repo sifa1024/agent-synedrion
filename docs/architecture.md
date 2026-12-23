@@ -46,11 +46,11 @@ sequenceDiagram
         M-->>L: answer + cost
     else it wants help
         loop at most max_rounds times
-            M-->>L: Plan (validated, at most max_subtasks) + cost
-            L->>L: assign: easy to a cheap agent, hard to the best (ADR-0004)
+            M-->>L: Plan (validated, at most max_subtasks): a role per subtask + cost
+            L->>L: assign: your table first, then the best score (ADR-0004)
             par independent subtasks
-                L->>W: task: role=worker, subtask 1, its own contextId
-                L->>W: task: role=worker, subtask 2, its own contextId
+                L->>W: task: role=programmer, subtask 1, its own contextId
+                L->>W: task: role=researcher, subtask 2, its own contextId
             end
             W-->>L: results + cost
             L->>M: the results, same contextId as before
@@ -67,11 +67,24 @@ has its context, the leader process carries out what it decides, within your lim
 A second round is for what is missing or wrong. It can go to a worker of the first round: same
 `contextId`, so that worker knows what it did.
 
+## Who does what
+
+Two separate decisions, so that neither side needs to know the other's:
+
+| Decision | Who takes it | Where it comes from |
+|---|---|---|
+| What kind of work is this part? | the main agent | the role files with `for_subtasks: true`: their `description` |
+| Which agent does that kind of work? | the leader | your table, `assignment.pins`; for a role you left open, the score: cheap for easy parts, strong for hard ones (ADR-0004) |
+
+The main agent is not told which agents or models there are. A role it makes up becomes `worker`.
+Several agents listed for a role take turns. See [M4.1](milestones/M4.1-work-roles.md).
+
 ## When an agent fails
 
 It ran out of quota, timed out or gave an error: the leader sends the same message, with the
-same `contextId`, to the next best agent. That one has the whole conversation, because the
-agent host keeps it for all its agents (ADR-0001, M4 amendments).
+same `contextId`, to the next agent in your table for that role, or else the one with the best
+score. That one has the whole conversation, because the agent host keeps it for all its agents
+(ADR-0001, M4 amendments).
 
 ```mermaid
 sequenceDiagram

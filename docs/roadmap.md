@@ -16,6 +16,7 @@ Each branch builds on the one listed before it here, which is the order they wer
 | **M2.5** ✅ | `feat/claude-print-backend` | CLI backend `claude_print` (ADR-0007) | Subscription-based backends, provider terms |
 | **M3.5** ✅ | `feat/single-mode-and-chat` | First usable version: single mode (ADR-0005), assignment, price on the card, budget cap and call limit, `agent-synedrion serve`, `agent-synedrion chat` | Running the pieces together, limits, cost reporting |
 | **M4** ✅ | `feat/delegate-mode` | Delegate mode: a main agent that answers itself or hands out work, parallel workers, and a check of their results that can ask for more (ADR-0004, 0005, 0006 amendments), `auto` as the default mode, choosing the main agent (`chat --main`), external agents in any role once their model is named, another model taking over when one fails, asking first if that may cost money (ADR-0003 amendment), follow-up questions that remember the conversation (ADR-0001 amendment), streaming progress, cancellation, per-task usage log | Task lifecycle, conversations across tasks (`contextId`), streaming, cancellation |
+| **M4.1** ✅ | `feat/work-roles` | Work roles: the main agent says what kind of work a subtask is (`programmer`, `researcher`, `worker`), and the user's own table says which models do it, with turns and replacements (ADR-0001, 0004, 0005 amendments) | Separating what a task needs from who does it |
 | **M4.5** | `feat/interactive-cli` | `chat` as a full interactive CLI: input history, multi-line input, slash commands (`/cost`, `/usage`: how much of your subscription is used, `/agents`, `/mode`), and `/model`: choose the main agent, or add models by picking from the list your key or Claude Code login offers | Terminal UI |
 | **M5** | `feat/init-and-first-run` | `agent-synedrion init`: guided first setup, using M4.5's model list; end-to-end with one real key | Onboarding |
 | **M6** | `feat/more-cli-backends` | CLI backends `codex_exec` and `acp` (ADR-0007). Antigravity works on subtasks only; as the main agent only behind an experimental flag, off by default | Other CLIs behind the same interface |
@@ -54,15 +55,22 @@ tools: reading files and running commands stay in V2.
   `input-required` round-trip before planning.
 - **Per-task cost table** (ADR-0004 amendment): the eval harness aggregates the V1
   per-task usage log into average cost per task/model/category, which assignment uses
-  when available instead of the list-price proxy.
+  when available instead of the list-price proxy. Every model is measured on the same set of
+  questions; otherwise the one that got the hard ones looks expensive.
 
 ## V2
 
 - Debate mode (Grok-style), with per-mode role planning
 - Effort presets (ADR-0003)
 - Multi-role rules: judge/producer conflict, reuse and capacity penalties
+- `reviewer` role: checks what another worker made. It needs steps that run one after the other;
+  today all subtasks run at the same time and know nothing of each other (ADR-0006)
 - Mode router (automatic mode choice)
-- Tools, starting with web search, behind an egress allowlist
+- Tools, starting with web search, behind an egress allowlist. Off by default; the user turns it
+  on. Its cost is already in what `litellm.completion_cost()` returns, so it must not be added
+  again. Two gaps to close then (tried with the LiteLLM version we use): an OpenAI model called
+  through Chat Completions counts as one search however many it made, so use the Responses API;
+  and searches of a model LiteLLM doesn't know count as free, so a manual price needs one for them
 - CLI backends with their own tools enabled, inside a sandbox (NVIDIA OpenShell is a
   candidate) — basic, no-tools CLI backend support ships earlier at M2.5 (ADR-0007)
 - Traces and replay
@@ -71,6 +79,8 @@ tools: reading files and running commands stay in V2.
 ## V3
 
 - STORM-style research mode
+- `deep_research`: a provider's own long research run. Only started by the user, and only after
+  they have seen an estimate of its cost. Later our own version, as a STORM mode
 - Rewrite the leader in Go (agents stay Python; A2A makes this possible)
 - Learn model quality from outcomes
 
