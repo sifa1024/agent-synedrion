@@ -10,7 +10,7 @@ moment a backend needs them (ADR-0002 §4). Nothing in this module may log a sec
 import ipaddress
 import os
 import re
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self
 
@@ -338,6 +338,25 @@ def require_unique_ids(
         first = first_with.setdefault(agent_id, place)
         if first != place:
             raise ConfigError(f"{place} has the same id as {first}. Give one of them another id.")
+
+
+def require_known_pins(
+    settings: Settings, *, roles: Collection[str], agent_ids: Collection[str]
+) -> None:
+    """Raises `ConfigError` if `assignment.pins` names a role or an agent that doesn't exist."""
+    problems = []
+    for role, listed in settings.assignment.pins.items():
+        if role not in roles:
+            place = _field_name(("assignment", "pins", role))
+            problems.append(f"{place}: there is no such role. Roles: {', '.join(roles)}")
+        problems += [
+            f"{_field_name(('assignment', 'pins', role, i))}: there is no agent with this id. "
+            f"Yours: {', '.join(agent_ids)}"
+            for i, agent_id in enumerate(listed)
+            if agent_id not in agent_ids
+        ]
+    if problems:
+        raise ConfigError("\n".join(f"{SETTINGS_PATH}: {problem}" for problem in problems))
 
 
 def read_dotenv(path: Path) -> dict[str, str]:

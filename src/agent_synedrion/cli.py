@@ -35,17 +35,21 @@ from agent_synedrion.config import (
     ENV_PATH,
     MODELS_PATH,
     REGISTRY_PATH,
+    ROLES_DIR,
     SETTINGS_PATH,
     UNKNOWN_MODEL,
     ConfigError,
     ExternalAgentEntry,
     ModelEntry,
+    RoleConfig,
     Settings,
     load_dotenv,
     load_external_agents,
     load_model_entries,
+    load_roles,
     load_settings,
     read_dotenv,
+    require_known_pins,
     require_unique_ids,
     with_budget,
 )
@@ -291,9 +295,12 @@ def doctor() -> None:
         typer.echo(f"No {MODELS_PATH} yet. Copy config/models.yaml.example to get started.")
         raise typer.Exit(code=1)
 
+    settings = _load_settings()
     with _config_errors_explained():
         entries = load_model_entries(MODELS_PATH)
-        require_unique_ids(entries, [])
+        external_agents = load_external_agents(REGISTRY_PATH)
+        require_unique_ids(entries, external_agents)
+        roles = _load_roles_for(settings, entries, external_agents)
     if not entries:
         typer.echo(f"No models configured in {MODELS_PATH}.")
         return
@@ -321,6 +328,33 @@ def doctor() -> None:
         for note in _claude_code_notes(entry):
             typer.echo(f"  {entry.id}: {note}")
     Console().print(table)
+    Console().print(_who_does_what(settings, roles))
+    typer.echo(
+        "Several agents take turns, and the next one takes over if one fails. After them, and for "
+        "every other role, the best score decides. To change it: assignment.pins in "
+        f"{SETTINGS_PATH}."
+    )
+
+
+def _load_roles_for(
+    settings: Settings, models: list[ModelEntry], external_agents: list[ExternalAgentEntry]
+) -> dict[str, RoleConfig]:
+    """Every role. Raises `ConfigError` if the user's table names one that isn't there, or an
+    agent they don't have.
+    """
+    roles = load_roles(ROLES_DIR)
+    agent_ids = [*(model.id for model in models), *(agent.id for agent in external_agents)]
+    require_known_pins(settings, roles=roles, agent_ids=agent_ids)
+    return roles
+
+
+def _who_does_what(settings: Settings, roles: Mapping[str, RoleConfig]) -> Table:
+    """The user's table, with the roles they left open (ADR-0004, M4.1)."""
+    table = Table("role", "agents")
+    for role_id in roles:
+        listed = settings.assignment.pins.get(role_id, [])
+        table.add_row(role_id, ", ".join(listed) or "best score")
+    return table
 
 
 _DOCTOR_TIMEOUT_S = 15.0  # doctor is a fast per-model check, not a full task execution
@@ -343,15 +377,19 @@ async def _check_reachable(entry: ModelEntry, profile: "ModelProfile") -> tuple[
     return "yes", f"answered by {reply.model}" if reply.model else ""
 
 
-def _load_settings_and_token() -> tuple[Settings, str]:
-    """The settings and the shared bearer token, or a clear exit if either is missing."""
+def _load_settings() -> Settings:
+    """The settings, or a clear exit if they are missing or wrong."""
     try:
         with _config_errors_explained():
-            settings = load_settings(SETTINGS_PATH)
+            return load_settings(SETTINGS_PATH)
     except FileNotFoundError:
         typer.echo(f"No {SETTINGS_PATH} here. Run this from the agent-synedrion folder.")
         raise typer.Exit(code=1) from None
 
+
+def _load_settings_and_token() -> tuple[Settings, str]:
+    """The settings and the shared bearer token, or a clear exit if either is missing."""
+    settings = _load_settings()
     name = settings.auth.token_env
     token = _environment_value(name)
     if not token:
@@ -371,6 +409,7 @@ def serve() -> None:
         models = load_model_entries(MODELS_PATH)
         external_agents = load_external_agents(REGISTRY_PATH)
         require_unique_ids(models, external_agents)
+        _load_roles_for(settings, models, external_agents)
     if not models and not external_agents:
         typer.echo(f"No models yet. Add one to {MODELS_PATH} (see config/models.yaml.example).")
         raise typer.Exit(code=1)

@@ -9,6 +9,7 @@ Rich writes no escape sequences of its own here, because the output is not a ter
 escape character in the output comes from the text.
 """
 
+import shutil
 from pathlib import Path
 
 import pytest
@@ -24,6 +25,7 @@ from agent_synedrion.leader.__main__ import _print_agents
 from agent_synedrion.leader.registry import Registry, RegistryEntry
 from agent_synedrion.terminal import printable
 
+CONFIG = Path(__file__).resolve().parents[1] / "config"
 LITERAL = [
     "List<String>",
     "[red]x[/red]",
@@ -127,6 +129,7 @@ def test_provider_error_in_doctor(monkeypatch: pytest.MonkeyPatch, tmp_path: Pat
     monkeypatch.setattr(cli, "_check_reachable", unreachable)
     monkeypatch.chdir(tmp_path)
     (tmp_path / "config").mkdir()
+    shutil.copy(CONFIG / "agent_synedrion.yaml", tmp_path / "config")
     (tmp_path / "config" / "models.yaml").write_text(
         "models: [{id: a, litellm: sonnet, backend: claude_print}]"
     )

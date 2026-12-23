@@ -6,9 +6,12 @@
 - it says which model answered. For a `claude_print` model set up with an alias, it says that
   the alias moves; for Fable, that it may cost money.
 - an invalid config/models.yaml says what is wrong, without repeating the values in it.
+- it shows who plays each role: the user's table, and the roles they left to the score. A role or
+  an agent in it that doesn't exist stops `doctor` and `serve` before anything is called.
 - missing config/models.yaml exits with a clear message instead of a traceback.
 """
 
+import shutil
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -17,10 +20,12 @@ import litellm
 import pytest
 from typer.testing import CliRunner
 
+from agent_synedrion import cli
 from agent_synedrion.agent.backends import factory
 from agent_synedrion.agent.backends.fake import FakeBackend
 from agent_synedrion.cli import app
 
+CONFIG = Path(__file__).resolve().parents[1] / "config"
 runner = CliRunner()
 
 
@@ -45,20 +50,27 @@ def _fake_model_info(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(litellm, "completion_cost", lambda **_: 0.001)
 
 
-def _write_models_yaml(tmp_path: Path) -> None:
-    (tmp_path / "config").mkdir()
-    (tmp_path / "config" / "models.yaml").write_text(
-        "models:\n  - id: reachable-model\n    litellm: acme/good\n"
-        "  - id: broken-model\n    litellm: acme/bad\n",
-        encoding="utf-8",
-    )
+def _project(monkeypatch: pytest.MonkeyPatch, folder: Path, models: str, pins: str = "") -> None:
+    """A project folder with these models, the committed roles, and the user's table `pins`."""
+    monkeypatch.chdir(folder)
+    monkeypatch.setenv("COLUMNS", "200")
+    shutil.copytree(CONFIG / "roles", folder / "config" / "roles")
+    settings = (CONFIG / "agent_synedrion.yaml").read_text(encoding="utf-8")
+    assert "  pins: {} " in settings
+    settings = settings.replace("  pins: {} ", f"  pins: {{{pins}}} ")
+    (folder / "config" / "agent_synedrion.yaml").write_text(settings, encoding="utf-8")
+    (folder / "config" / "models.yaml").write_text(f"models:\n{models}", encoding="utf-8")
 
 
 def test_doctor_reports_reachable_and_unreachable(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.chdir(tmp_path)
-    _write_models_yaml(tmp_path)
+    _project(
+        monkeypatch,
+        tmp_path,
+        "  - {id: reachable-model, litellm: acme/good}\n"
+        "  - {id: broken-model, litellm: acme/bad}\n",
+    )
 
     async def fake_acompletion(model: str, **_: Any) -> SimpleNamespace:
         if model == "acme/bad":
@@ -78,12 +90,11 @@ def test_doctor_reports_reachable_and_unreachable(
 def test_doctor_says_claude_print_cost_is_not_a_bill(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(factory, "build_backend_for_entry", lambda *_, **__: FakeBackend())
-    (tmp_path / "config").mkdir()
-    (tmp_path / "config" / "models.yaml").write_text(
-        "models:\n  - {id: on-login, litellm: claude-sonnet-5-5, backend: claude_print}\n",
-        encoding="utf-8",
+    _project(
+        monkeypatch,
+        tmp_path,
+        "  - {id: on-login, litellm: claude-sonnet-5-5, backend: claude_print}\n",
     )
 
     result = runner.invoke(app, ["doctor"])
@@ -107,9 +118,7 @@ def test_doctor_says_claude_print_cost_is_not_a_bill(
 def test_invalid_models_file_is_explained_without_its_values(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, entry: str, expected: str
 ) -> None:
-    monkeypatch.chdir(tmp_path)
-    (tmp_path / "config").mkdir()
-    (tmp_path / "config" / "models.yaml").write_text(f"models:\n  - {entry}\n", encoding="utf-8")
+    _project(monkeypatch, tmp_path, f"  - {entry}\n")
 
     result = runner.invoke(app, ["doctor"])
 
@@ -137,12 +146,7 @@ def _models_command(
     model: str,
     backend: str = "claude_print",
 ) -> str:
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("COLUMNS", "200")
-    (tmp_path / "config").mkdir()
-    (tmp_path / "config" / "models.yaml").write_text(
-        f"models:\n  - {{id: a, litellm: {model}, backend: {backend}}}\n", encoding="utf-8"
-    )
+    _project(monkeypatch, tmp_path, f"  - {{id: a, litellm: {model}, backend: {backend}}}\n")
     result = runner.invoke(app, command)
     assert result.exit_code == 0, result.output
     return result.output
@@ -193,3 +197,53 @@ def test_doctor_says_which_model_answered(monkeypatch: pytest.MonkeyPatch, tmp_p
     output = _models_command(["doctor"], monkeypatch, tmp_path, model="claude-opus-5-6")
 
     assert "answered by claude-opus-4-8 instead of claude-opus-5-6" in output
+
+
+TWO_MODELS = "  - {id: my-opus, litellm: acme/x}\n  - {id: my-gpt, litellm: acme/y}\n"
+
+
+def test_doctor_shows_who_plays_each_role(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(factory, "build_backend_for_entry", lambda *_, **__: FakeBackend())
+    _project(monkeypatch, tmp_path, TWO_MODELS, "programmer: [my-gpt, my-opus], main: my-opus")
+
+    result = runner.invoke(app, ["doctor"])
+
+    assert result.exit_code == 0
+    rows = [line.strip("│ ").split("│") for line in result.output.splitlines() if "│" in line]
+    shown = {row[0].strip(): row[1].strip() for row in rows if len(row) == 2}
+    assert shown == {
+        "answerer": "best score",
+        "main": "my-opus",
+        "programmer": "my-gpt, my-opus",
+        "researcher": "best score",
+        "worker": "best score",
+    }
+
+
+@pytest.mark.parametrize("command", ["doctor", "serve"])
+@pytest.mark.parametrize(
+    ("pins", "expected"),
+    [
+        ("programer: my-opus", "assignment.pins.programer: there is no such role. Roles: answerer"),
+        ("programmer: [my-opus, sk-1]", "assignment.pins.programmer.1: there is no agent with"),
+        ("main: sk-1", "Yours: my-opus, my-gpt"),
+        ("main: []", "assignment.pins.main: "),
+    ],
+)
+def test_unknown_name_in_the_table_is_a_config_error(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, command: str, pins: str, expected: str
+) -> None:
+    def nobody_is_called(*_: object, **__: object) -> None:
+        raise AssertionError("a call before the config was checked")
+
+    monkeypatch.setenv("AGENT_SYNEDRION_TOKEN", "test-token")
+    monkeypatch.setattr(factory, "build_backend_for_entry", nobody_is_called)
+    monkeypatch.setattr(cli, "run_services", nobody_is_called)
+    _project(monkeypatch, tmp_path, TWO_MODELS, pins)
+
+    result = runner.invoke(app, [command])
+
+    assert result.exit_code == 1, result.output
+    assert expected in result.output
+    assert "agent_synedrion.yaml" in result.output
+    assert "sk-1" not in result.output
