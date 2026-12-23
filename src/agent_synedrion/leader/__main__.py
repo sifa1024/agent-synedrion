@@ -21,7 +21,7 @@ from agent_synedrion.config import (
     load_external_agents,
     load_mode,
     load_model_entries,
-    load_role,
+    load_roles,
     load_settings,
 )
 from agent_synedrion.leader.client_pool import ClientPool
@@ -38,9 +38,11 @@ from agent_synedrion.terminal import printable
 def build_mode(default: str) -> Mode:
     """Every mode, with `default` for a question that doesn't ask for one."""
     modes: dict[str, Mode] = {}
+    roles = load_roles(ROLES_DIR)
     for mode_id, mode in (("single", SingleMode), ("delegate", DelegateMode)):
         config = load_mode(MODES_DIR, mode_id)
-        roles = {slot.role: load_role(ROLES_DIR, slot.role) for slot in config.slots}
+        if missing := {slot.role for slot in config.slots} - roles.keys():
+            raise ConfigError(f"{ROLES_DIR}: no {' or '.join(sorted(missing))}.yaml")
         modes[mode_id] = mode(config, roles)
     return AutoMode(modes, default=default)
 

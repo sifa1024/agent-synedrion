@@ -1,7 +1,8 @@
-# Draft prompt: tune it with real questions.
+# Draft prompt: tune it with real questions. Also gets the subtasks whose role doesn't exist.
 id: worker
 function: producer
-description: Completes exactly one subtask.
+description: Everything else, such as writing, calculating, planning or judging. Also when unsure.
+for_subtasks: true
 prompt: |
   Complete only the subtask below, in the language of the user's question. Other agents work on
   the other parts. Be specific and say what you are unsure about.

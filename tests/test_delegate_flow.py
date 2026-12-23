@@ -42,7 +42,7 @@ from agent_synedrion.agent.backends.base import Backend, BackendMessage, Backend
 from agent_synedrion.agent.backends.fake import DEFAULT_USAGE
 from agent_synedrion.common.metadata import BUDGET, COST_REPORT, MAIN_AGENT, MODE, NOTES
 from agent_synedrion.common.schemas import CostReport, Price
-from agent_synedrion.config import ModelEntry, Settings, load_mode, load_role
+from agent_synedrion.config import ModelEntry, Settings, load_mode, load_roles
 from agent_synedrion.leader.modes.auto import AutoMode
 from agent_synedrion.leader.modes.delegate import DelegateMode
 from agent_synedrion.leader.modes.single import SingleMode
@@ -179,14 +179,12 @@ async def _ask(
     on_ask: _User | None = None,
     **metadata: str | float,
 ) -> Task:
-    modes, roles = CONFIG / "modes", CONFIG / "roles"
+    modes, roles = CONFIG / "modes", load_roles(CONFIG / "roles")
     delegate, single = load_mode(modes, "delegate"), load_mode(modes, "single")
     mode = AutoMode(
         {
-            "delegate": DelegateMode(
-                delegate, {slot.role: load_role(roles, slot.role) for slot in delegate.slots}
-            ),
-            "single": SingleMode(single, {"answerer": load_role(roles, "answerer")}),
+            "delegate": DelegateMode(delegate, roles),
+            "single": SingleMode(single, roles),
         },
         default=default_mode,
     )

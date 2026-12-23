@@ -42,7 +42,7 @@ from agent_synedrion.config import (
     load_external_agents,
     load_mode,
     load_model_entries,
-    load_role,
+    load_roles,
 )
 from agent_synedrion.leader.card_import import fetch_card
 from agent_synedrion.leader.client_pool import ClientPool
@@ -158,10 +158,7 @@ def _leader(settings: Settings, network: _Network) -> Iterator[None]:
         )
     )
     app = build_leader_app(
-        SingleMode(
-            load_mode(Path("config/modes"), "single"),
-            {"answerer": load_role(Path("config/roles"), "answerer")},
-        ),
+        SingleMode(load_mode(Path("config/modes"), "single"), load_roles(Path("config/roles"))),
         registry,
         ClientPool(registry, internal_token=OUR_TOKEN, transport=network),
         settings,

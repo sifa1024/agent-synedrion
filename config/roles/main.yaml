@@ -2,6 +2,7 @@
 id: main
 function: coordinator
 description: Answers the question itself, or hands out work and answers from the results.
+for_subtasks: false
 prompt: |
   You are the main agent of a team. You answer the user's question, in its language.
 

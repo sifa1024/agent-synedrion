@@ -1,6 +1,7 @@
 """Config files: the committed defaults load, and unsafe values are refused.
 
 - `config/agent_synedrion.yaml`, every mode and every role it ships with are valid.
+- a role is a file: its id is the name of the file, and a mode's own roles must be there.
 - models.yaml and registry.yaml may be missing or list nothing.
 - a server can't be configured to listen beyond this machine (AGENTS.md §7).
 - Claude Code gets one call at a time by default, other models two.
@@ -13,6 +14,7 @@
   A value is never expanded, because a key can contain `$`; `doctor` gets the same values.
 """
 
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -31,11 +33,12 @@ from agent_synedrion.config import (
     load_external_agents,
     load_mode,
     load_model_entries,
-    load_role,
+    load_roles,
     load_settings,
     read_dotenv,
     with_budget,
 )
+from agent_synedrion.leader.__main__ import build_mode
 
 CONFIG = Path(__file__).resolve().parents[1] / "config"
 
@@ -43,12 +46,15 @@ CONFIG = Path(__file__).resolve().parents[1] / "config"
 def test_committed_config_is_valid() -> None:
     load_settings(CONFIG / "agent_synedrion.yaml")
 
+    roles = load_roles(CONFIG / "roles")
+    subtask_roles = {role.id for role in roles.values() if role.for_subtasks}
+    assert subtask_roles == {"worker", "programmer", "researcher"}
     modes = {path.stem for path in (CONFIG / "modes").glob("*.yaml")}
     assert modes == {"single", "delegate"}  # `auto` chooses between these two
     for mode_id in modes:
         slots = load_mode(CONFIG / "modes", mode_id).slots
         assert slots
-        assert all(load_role(CONFIG / "roles", slot.role).prompt for slot in slots)
+        assert all(slot.role in roles for slot in slots)
 
 
 @pytest.mark.parametrize("content", [None, "", "models:\nexternal_agents:\n"])
@@ -326,3 +332,24 @@ main()
         [sys.executable, "-c", code], cwd=tmp_path, capture_output=True, text=True, check=True
     )
     assert result.stdout == "a${HOME}b\n"
+
+
+def test_role_id_is_the_name_of_its_file(tmp_path: Path) -> None:
+    role = yaml.safe_load((CONFIG / "roles" / "worker.yaml").read_text(encoding="utf-8"))
+    (tmp_path / "critic.yaml").write_text(yaml.safe_dump(role), encoding="utf-8")
+
+    with pytest.raises(ConfigError, match=r"critic\.yaml: id: must be the same"):
+        load_roles(tmp_path)
+
+
+@pytest.mark.parametrize("missing", ["worker", "answerer"])
+def test_mode_without_its_role_is_a_config_error(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, missing: str
+) -> None:
+    for folder in ("modes", "roles"):
+        shutil.copytree(CONFIG / folder, tmp_path / "config" / folder)
+    (tmp_path / "config" / "roles" / f"{missing}.yaml").unlink()
+    monkeypatch.chdir(tmp_path)
+
+    with pytest.raises(ConfigError, match=rf"no {missing}\.yaml"):
+        build_mode("auto")

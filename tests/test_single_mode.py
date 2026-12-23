@@ -23,7 +23,7 @@ from agent_synedrion.agent.backends.fake import DEFAULT_USAGE, FakeBackend
 from agent_synedrion.chat import cost_lines
 from agent_synedrion.common.metadata import COST_REPORT, COST_USD, TEAM
 from agent_synedrion.common.schemas import CostReport, Price
-from agent_synedrion.config import ModelEntry, Settings, load_mode, load_role
+from agent_synedrion.config import ModelEntry, Settings, load_mode, load_roles
 from agent_synedrion.leader.assignment import Slot
 from agent_synedrion.leader.modes.base import Mode
 from agent_synedrion.leader.modes.single import SingleMode
@@ -72,7 +72,7 @@ class _EveryAgentInTurn(Mode):
     """Asks the cheap agent, then the strong one."""
 
     async def run(self, *, question: str, run: QuestionRun) -> str:
-        role = load_role(CONFIG / "roles", "answerer")
+        role = load_roles(CONFIG / "roles")["answerer"]
         slots = [Slot(id="one", role=role.id, easy=True), Slot(id="two", role=role.id)]
         for assignment in run.assign(slots):
             await run.call(assignment, role, text=question, step=assignment.agent_id)
@@ -80,10 +80,7 @@ class _EveryAgentInTurn(Mode):
 
 
 def _single_mode() -> Mode:
-    return SingleMode(
-        load_mode(CONFIG / "modes", "single"),
-        {"answerer": load_role(CONFIG / "roles", "answerer")},
-    )
+    return SingleMode(load_mode(CONFIG / "modes", "single"), load_roles(CONFIG / "roles"))
 
 
 async def _ask(

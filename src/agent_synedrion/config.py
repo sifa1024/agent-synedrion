@@ -214,7 +214,8 @@ class RoleConfig(BaseModel):
 
     id: str
     function: str
-    description: str
+    description: str  # of a subtask role: when to use it. The main agent chooses by this
+    for_subtasks: bool  # whether the main agent may give this role to a subtask (ADR-0001, M4.1)
     prompt: str
 
 
@@ -222,8 +223,15 @@ def load_mode(modes_dir: Path, mode_id: str) -> ModeConfig:
     return _load(modes_dir / f"{mode_id}.yaml", ModeConfig)
 
 
-def load_role(roles_dir: Path, role_id: str) -> RoleConfig:
-    return _load(roles_dir / f"{role_id}.yaml", RoleConfig)
+def load_roles(roles_dir: Path) -> dict[str, RoleConfig]:
+    """Every role in `roles_dir`, by id. A new file there is a new role: nothing lists them."""
+    roles: dict[str, RoleConfig] = {}
+    for path in sorted(roles_dir.glob("*.yaml")):
+        role = _load(path, RoleConfig)
+        if role.id != path.stem:
+            raise ConfigError(f"{path}: id: must be the same as the name of the file")
+        roles[role.id] = role
+    return roles
 
 
 def _default_max_concurrent(entry: dict[str, Any]) -> int:

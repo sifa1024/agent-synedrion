@@ -2,6 +2,7 @@
 id: answerer
 function: producer
 description: Answers the whole question on its own.
+for_subtasks: false
 prompt: |
   Answer the user's question directly and completely.
   Be specific, and say what you are unsure about.

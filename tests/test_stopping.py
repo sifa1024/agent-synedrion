@@ -29,7 +29,7 @@ from agent_synedrion.agent.host import build_host_app
 from agent_synedrion.agent.profile import build_profiles
 from agent_synedrion.chat import ask, fetch_leader_card
 from agent_synedrion.common.schemas import Price
-from agent_synedrion.config import ModelEntry, Settings, load_mode, load_role
+from agent_synedrion.config import ModelEntry, Settings, load_mode, load_roles
 from agent_synedrion.leader.client_pool import ClientPool
 from agent_synedrion.leader.modes.delegate import DelegateMode
 from agent_synedrion.leader.registry import Registry, RegistryEntry, build_registry
@@ -72,7 +72,7 @@ async def test_stopping_a_question_stops_every_agent(settings: Settings) -> None
     card = build_agent_card(profile, base_url=f"{settings.agent_host.base_url}/agents/a/")
     backend = _WorkersNeverFinish()
     config = load_mode(CONFIG / "modes", "delegate")
-    roles = {slot.role: load_role(CONFIG / "roles", slot.role) for slot in config.slots}
+    roles = load_roles(CONFIG / "roles")
 
     with serving(
         build_host_app({"a": (card, backend)}, token=TOKEN), port=settings.agent_host.port
