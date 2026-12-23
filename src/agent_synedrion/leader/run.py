@@ -9,13 +9,14 @@ is asked first if that may cost money and the one before didn't (ADR-0003, M4 am
 
 import asyncio
 import time
+from collections import Counter
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, replace
 from uuid import uuid4
 
 from agent_synedrion.common.schemas import Assignment, CallCost, CostReport
 from agent_synedrion.config import RoleConfig, Settings
-from agent_synedrion.leader.assignment import Slot, assign
+from agent_synedrion.leader.assignment import Slot, assign, listed_agents
 from agent_synedrion.leader.budget import Ledger
 from agent_synedrion.leader.client_pool import ClientPool, ClientReply
 from agent_synedrion.leader.conversation import Conversation
@@ -78,13 +79,32 @@ class QuestionRun:
 
     def assign(self, slots: Sequence[Slot]) -> list[Assignment]:
         """Picks an agent for each slot and adds them to the team."""
+        turns = Counter(seat.slot.role for seat in self._seats.values())
+        in_turn = []
+        for slot in slots:
+            in_turn.append(replace(slot, turn=turns[slot.role]))
+            turns[slot.role] += 1
         failed = [self._failed if slot.leads else set() for slot in slots]
-        assignments = self._pick(slots, failed)
+        assignments = self._pick(in_turn, failed)
         self.team.extend(assignments)
-        for slot, not_again, assignment in zip(slots, failed, assignments, strict=True):
+        for slot, not_again, assignment in zip(in_turn, failed, assignments, strict=True):
             conversation = self._conversation if slot.leads else Conversation(str(uuid4()))
             self._seats[slot.id] = _Seat(slot, conversation, not_again, assignment)
+            self._note_who_is_missing(slot, assignment)
         return assignments
+
+    def _note_who_is_missing(self, slot: Slot, assignment: Assignment) -> None:
+        """Tells the user if the agent whose turn it was can't do it (ADR-0004, M4.1)."""
+        listed = listed_agents(slot, self._settings.assignment, self._main_agent)
+        if not listed:
+            return
+        wanted = listed[slot.turn % len(listed)]
+        reason = self._registry.why_not(wanted, slot.requires)
+        note = (
+            f"{wanted} isn't available as {slot.role}, so {assignment.agent_id} does it. {reason}"
+        )
+        if reason and note not in self.notes:
+            self.notes.append(note)
 
     def _pick(self, slots: Sequence[Slot], failed: Sequence[set[str]]) -> list[Assignment]:
         """One agent per slot: none that failed there, or that the user doesn't want to pay."""

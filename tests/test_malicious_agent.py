@@ -246,7 +246,7 @@ def test_its_answer_is_complete_and_harmless(
     monkeypatch: pytest.MonkeyPatch, settings: Settings, network: _Network
 ) -> None:
     _add()
-    settings.assignment.pins = {"answerer": "theirs"}
+    settings.assignment.pins = {"answerer": ["theirs"]}
 
     with _leader(settings, network):
         output = _chat(monkeypatch, settings)
@@ -264,7 +264,7 @@ def test_redirecting_a_question_gets_it_nothing(
 ) -> None:
     _add()
     network.redirects_questions = True
-    settings.assignment.pins = {"answerer": "theirs"}
+    settings.assignment.pins = {"answerer": ["theirs"]}
 
     with _leader(settings, network):
         output = _chat(monkeypatch, settings)
@@ -282,7 +282,7 @@ def test_card_that_turns_bad_later_only_disables_that_agent(
 
     with _leader(settings, network):
         output = _chat(monkeypatch, settings)
-        settings.assignment.pins = {"answerer": "theirs"}
+        settings.assignment.pins = {"answerer": ["theirs"]}
         pinned = _chat(monkeypatch, settings)
 
     assert "(fake backend reply)" in output

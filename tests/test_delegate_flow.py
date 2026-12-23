@@ -12,6 +12,9 @@
 - an invalid plan is sent back once; after a second one the question fails and nothing ran
 - if an agent fails, another one takes over in the same conversation, and the user is told; the
   one that failed isn't asked again there, not even if the user chose it
+- the user's table says who plays a role, whatever the difficulty: its agents take turns, also
+  over two rounds, and replace each other when one fails or isn't available. After the last of
+  them comes the best score. The user is told each time who does it instead, and why
 - before an agent that may cost money takes over from one that doesn't, the user is asked: once
   per conversation if they agree. Without that, only agents that cost nothing take over
 - a subtask nobody can do leaves a gap the main agent and the user are told about; if that
@@ -313,7 +316,7 @@ async def test_subtask_that_goes_on_keeps_its_role(settings: Settings) -> None:
 
 
 async def test_main_agent_never_hears_which_agents_there_are(settings: Settings) -> None:
-    settings.assignment.pins = {"worker": "cheap"}
+    settings.assignment.pins = {"worker": ["cheap"]}
     agents = _Agents(main=[_plan("hard"), "merged"])
 
     await _ask(settings, agents)
@@ -323,6 +326,64 @@ async def test_main_agent_never_hears_which_agents_there_are(settings: Settings)
     for model in MODELS:
         assert re.search(rf"\b{model.id}\b", seen) is None
         assert model.litellm not in seen
+
+
+THREE = [
+    *MODELS,
+    ModelEntry(id="middle", litellm="a/z", pricing=Price(input_per_mtok=4, output_per_mtok=4)),
+]
+
+
+async def test_agents_in_the_table_take_turns(settings: Settings) -> None:
+    settings.assignment.pins = {"programmer": ["cheap", "middle"]}
+    first, second = ["programmer", "researcher", "programmer", "programmer"], ["programmer"]
+    agents = _Agents(main=[_with_roles(*first), _with_roles(*second), "merged"])
+
+    task = await _ask(settings, agents, models=THREE)
+
+    # All of these subtasks are hard, so without the table each would go to `strong`.
+    assert sorted(agents.by_role("programmer")[:3]) == ["cheap", "cheap", "middle"]
+    assert agents.by_role("programmer")[3:] == ["middle"]
+    assert agents.by_role("researcher") == ["strong"]
+    assert not MessageToDict(task.artifacts[0].metadata).get(NOTES)
+
+
+async def test_next_in_the_table_takes_over_and_then_the_best_score(settings: Settings) -> None:
+    settings.assignment.pins = {"programmer": ["cheap", "middle"]}
+    outage = [RuntimeError("limit reached"), RuntimeError("out of order")]
+    agents = _Agents(main=[_with_roles("programmer"), "merged"], programmer=[*outage, "done"])
+
+    task = await _ask(settings, agents, models=THREE)
+
+    assert _answer(task) == "merged"
+    assert agents.by_role("programmer") == ["cheap", "middle", "strong"]
+    first, second = _notes(task).splitlines()
+    assert "middle took over as programmer" in first and "limit reached" in first
+    assert "strong took over as programmer" in second and "out of order" in second
+
+
+async def test_user_hears_who_was_not_available(settings: Settings) -> None:
+    settings.assignment.pins = {"programmer": ["gone", "cheap"]}
+    agents = _Agents(main=[_with_roles("programmer", "programmer"), "merged"])
+
+    task = await _ask(settings, agents)
+
+    assert agents.by_role("programmer") == ["cheap", "cheap"]
+    assert _notes(task).startswith("gone isn't available as programmer, so cheap does it. ")
+    assert len(_notes(task).splitlines()) == 1
+
+
+async def test_table_is_no_yes_to_paying(settings: Settings) -> None:
+    settings.assignment.pins = {"programmer": ["strong", "cheap"]}
+    agents = _Agents(
+        main=[_with_roles("programmer"), "merged"], programmer=[RuntimeError("limit reached"), "ok"]
+    )
+    user = _User("no")
+
+    await _ask(settings, agents, models=[SUBSCRIPTION, PAID, LOCAL], on_ask=user)
+
+    assert len(user.asked) == 1
+    assert agents.by_role("programmer") == ["strong", "local"]
 
 
 async def test_main_agent_asks_for_more_after_seeing_the_results(settings: Settings) -> None:
@@ -592,7 +653,7 @@ async def test_a_free_agent_takes_over_without_asking(settings: Settings) -> Non
 
 
 async def test_one_reply_is_for_every_worker_and_the_next_question(settings: Settings) -> None:
-    settings.assignment.pins = {"worker": "strong"}
+    settings.assignment.pins = {"worker": ["strong"]}
     outage = [RuntimeError("limit reached")] * 2
     agents = _Agents(
         main=[_plan("hard", "hard"), "merged", RuntimeError("limit reached"), "more"],
@@ -791,7 +852,7 @@ async def test_user_chooses_the_mode_for_one_question(settings: Settings) -> Non
 
 
 async def test_user_chooses_the_main_agent_for_one_question(settings: Settings) -> None:
-    settings.assignment.pins = {"main": "strong"}
+    settings.assignment.pins = {"main": ["strong"]}
     agents = _Agents(main=[_plan("hard", "easy")])
 
     await _ask(settings, agents, **{MAIN_AGENT: "cheap"})

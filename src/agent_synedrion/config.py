@@ -19,6 +19,7 @@ from dotenv import dotenv_values
 from pydantic import (
     AfterValidator,
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     TypeAdapter,
@@ -101,8 +102,14 @@ class Limits(BaseModel):
     question_timeout_s: float = Field(gt=0, allow_inf_nan=False)
 
 
+def _as_list(value: Any) -> Any:
+    return [value] if isinstance(value, str) else value
+
+
 class AssignmentSettings(BaseModel):
-    """Weights for scoring agents (ADR-0004 §6). `pins` maps a role to an agent id."""
+    """Weights for scoring agents (ADR-0004 §6). `pins` is the user's own table: which agents
+    play a role, in this order. It may name a single one.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
@@ -110,7 +117,7 @@ class AssignmentSettings(BaseModel):
     diversity_weight: float
     prefers_weight: float
     tier_quality: dict[str, float]
-    pins: dict[str, str]
+    pins: dict[str, Annotated[list[str], BeforeValidator(_as_list), Field(min_length=1)]]
 
 
 class Settings(BaseModel):

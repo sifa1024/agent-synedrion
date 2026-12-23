@@ -2,8 +2,12 @@
 
 - a required label with no candidate stops with an actionable message
 - scarce slots are filled first
-- pins override scoring, but not a required label
-- an agent that failed in a slot isn't chosen for it again, pinned or not
+- the user's table (`pins`) comes before the score: one agent, or several that take turns in
+  that order. An agent that failed in a slot isn't chosen for it again: the next in the table is,
+  and after the last one the best score
+- the table doesn't override a required label or give work to an agent that isn't available. A
+  subtask then goes to the next one; a main agent the user chose is not replaced
+- an agent tagged with the role of a subtask is preferred for it
 - the same inputs always produce the same team (determinism)
 - with models from two providers, the team uses both (diversity)
 - price counts: relative to the dearest agent, 0 for local, highest for unknown
@@ -18,8 +22,8 @@ import pytest
 from a2a.types import AgentCapabilities, AgentCard, AgentExtension, AgentSkill
 
 from agent_synedrion.common.metadata import PRICING_EXTENSION_URI
-from agent_synedrion.config import Settings
-from agent_synedrion.leader.assignment import Slot, assign
+from agent_synedrion.config import Settings, SlotConfig
+from agent_synedrion.leader.assignment import Slot, assign, build_slot
 from agent_synedrion.leader.errors import AssignmentError
 from agent_synedrion.leader.registry import Registry, RegistryEntry
 
@@ -85,7 +89,7 @@ def test_scarce_slot_is_filled_first(settings: Settings) -> None:
 
 
 def test_pin_overrides_score(settings: Settings) -> None:
-    settings.assignment.pins["worker"] = "weak"
+    settings.assignment.pins["worker"] = ["weak"]
     agents = [_agent("strong", "tier:frontier", price=1), _agent("weak", "tier:fast", price=1)]
 
     [assignment] = assign([Slot(id="w", role="worker")], Registry(agents), settings.assignment)
@@ -96,7 +100,7 @@ def test_pin_overrides_score(settings: Settings) -> None:
 
 @pytest.mark.parametrize("pinned", [True, False])
 def test_failed_agent_is_not_chosen_again(settings: Settings, pinned: bool) -> None:
-    settings.assignment.pins = {"worker": "strong"} if pinned else {}
+    settings.assignment.pins = {"worker": ["strong"]} if pinned else {}
     agents = [_agent("strong", "tier:frontier", price=1), _agent("weak", "tier:fast", price=1)]
     slot = Slot(id="w", role="worker", failed=frozenset({"strong"}))
 
@@ -106,10 +110,58 @@ def test_failed_agent_is_not_chosen_again(settings: Settings, pinned: bool) -> N
 
 
 def test_pin_does_not_override_a_required_label(settings: Settings) -> None:
-    settings.assignment.pins["main"] = "plain"
-    slot = Slot(id="p", role="main", requires=("cap:json",))
+    settings.assignment.pins = {"main": ["plain"], "worker": ["plain"]}
+    agents = [_agent("plain"), _agent("json", "cap:json")]
+    main = Slot(id="m", role="main", requires=("cap:json",), leads=True)
+    worker = Slot(id="w", role="worker", requires=("cap:json",))
+
     with pytest.raises(AssignmentError, match="plain"):
-        _team([slot], [_agent("plain"), _agent("json", "cap:json")], settings)
+        _team([main], agents, settings)
+    assert _team([worker], agents, settings) == {"w": "json"}
+
+
+@pytest.mark.parametrize(
+    ("turn", "failed", "expected"),
+    [
+        (0, "", "b"),
+        (1, "", "a"),
+        (2, "", "c"),
+        (3, "", "b"),
+        (0, "b", "a"),  # the next one in the list
+        (3, "b", "a"),
+        (2, "c", "b"),  # after the last comes the first
+        (1, "ac", "b"),
+        (0, "abc", "best"),  # nobody left: the score decides
+    ],
+)
+def test_listed_agents_take_turns_and_replace_each_other(
+    settings: Settings, turn: int, failed: str, expected: str
+) -> None:
+    settings.assignment.pins["worker"] = ["b", "a", "gone", "c"]
+    agents = [_agent(name, "tier:fast", price=1) for name in "abc"]
+    agents += [_agent("best", "tier:frontier", price=1), _agent("gone", available=False)]
+    slot = Slot(id="w", role="worker", turn=turn, failed=frozenset(failed))
+
+    [assignment] = assign([slot], Registry(agents), settings.assignment)
+
+    assert (assignment.agent_id, assignment.pinned) == (expected, expected != "best")
+
+
+def test_nobody_listed_is_available(settings: Settings) -> None:
+    settings.assignment.pins = {"main": ["gone", "away"], "worker": ["gone", "away"]}
+    agents = [_agent("gone", available=False), _agent("away", available=False), _agent("here")]
+
+    assert _team([Slot(id="w", role="worker")], agents, settings) == {"w": "here"}
+    with pytest.raises(AssignmentError, match="'gone' or 'away' as main"):
+        _team([Slot(id="m", role="main", leads=True)], agents, settings)
+
+
+def test_agent_tagged_with_the_role_is_preferred(settings: Settings) -> None:
+    config = SlotConfig(role="worker", count="per_subtask", requires=[], prefers=[])
+    agents = [_agent("a"), _agent("b", "role:researcher")]
+
+    assert _team([build_slot(config, role="researcher")], agents, settings) == {"researcher-1": "b"}
+    assert _team([build_slot(config, role="programmer")], agents, settings) == {"programmer-1": "a"}
 
 
 def test_same_inputs_same_team(settings: Settings) -> None:
@@ -142,7 +194,7 @@ def test_team_spreads_across_providers(settings: Settings) -> None:
     ids=["half-the-dearest", "local", "labelled-local-by-user", "unknown", "invalid"],
 )
 def test_cost_term(settings: Settings, agent: RegistryEntry, expected: float) -> None:
-    settings.assignment.pins["worker"] = "x"
+    settings.assignment.pins["worker"] = ["x"]
     registry = Registry([agent, _agent("dearest", "tier:frontier", price=10)])
 
     [assignment] = assign([Slot(id="w", role="worker")], registry, settings.assignment)
@@ -164,7 +216,7 @@ def test_external_agent_leads_once_its_model_is_named(settings: Settings) -> Non
     unknown = _external("theirs", model=None)
     assert _team(slots, [own, unknown], settings) == {"p": "own", "w": "theirs"}
 
-    settings.assignment.pins = {"main": "theirs"}
+    settings.assignment.pins = {"main": ["theirs"]}
     assert _team(slots, [own, unknown], settings)["p"] == "theirs"
 
 

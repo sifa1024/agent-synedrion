@@ -5,7 +5,7 @@
 3. score = Q(tier) - cost_weight * cost + diversity_weight * diversity
            + prefers_weight * prefers_matched
    Q(tier) is left out for an easy subtask.
-4. Apply user pins first; deterministic tie-break by agent id.
+4. The user's table (`pins`) comes before the score; deterministic tie-break by agent id.
 5. Return assignments with their score breakdown.
 
 Deferred to V2: effort presets (tier_preferred term), conflict / reuse / capacity rules.
@@ -30,6 +30,7 @@ class Slot:
     prefers: tuple[str, ...] = ()
     easy: bool = False  # quality doesn't count, so a cheap agent wins (ADR-0004, M4)
     leads: bool = False  # the main agent's: in the conversation with the user (ADR-0001)
+    turn: int = 0  # how many slots of this role were filled before it: who is next in the table
     failed: frozenset[str] = frozenset()  # agents that could not do it
 
 
@@ -70,21 +71,35 @@ def _relative_costs(entries: Sequence[RegistryEntry]) -> dict[str, float]:
     return costs
 
 
-def _candidates(slot: Slot, registry: Registry, pinned: str | None) -> list[RegistryEntry]:
-    """The agents that may fill `slot`, never empty. A pin narrows them to one."""
+def listed_agents(
+    slot: Slot, settings: AssignmentSettings, main_agent: str | None
+) -> Sequence[str]:
+    """The agents the user wants in `slot`, in order. Empty if they left it open."""
+    return [main_agent] if slot.leads and main_agent else settings.pins.get(slot.role, [])
+
+
+def _candidates(slot: Slot, registry: Registry, listed: Sequence[str]) -> list[RegistryEntry]:
+    """The agents that may fill `slot`, never empty. Only one if the user `listed` any that can:
+    the one whose turn it is, or the next after it that hasn't failed.
+    """
     if not registry.available():
         reasons = "; ".join(f"{e.id}: {e.unavailable_reason}" for e in registry.all())
         raise AssignmentError(f"no agent is available ({reasons or 'none are configured'})")
 
-    candidates = [e for e in registry.candidates(list(slot.requires)) if e.id not in slot.failed]
-    if pinned is not None:
-        candidates = [entry for entry in candidates if entry.id == pinned]
-        if not candidates:
-            raise AssignmentError(
-                f"you chose {pinned!r} as {slot.role} (`--main` or assignment.pins), but it is "
-                "not available or lacks a required label"
-            )
-    elif slot.leads and candidates:
+    able = {entry.id: entry for entry in registry.candidates(list(slot.requires))}
+    usable = [able[agent_id] for agent_id in listed if agent_id in able]
+    first = slot.turn % max(len(usable), 1)
+    for entry in usable[first:] + usable[:first]:
+        if entry.id not in slot.failed:
+            return [entry]
+    if slot.leads and listed and not usable:
+        raise AssignmentError(
+            f"you chose {' or '.join(map(repr, listed))} as {slot.role} (`--main` or "
+            "assignment.pins), but it is not available or lacks a required label"
+        )
+
+    candidates = [entry for entry in able.values() if entry.id not in slot.failed]
+    if slot.leads and candidates:
         candidates = [entry for entry in candidates if entry.can_lead]
         if not candidates:
             raise AssignmentError(
@@ -111,11 +126,8 @@ def assign(
     question before; `main_agent` fills every slot that leads, whatever the settings say. An
     agent that failed in a slot isn't chosen for it again, not even if the user chose it.
     """
-    pins: dict[str, str | None] = {}
-    for slot in slots:
-        pin = main_agent if slot.leads and main_agent else settings.pins.get(slot.role)
-        pins[slot.id] = None if pin in slot.failed else pin
-    candidates = {slot.id: _candidates(slot, registry, pins[slot.id]) for slot in slots}
+    listed = {slot.id: listed_agents(slot, settings, main_agent) for slot in slots}
+    candidates = {slot.id: _candidates(slot, registry, listed[slot.id]) for slot in slots}
     costs = _relative_costs(registry.available())
     providers_used = {
         entry.provider for member in team if (entry := registry.by_id(member.agent_id))
@@ -139,7 +151,7 @@ def assign(
             slot_id=slot.id,
             role=slot.role,
             agent_id=agent_id,
-            pinned=pins[slot.id] is not None,
+            pinned=agent_id in listed[slot.id],
             score=-negative_score,
             terms=terms,
         )
