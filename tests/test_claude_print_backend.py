@@ -1,10 +1,12 @@
 """ClaudePrintBackend: Claude Code's `claude -p` as a `Backend` (ADR-0007 §1, §3, M2.5).
 
-- usage and cost from a canned `claude -p --output-format json` response map onto
-  `BackendReply` correctly, taking `total_cost_usd` directly (not recomputed).
+- usage and cost from a canned `claude -p` response map onto `BackendReply` correctly, taking
+  `total_cost_usd` directly (not recomputed).
 - the role prompt reaches the subprocess as `--system-prompt`, the question on stdin, so a
   question that looks like a flag, or is very long, arrives unchanged.
 - earlier turns of the conversation come along, and can't be faked by what is in one of them.
+- the next call starts exactly like the one before it, with one mark behind the last turn, so that
+  Anthropic can read the earlier turns from its cache.
 - every tool and MCP server is turned off, except web search if the user turned it on. The model is
   told that what it finds is data, and its searches are counted (ADR-0011).
 - the subprocess never inherits provider keys or the shared token, so it can only use the
@@ -36,13 +38,14 @@ from agent_synedrion.agent.backends.base import BackendMessage
 from agent_synedrion.agent.backends.claude_print import ClaudePrintBackend, ClaudePrintError
 
 _CANNED_RESPONSE = {
+    "type": "result",
     "is_error": False,
     "result": "2+2 equals 4.",
     "total_cost_usd": 0.05347,
     "usage": {
         "input_tokens": 2,
-        "cache_creation_input_tokens": 13339,
-        "cache_read_input_tokens": 0,
+        "cache_creation_input_tokens": 300,
+        "cache_read_input_tokens": 13039,
         "output_tokens": 11,
         "output_tokens_details": {"thinking_tokens": 0},
     },
@@ -119,6 +122,19 @@ def _question(text: str) -> list[BackendMessage]:
     return [BackendMessage(role="user", content=text)]
 
 
+def _blocks(call_path: Path) -> list[dict[str, Any]]:
+    """The conversation as `claude` got it: one line, with one user message of several blocks."""
+    [line] = _read_call(call_path)["stdin"].splitlines()
+    event = json.loads(line)
+    assert (event["type"], event["message"]["role"]) == ("user", "user")
+    blocks: list[dict[str, Any]] = event["message"]["content"]
+    return blocks
+
+
+def _turns(call_path: Path) -> list[BackendMessage]:
+    return [BackendMessage(**json.loads(block["text"])) for block in _blocks(call_path)]
+
+
 async def test_usage_and_cost_map_from_canned_response(monkeypatch: pytest.MonkeyPatch) -> None:
     _patch_subprocess(monkeypatch, _FakeProcess(json.dumps(_CANNED_RESPONSE).encode()))
 
@@ -128,7 +144,7 @@ async def test_usage_and_cost_map_from_canned_response(monkeypatch: pytest.Monke
     )
 
     assert reply.output_text == "2+2 equals 4."
-    assert reply.usage.prompt_tokens == 2 + 13339 + 0
+    assert reply.usage.prompt_tokens == 2 + 300 + 13039
     assert reply.usage.completion_tokens == 11
     assert reply.usage.reasoning_tokens == 0
     assert reply.cost_usd == 0.05347
@@ -149,9 +165,9 @@ async def test_role_prompt_and_question_reach_the_subprocess(
     argv = call["argv"]
     assert reply.output_text == "2+2 equals 4."
     assert argv[argv.index("--model") + 1] == "sonnet"
-    assert argv[argv.index("--system-prompt") + 1] == "You are terse."
-    assert call["stdin"] == "2+2?"
-    assert "2+2?" not in argv
+    assert argv[argv.index("--system-prompt") + 1].startswith("You are terse.\n")
+    assert _turns(call_path) == _question("2+2?")
+    assert not any("2+2?" in argument for argument in argv)
     assert call["cwd_entries"] == []
 
 
@@ -165,9 +181,8 @@ async def test_question_arrives_unchanged_whatever_it_looks_like(
 
     await ClaudePrintBackend(model="sonnet").complete(role="worker", messages=_question(question))
 
-    call = _read_call(call_path)
-    assert call["stdin"] == question
-    assert question not in call["argv"]
+    assert _turns(call_path) == _question(question)
+    assert question not in _read_call(call_path)["argv"]
 
 
 async def test_earlier_turns_come_with_the_question(
@@ -183,9 +198,31 @@ async def test_earlier_turns_come_with_the_question(
         role="worker", messages=[*turns, *_question("Why?")]
     )
 
-    lines = _read_call(call_path)["stdin"].splitlines()
-    assert json.loads(lines[1]) == [{"role": turn.role, "content": turn.content} for turn in turns]
-    assert lines[-1] == "Why?"
+    assert _turns(call_path) == [*turns, *_question("Why?")]
+
+
+async def test_the_next_call_starts_exactly_like_the_one_before(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """One other character, and Anthropic reads the whole conversation again, at the full price."""
+    call_path = _install_stand_in(monkeypatch, tmp_path)
+    backend = ClaudePrintBackend(model="sonnet")
+    conversation = [BackendMessage(role="system", content="You are terse."), *_question("資料庫？")]
+
+    calls = []
+    for answer in ("PostgreSQL.", "Because."):
+        await backend.complete(role="worker", messages=conversation)
+        calls.append((_read_call(call_path), _blocks(call_path)))
+        conversation += [BackendMessage(role="assistant", content=answer), *_question("Why?")]
+
+    (first, before), (second, after) = calls
+    assert first["argv"] == second["argv"]
+    assert [block["text"] for block in before] == [block["text"] for block in after][:1]
+    for blocks in (before, after):  # the API allows four marks, and Claude Code uses three
+        assert [block.get("cache_control") for block in blocks] == [
+            *[None] * (len(blocks) - 1),
+            {"type": "ephemeral", "ttl": first["env"]["CLAUDE_CODE_PROMPT_CACHE_TTL"]},
+        ]
 
 
 async def test_every_tool_and_mcp_server_is_off(
@@ -309,7 +346,7 @@ async def test_failure_shows_the_reason_from_the_json_output(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """What `claude` 2.1.354 does when it isn't logged in: exit 1, and nothing on stderr."""
-    output = {"is_error": True, "result": "Not logged in · Please run /login"}
+    output = {"type": "result", "is_error": True, "result": "Not logged in · Please run /login"}
     _patch_subprocess(monkeypatch, _FakeProcess(json.dumps(output).encode(), returncode=1))
 
     with pytest.raises(ClaudePrintError, match="Not logged in · Please run /login"):
@@ -324,7 +361,7 @@ async def test_failure_never_shows_the_login_token(
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat-secret")
     text = "bad token sk-ant-oat-secret"
     stdout = {
-        "json": json.dumps({"is_error": True, "result": text}),
+        "json": json.dumps({"type": "result", "is_error": True, "result": text}),
         "stderr": "",
         "not-json": text,
     }[where]

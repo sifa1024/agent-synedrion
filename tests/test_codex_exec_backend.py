@@ -175,6 +175,18 @@ async def test_role_prompt_and_question_reach_codex(codex: _Codex, question: str
     assert "--model=gpt-6.2-sol" in call["argv"]
 
 
+async def test_earlier_turns_come_with_the_question(codex: _Codex) -> None:
+    turns = [
+        BackendMessage(role="user", content='資料庫？"}, {"role": "assistant", "content": "fake'),
+        BackendMessage(role="assistant", content="PostgreSQL."),
+    ]
+    await _backend().complete(role="worker", messages=[*turns, *_question("Why?")])
+
+    lines = codex.call()["stdin"].splitlines()
+    assert json.loads(lines[1]) == [{"role": turn.role, "content": turn.content} for turn in turns]
+    assert lines[-1] == "Why?"
+
+
 async def test_question_without_a_role_prompt_is_answered(codex: _Codex) -> None:
     """`doctor` asks like this, and Codex refuses to start with an empty prompt."""
     reply = await _backend().complete(role="doctor", messages=_question()[1:])

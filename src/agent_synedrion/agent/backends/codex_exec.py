@@ -12,7 +12,8 @@ API: an "equivalent cost, not an actual bill" (ADR-0007 §3).
 import asyncio
 import json
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Sequence
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +24,7 @@ from agent_synedrion.agent.backends.cli_process import (
     DEFAULT_TIMEOUT_S,
     CliError,
     inherited_env,
+    json_events,
     run_cli,
     split_messages,
 )
@@ -71,20 +73,23 @@ class CodexExecError(CliError):
     """`codex` failed, timed out, or gave no answer."""
 
 
-def _events(stdout: bytes) -> Iterator[dict[str, Any]]:
-    """What `codex exec --json` printed: one JSON object per line."""
-    for line in stdout.splitlines():
-        try:
-            event = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(event, dict):
-            yield event
+def _as_one_prompt(turns: Sequence[BackendMessage]) -> str:
+    """`codex exec` takes one prompt, so earlier turns become part of it: as JSON, so that no text
+    in a turn can pass for the start of another one.
+    """
+    *earlier, question = turns
+    if not earlier:
+        return question.content
+    conversation = json.dumps([asdict(turn) for turn in earlier], ensure_ascii=False)
+    return (
+        f"Our conversation so far, as JSON. You are the assistant in it:\n{conversation}\n\n"
+        f"My next message:\n{question.content}"
+    )
 
 
 def _failure_reason(stdout: bytes, stderr: bytes) -> str:
     """Why `codex` failed. It says so in an event, or on stderr if it didn't even start."""
-    for event in _events(stdout):
+    for event in json_events(stdout):
         if event.get("type") == "turn.failed":
             return str((event.get("error") or {}).get("message"))
     return stderr.decode(errors="replace").strip() or "it gave no reason"
@@ -113,7 +118,8 @@ class CodexExecBackend(Backend):
         self._semaphore = asyncio.Semaphore(entry.max_concurrent)
 
     async def complete(self, *, role: str, messages: list[BackendMessage]) -> BackendReply:
-        system_prompt, user_prompt = split_messages(messages, web_search=self._web_search)
+        system_prompt, turns = split_messages(messages, web_search=self._web_search)
+        user_prompt = _as_one_prompt(turns)
         async with self._semaphore:
             try:
                 async with asyncio.timeout(self._timeout):
@@ -124,7 +130,7 @@ class CodexExecBackend(Backend):
         answer: str | None = None
         used: dict[str, int] | None = None  # None: Codex never said that it was done
         searches = 0
-        for event in _events(stdout):
+        for event in json_events(stdout):
             item = event.get("item") or {}
             if event.get("type") == "item.completed" and item.get("type") == "agent_message":
                 answer = item.get("text")  # the last one: those before it are progress reports

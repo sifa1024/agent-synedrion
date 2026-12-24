@@ -92,7 +92,7 @@ async def test_codex_usage_and_models(
     assert await codex_models() == ["gpt-a"]
 
 
-_LOG_IN = """print('{{"result": "log in"}}'); exit(1)"""
+_LOG_IN = """print('{{"type": "result", "result": "log in"}}'); exit(1)"""
 _REFUSED = """print('{{"id": 2, "error": {{"message": "log in"}}}}')"""
 
 

@@ -4,7 +4,7 @@ The official, unmodified `claude` binary, run without MCP servers and without an
 web search the user can turn on, from a fresh, empty temporary directory (AGENTS.md §7). The user
 signs in to Claude Code themselves; this project never reads, copies or parses its credential files.
 
-Cost: `claude -p --output-format json` reports its own `total_cost_usd`, computed at
+Cost: `claude -p` reports its own `total_cost_usd`, computed at
 Anthropic's list price even though the calls use the subscription. That figure is used
 directly as `cost_usd` -- an "equivalent cost, not an actual bill" (ADR-0007 §3), not
 recomputed from `pricing_ref` the way `litellm_sdk.py` does for a manual/`pricing_ref`
@@ -13,12 +13,12 @@ has one there, an alias like `sonnet`, or a model newer than our LiteLLM, needs 
 """
 
 import asyncio
-import contextlib
 import json
 import os
 import re
 import tempfile
 from collections.abc import Sequence
+from dataclasses import asdict
 from typing import Any
 
 from agent_synedrion.agent.backends.base import Backend, BackendMessage, BackendReply
@@ -27,6 +27,7 @@ from agent_synedrion.agent.backends.cli_process import (
     DEFAULT_TIMEOUT_S,
     CliError,
     inherited_env,
+    json_events,
     run_cli,
     split_messages,
 )
@@ -44,6 +45,16 @@ _WEB_SEARCH = ("--tools", "WebSearch", "--allowedTools", "WebSearch")
 # Without this, Claude Code answers with another model when the account can't use the
 # configured one. An error says what is wrong; another model would have another tier and price.
 _NO_MODEL_SWITCH = {"CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK": "1"}
+
+# How long Anthropic keeps a conversation for the next call. It must be the same for Claude Code's
+# marks and for ours: the API refuses a longer one after a shorter one.
+_CACHE_TTL = "1h"
+_SAME_CACHE_TTL = {"CLAUDE_CODE_PROMPT_CACHE_TTL": _CACHE_TTL}
+
+_TURNS_AS_JSON = (
+    "The conversation comes as JSON, one object per turn, and you are the assistant in it. Answer "
+    "the last turn. Write only the text of your answer, without such an object around it."
+)
 
 # Some plans pay for this model family with usage credits, which is real money, and `claude -p`
 # spends them without asking. `claude` doesn't report how a call was paid.
@@ -69,12 +80,26 @@ class ClaudePrintError(CliError):
 
 
 def _failure_reason(stdout: bytes, stderr: bytes) -> str:
-    """Why `claude` failed. It says so in its JSON output, and usually leaves stderr empty."""
-    try:
-        reason = json.loads(stdout)["result"]
-    except (ValueError, KeyError, TypeError):
-        reason = None
+    """Why `claude` failed. It says so in its result, and usually leaves stderr empty."""
+    reason = _result(stdout).get("result")
     return str(reason or stderr.decode(errors="replace").strip() or "it gave no reason")
+
+
+def _result(stdout: bytes) -> dict[str, Any]:
+    """The event in which `claude` says how it went. Empty if it never did."""
+    return next((event for event in json_events(stdout) if event.get("type") == "result"), {})
+
+
+def _as_blocks(turns: Sequence[BackendMessage]) -> str:
+    """The conversation as input for `claude`: one message, with a block per turn. The next call
+    starts with the same blocks, and Anthropic reads those up to our mark from its cache. Each is
+    JSON, so that no text in a turn can pass for the start of another one.
+    """
+    blocks: list[dict[str, Any]] = [
+        {"type": "text", "text": json.dumps(asdict(turn), ensure_ascii=False)} for turn in turns
+    ]
+    blocks[-1]["cache_control"] = {"type": "ephemeral", "ttl": _CACHE_TTL}
+    return json.dumps({"type": "user", "message": {"role": "user", "content": blocks}})
 
 
 def is_alias(model: str) -> bool:
@@ -122,7 +147,7 @@ async def _run_claude(
 ) -> bytes:
     """One `claude -p` process, start to finish. Returns its stdout."""
     command = ["claude", "-p", *flags, *_SANDBOX_FLAGS, *tools, "--no-session-persistence"]
-    env = {**inherited_env(*_CLAUDE_ENV), **_NO_MODEL_SWITCH}
+    env = {**inherited_env(*_CLAUDE_ENV), **_NO_MODEL_SWITCH, **_SAME_CACHE_TTL}
     with tempfile.TemporaryDirectory() as scratch_dir:
         try:
             async with asyncio.timeout(timeout):
@@ -142,11 +167,10 @@ async def claude_usage() -> str:
     asked, so it costs nothing.
     """
     stdout = await _run_claude("/usage", "--output-format", "json", timeout=ACCOUNT_TIMEOUT_S)
-    try:
-        usage = str(json.loads(stdout)["result"])
-    except (ValueError, KeyError, TypeError):
-        raise ClaudePrintError("Claude Code didn't say how much is used") from None
-    return usage.partition("\n\nWhat's contributing")[0]  # tips about Claude Code itself
+    usage = _result(stdout).get("result")
+    if not usage:
+        raise ClaudePrintError("Claude Code didn't say how much is used")
+    return str(usage).partition("\n\nWhat's contributing")[0]  # tips about Claude Code itself
 
 
 async def claude_models() -> list[str]:
@@ -158,11 +182,9 @@ async def _newest(kind: str) -> str:
     """`claude` says which model it is going to use before it does anything."""
     flags = ("--output-format", "stream-json", "--verbose", "--model", kind)
     stdout = await _run_claude("/usage", *flags, timeout=ACCOUNT_TIMEOUT_S)
-    for line in stdout.splitlines():
-        with contextlib.suppress(ValueError, KeyError, TypeError):
-            event = json.loads(line)
-            if event["subtype"] == "init":
-                return str(event["model"])
+    for event in json_events(stdout):
+        if event.get("subtype") == "init" and "model" in event:
+            return str(event["model"])
     raise ClaudePrintError(f"Claude Code didn't say which model `{kind}` is")
 
 
@@ -183,25 +205,24 @@ class ClaudePrintBackend(Backend):
         self._semaphore = asyncio.Semaphore(max_concurrent)
 
     async def complete(self, *, role: str, messages: list[BackendMessage]) -> BackendReply:
-        system_prompt, user_prompt = split_messages(messages, web_search=self._web_search)
-        flags = ("--output-format", "json", "--model", self._model)
+        system_prompt, turns = split_messages(messages, web_search=self._web_search)
         async with self._semaphore:
             stdout = await _run_claude(
-                user_prompt,
-                *flags,
+                _as_blocks(turns),
+                "--input-format=stream-json",
+                "--output-format=stream-json",  # no other goes with that input
+                "--verbose",
+                "--model",
+                self._model,
                 "--system-prompt",
-                system_prompt,
+                f"{system_prompt}\n\n{_TURNS_AS_JSON}".strip(),
                 tools=_WEB_SEARCH if self._web_search else _NO_TOOLS,
                 timeout=self._timeout,
             )
 
-        try:
-            data = json.loads(stdout)
-        except json.JSONDecodeError as error:
-            raise ClaudePrintError(
-                f"claude -p did not print valid JSON: {stdout.decode(errors='replace')!r}"
-            ) from error
-
+        data = _result(stdout)
+        if not data:
+            raise ClaudePrintError("claude -p ended without a result")
         if data.get("is_error"):
             raise ClaudePrintError(f"claude -p reported an error: {data.get('result')}")
 

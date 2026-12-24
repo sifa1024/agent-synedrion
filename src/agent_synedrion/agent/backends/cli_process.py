@@ -7,8 +7,9 @@ import contextlib
 import json
 import os
 import signal
-from collections.abc import AsyncIterator, Mapping, Sequence
-from dataclasses import asdict, dataclass
+from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any
 
 from agent_synedrion.agent.backends.base import BackendMessage
 
@@ -68,22 +69,25 @@ _CAN_SEARCH = (
 )
 
 
-def split_messages(messages: Sequence[BackendMessage], *, web_search: bool) -> tuple[str, str]:
-    """(system prompt, user prompt). A CLI takes one prompt, so earlier turns become part of it:
-    as JSON, so that no text in a turn can pass for the start of another one.
-    """
+def split_messages(
+    messages: Sequence[BackendMessage], *, web_search: bool
+) -> tuple[str, list[BackendMessage]]:
+    """(system prompt, turns of the conversation). A CLI takes them in different ways."""
     system_parts = [message.content for message in messages if message.role == "system"]
     if web_search:  # a part of the agent, not of its role (ADR-0011)
         system_parts.append(_CAN_SEARCH)
-    *earlier, question = [message for message in messages if message.role != "system"]
-    prompt = question.content
-    if earlier:
-        turns = json.dumps([asdict(turn) for turn in earlier], ensure_ascii=False)
-        prompt = (
-            f"Our conversation so far, as JSON. You are the assistant in it:\n{turns}\n\n"
-            f"My next message:\n{prompt}"
-        )
-    return "\n".join(system_parts), prompt
+    return "\n".join(system_parts), [turn for turn in messages if turn.role != "system"]
+
+
+def json_events(stdout: bytes) -> Iterator[dict[str, Any]]:
+    """What a CLI printed while it worked: one JSON object per line."""
+    for line in stdout.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict):
+            yield event
 
 
 @contextlib.asynccontextmanager

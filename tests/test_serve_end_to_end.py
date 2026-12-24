@@ -41,14 +41,15 @@ pytestmark = pytest.mark.skipif(not _PROC.is_dir(), reason="inspects processes t
 
 _STAND_IN = """#!{python}
 import json, os, sys, time
-question = sys.stdin.read()
+question = json.loads(json.loads(sys.stdin.read())["message"]["content"][-1]["text"])["content"]
 if "break" in question:
     sys.exit("simulated failure")
 if "hang" in question:
     open({pid_path!r}, "w").write(str(os.getpid()))
     time.sleep(60)
 usage = {{"input_tokens": 7, "output_tokens": 3}}
-print(json.dumps({{"result": "echo " + question, "total_cost_usd": 0.01, "usage": usage}}))
+print(json.dumps({{"type": "result", "result": "echo " + question, "total_cost_usd": 0.01,
+                  "usage": usage}}))
 """
 
 

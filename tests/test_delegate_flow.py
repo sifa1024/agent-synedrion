@@ -29,6 +29,8 @@
 - agents remember: a follow-up question is sent alone, and is seen with what came before it. An
   agent that joins, an external one too, is told once what it missed; parallel workers see only
   their own part
+- whatever the main agent is called for, it sees all of the call before it, unchanged, and then
+  what is new: only so can its provider read the earlier part from a cache (ADR-0007)
 - subtasks stop before the budget cap, so that there can still be an answer; if the main agent
   can't give one, the user gets each result in full
 - an answer that the main agent wants checked, or the user, goes to a verifier: somebody else if
@@ -146,7 +148,7 @@ class _Agents:
         self.billed = billed
         self.calls: list[tuple[str, str, str]] = []  # agent, role, text
         self.sent: list[str] = []  # the message of each call, without what was said before
-        self.prompts: dict[str, str] = {}  # what each role was told to be
+        self.prompts: dict[str, list[str]] = {}  # what each role was told to be, for each call
         self.running = self.most_at_once = 0
 
     def backend(self, agent_id: str) -> Backend:
@@ -156,7 +158,7 @@ class _Agents:
             async def complete(self, *, role: str, messages: list[BackendMessage]) -> BackendReply:
                 text = "\n".join(message.content for message in messages[1:])  # all it sees
                 agents.sent.append(messages[-1].content)
-                agents.prompts[role] = messages[0].content
+                agents.prompts.setdefault(role, []).append(messages[0].content)
                 agents.calls.append((agent_id, role, text))
                 agents.running += 1
                 agents.most_at_once = max(agents.most_at_once, agents.running)
@@ -297,8 +299,10 @@ async def test_worker_gets_the_prompt_of_its_role(settings: Settings) -> None:
 
     assert _answer(task) == "merged"
     assert [role for _agent_id, role, _text in agents.calls].count("worker") == 0
-    assert "Clearly mark every step that overwrites or deletes data" in agents.prompts["programmer"]
-    assert "Keep apart what is certain and what must be verified" in agents.prompts["researcher"]
+    assert (
+        "Clearly mark every step that overwrites or deletes data" in agents.prompts["programmer"][0]
+    )
+    assert "Keep apart what is certain and what must be verified" in agents.prompts["researcher"][0]
     assert _notes(task) == ""
 
 
@@ -329,7 +333,7 @@ async def test_main_agent_never_hears_which_agents_there_are(settings: Settings)
 
     await _ask(settings, agents)
 
-    seen = "\n".join([agents.prompts["main"], *agents.texts("main")])
+    seen = "\n".join([*agents.prompts["main"], *agents.texts("main")])
     assert "- programmer: " in seen
     for model in MODELS:
         assert re.search(rf"\b{model.id}\b", seen) is None
@@ -706,6 +710,19 @@ async def test_follow_up_question_knows_the_answer_before_it(
     text = agents.texts("main")[-1]
     assert text.index("first?") < text.index("the answer") < text.index("and then?")
     assert "first?" not in agents.sent[-1]  # the agents remember it, the leader didn't say it again
+
+
+async def test_each_call_of_the_main_agent_starts_with_the_one_before(settings: Settings) -> None:
+    replies = [_plan("easy", "hard"), _send_back((1, "wrong sum")), DRAFT, "repaired", "more"]
+    agents = _Agents(main=[*replies], verifier=["a step is missing"])
+
+    await _ask(settings, agents, questions=["first?", "and then?"])
+
+    seen = agents.texts("main")
+    assert len(seen) == len(replies)
+    for before, reply, after in zip(seen, replies, seen[1:], strict=False):
+        assert after.startswith(f"{before}\n{reply}\n")
+    assert len(set(agents.prompts["main"])) == 1
 
 
 async def test_parallel_workers_only_see_their_own_part(settings: Settings) -> None:
