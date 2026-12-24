@@ -6,6 +6,8 @@ Every key is namespaced `agent_synedrion.*` so it never collides with other A2A 
 - agent_synedrion.role_prompt     role prompt sent by the leader
 - agent_synedrion.deadline        when the leader stops waiting, as Unix time; the agent stops
                                   then too, retries and queued calls included (ADR-0003)
+- agent_synedrion.keep_until      when the agent can forget this conversation, as Unix time; left
+                                  out for the one with the user, which has no end (ADR-0001)
 - agent_synedrion.mode            the mode the user wants for this question (ADR-0005)
 - agent_synedrion.main_agent      the agent the user wants as the main agent (ADR-0001)
 - agent_synedrion.budget_usd      the most the user wants this question to cost (ADR-0003)
@@ -27,6 +29,7 @@ Secrets never go into metadata.
 ROLE = "agent_synedrion.role"
 ROLE_PROMPT = "agent_synedrion.role_prompt"
 DEADLINE = "agent_synedrion.deadline"
+KEEP_UNTIL = "agent_synedrion.keep_until"
 MODE = "agent_synedrion.mode"
 MAIN_AGENT = "agent_synedrion.main_agent"
 BUDGET = "agent_synedrion.budget_usd"

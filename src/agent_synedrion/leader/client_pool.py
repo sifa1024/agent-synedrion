@@ -26,6 +26,7 @@ from agent_synedrion.common.metadata import (
     COST_USD,
     DEADLINE,
     INSTEAD_OF,
+    KEEP_UNTIL,
     MODEL,
     ROLE,
     ROLE_PROMPT,
@@ -148,11 +149,13 @@ class ClientPool:
         text: str,
         timeout: float,  # noqa: ASYNC109 -- the leader sets this per call (ADR-0003 §4-§5)
         question_deadline: float = math.inf,
+        keep_until: float | None = None,
         on_turn: Callable[[], Awaitable[None]] = _nothing,
     ) -> ClientReply:
         """`context_id` is the conversation to go on with. `question_deadline` is a Unix time: when
-        the whole question is stopped, which can be before `timeout` is over. `on_turn` runs right
-        before the call is sent; if it raises, nothing is sent and the error is the caller's.
+        the whole question is stopped, which can be before `timeout` is over. `keep_until`: when the
+        agent can forget the conversation; None: never. `on_turn` runs right before the call is
+        sent; if it raises, nothing is sent and the error is the caller's.
         """
         entry = self._registry.by_id(agent_id)
         if entry is None or not entry.available or entry.card is None:
@@ -160,14 +163,20 @@ class ClientPool:
 
         async with self._semaphore(entry):
             await on_turn()
-            deadline = min(time.time() + timeout, question_deadline)
+            metadata: dict[str, str | float] = {
+                ROLE: role,
+                ROLE_PROMPT: role_prompt,
+                DEADLINE: min(time.time() + timeout, question_deadline),
+            }
+            if keep_until is not None:
+                metadata[KEEP_UNTIL] = keep_until
             try:
                 async with asyncio.timeout(timeout):
                     return await self._send_once(
                         entry,
                         text=text,
                         context_id=context_id,
-                        metadata={ROLE: role, ROLE_PROMPT: role_prompt, DEADLINE: deadline},
+                        metadata=metadata,
                     )
             except TimeoutError:
                 return _unavailable(f"{agent_id} did not respond within {timeout:g}s")

@@ -222,6 +222,7 @@ class QuestionRun:
                 text=conversation.message_for(memory, text),
                 timeout=self._settings.limits.subtask_timeout_s,
                 question_deadline=self._deadline,
+                keep_until=None if seat.slot.leads else self._deadline,
                 on_turn=start,
             )
             counts_towards_cap = reply.counts_towards_cap
