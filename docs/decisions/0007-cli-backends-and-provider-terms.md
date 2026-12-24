@@ -315,3 +315,43 @@ The same interface lists the models the login offers. How both are used is in AD
 
 With `tools: [web-search]` a CLI runs with exactly one tool, web search at the provider. Everything
 else in this ADR about tools and files stays. The flags, what was tried and why are in ADR-0011.
+
+## Amendment (2026-12-24, M4.8: earlier turns come from the cache)
+
+A model reads the whole conversation again on every call. Anthropic keeps what it read for a while,
+and reading that back is far cheaper (for Sonnet 5.6 a twentieth), but only up to the first character
+that differs, and only if an earlier call put a mark there. Until now no call could read anything back:
+
+- the first question was sent as it is, the second call began with "Our conversation so far, as JSON";
+- Claude Code puts its last mark behind a note about the environment. That note names the working
+  directory, which is a new one for each call.
+
+So each call paid for storing the conversation (twice the normal price) and none used it.
+
+**Claude Code gets the conversation as one block per turn, and our own mark on the last block**
+(`--input-format stream-json`, `cache_control`). The next call sends the same blocks and adds new ones.
+Each block is JSON, so a turn still can't pass for another one.
+
+- **The agent keeps the conversation, as before** (ADR-0001). Nothing is stored on disk, and another
+  model can still take over. The cache belongs to one model, so its first call reads everything anew.
+- **It lasts an hour**, for our mark and for Claude Code's own (`CLAUDE_CODE_PROMPT_CACHE_TTL`). That
+  is what Claude Code uses within a plan. They must not differ: the API refuses a longer one after a
+  shorter one. Past a plan's limit Claude Code would choose five minutes, where storing is cheaper.
+- **The API allows four marks, and all are used now**: three by Claude Code, one by us. If a later
+  Claude Code uses one more, its calls fail and say so, and another agent takes over.
+
+Checked with Claude Code 2.1.355: what it sends, with a stand-in for the API on the same machine; and
+two real calls to Sonnet 5.6. The second one read 947 tokens back and stored 496, for $0.0026 instead
+of about $0.0063. Some 390 of those 496 are the note about the environment, stored again each time.
+
+`Usage.cached_tokens` says how much of a prompt was read back, for every backend that knows it, and
+`chat` shows it. Without it, nobody would notice when this stops working.
+
+**Not chosen:**
+
+- `--resume`: it reads back as well, but keeps every conversation on disk, next to the one the agent
+  has. When another model took a turn, the two would have to be brought together again.
+- **The same for Codex.** It names the working directory before the question, and takes one text per
+  call. Its calls go on as before.
+- **A mark for Claude through an API key.** It makes storing cost a quarter more than a normal call,
+  also for questions without a follow-up, and that is a real bill.
