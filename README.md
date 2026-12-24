@@ -4,7 +4,23 @@ Formerly named agora.
 
 A self-hosted chat where several AI agents work on your question together, connected by the [A2A protocol](https://a2a-protocol.org). Bring your own models.
 
-> **Status: pre-alpha (milestone M4.9).** You can ask questions in an interactive terminal, and one agent or a team answers them, with their cost. See [docs/roadmap.md](docs/roadmap.md).
+> **It works up to milestone M4.9, and we are not taking it further.** You can ask questions in an interactive terminal, and one agent or a team answers them, with their cost. We built it to find out whether a team of agents gives better answers than one. In our tests it didn't, and the part that did help already exists in other tools.
+
+## What we found
+
+| Question | One agent | One agent, checked by another provider | A team |
+|---|---|---|---|
+| Compare backups in three databases | 90 of 100, $0.07 | not tried | 93, $0.37 |
+| Look up the versions of 8 programs | 24 of 24, $0.48, 58 s | not tried | 24, $1.02, 132 s |
+| Find 11 mistakes in a manual | 11 of 11, $0.05, 32 s | not tried | 11, $0.71, 686 s; later $0.44, 488 s |
+| Design a matching engine | 6 of 15, $0.14, 93 s | **12, $0.34, 228 s** | 11, $0.75, 725 s |
+| Program a transaction engine | 19.5 of 20, $0.85, 316 s | **20, $1.94, 663 s** | 19.5, $2.15, 757 s |
+
+- **A team cost 2 to 14 times as much as one agent, was slower wherever we timed it, and was never the best choice.** Its main agent has to plan, read and rewrite everything, which alone can take longer than doing the work.
+- **A check by a model from another provider did help**, and you can have that without this project: for example with [OpenAI's Codex plugin for Claude Code](https://github.com/openai/codex-plugin-cc) or the [PAL MCP server](https://github.com/BeehiveInnovations/pal-mcp-server).
+- These are one or two runs each, so take them as a direction, not as proof. Work that is really too large for one model was not tested.
+
+[Why we are not taking this further](docs/why-we-stop-here.md) has all results, how far they can be trusted, and which tools do what.
 
 ## Seven ideas
 

@@ -1,5 +1,8 @@
 # Roadmap
 
+> **We are not building the rest of this**: [why](why-we-stop-here.md). Everything marked ✅ works. What
+> isn't marked, and V1.1 to V3, is what we had planned.
+
 ## V1: delegate mode, cost, Agent Card input
 
 Interface: terminal chat (`agent-synedrion chat`). Agents reason and write. The only tool is web search, and only if you turn it on.
