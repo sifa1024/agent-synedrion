@@ -92,7 +92,11 @@ def _candidates(slot: Slot, registry: Registry, listed: Sequence[str]) -> list[R
         reasons = "; ".join(f"{e.id}: {e.unavailable_reason}" for e in registry.all())
         raise AssignmentError(f"no agent is available ({reasons or 'none are configured'})")
 
-    able = {entry.id: entry for entry in registry.candidates(slot.requires)}
+    # Nobody can be told that an unknown model checked their answer, whatever the table says.
+    able = {
+        entry.id: entry
+        for entry in registry.candidates(slot.requires, known_model=slot.checks is not None)
+    }
     usable = [able[agent_id] for agent_id in listed if agent_id in able]
     for offset in range(len(usable)):
         entry = usable[(slot.turn + offset) % len(usable)]
@@ -113,8 +117,9 @@ def _candidates(slot: Slot, registry: Registry, listed: Sequence[str]) -> list[R
                 "runs (`model:` in config/registry.yaml), or choose it anyway with `--main`"
             )
     if slot.checks is not None:  # whoever wrote the answer comes last, also after the table
-        others = [entry for entry in candidates if entry.id != slot.checks and entry.can_lead]
-        candidates = others or [entry for entry in candidates if entry.id == slot.checks]
+        candidates = [entry for entry in candidates if entry.id != slot.checks] or candidates
+    if not candidates and not slot.requires:
+        raise AssignmentError(f"nobody is left who can be {slot.role}")
     if not candidates:
         raise AssignmentError(
             f"the {slot.role} slot needs an agent labelled {', '.join(slot.requires)}, and no "

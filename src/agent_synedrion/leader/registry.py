@@ -118,8 +118,8 @@ class RegistryEntry:
 
     @property
     def can_lead(self) -> bool:
-        """Whether it may be the main agent: not if nobody knows what it is
-        (ADR-0001, M4 amendment).
+        """Whether it may be the main agent or the verifier: not if nobody knows what it is
+        (ADR-0001, M4 amendment; ADR-0009).
         """
         return self.trust == "internal" or self.named_model is not None
 
@@ -139,17 +139,29 @@ class Registry:
     def available(self) -> list[RegistryEntry]:
         return [entry for entry in self._entries.values() if entry.available]
 
-    def candidates(self, requires: Collection[str]) -> list[RegistryEntry]:
-        """Available agents whose tags include every label in `requires` (ADR-0004 §6 step 1)."""
-        return [entry for entry in self.all() if self.why_not(entry.id, requires) is None]
+    def candidates(
+        self, requires: Collection[str], *, known_model: bool = False
+    ) -> list[RegistryEntry]:
+        """Available agents whose tags include every label in `requires` (ADR-0004 §6 step 1).
+        With `known_model`, only those whose model somebody knows.
+        """
+        return [
+            entry
+            for entry in self.all()
+            if self.why_not(entry.id, requires, known_model=known_model) is None
+        ]
 
-    def why_not(self, agent_id: str, requires: Collection[str]) -> str | None:
+    def why_not(
+        self, agent_id: str, requires: Collection[str], *, known_model: bool = False
+    ) -> str | None:
         """Why this agent is not among the `candidates`, or None if it is."""
         entry = self._entries.get(agent_id)
         if entry is None:
             return "There is no such agent."
         if not entry.available:
             return entry.unavailable_reason or "It isn't available."
+        if known_model and not entry.can_lead:
+            return "Nobody knows its model: name it (`model:` in config/registry.yaml)."
         missing = set(requires) - entry.tags()
         return f"It has no label {', '.join(sorted(missing))}." if missing else None
 

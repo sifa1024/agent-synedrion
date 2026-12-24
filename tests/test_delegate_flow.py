@@ -64,7 +64,7 @@ from agent_synedrion.agent.backends.base import Backend, BackendMessage, Backend
 from agent_synedrion.agent.backends.fake import DEFAULT_USAGE
 from agent_synedrion.common.metadata import BUDGET, CHECK, COST_REPORT, MAIN_AGENT, MODE, NOTES
 from agent_synedrion.common.schemas import CostReport, Price
-from agent_synedrion.config import ModelEntry, Settings, load_mode, load_roles
+from agent_synedrion.config import UNKNOWN_MODEL, ModelEntry, Settings, load_mode, load_roles
 from agent_synedrion.leader.modes.auto import AutoMode
 from agent_synedrion.leader.modes.delegate import DelegateMode
 from agent_synedrion.leader.modes.single import SingleMode
@@ -220,6 +220,7 @@ async def _ask(
     on_progress: Callable[[str], None] = lambda _step: None,
     usage_log: UsageLog | None = None,
     external: AgentExecutor | None = None,
+    external_model: str = "their-model",
     on_ask: _User | None = None,
     **metadata: str | float,
 ) -> Task:
@@ -240,6 +241,7 @@ async def _ask(
         mode,
         questions=questions,
         external=external,
+        external_model=external_model,
         **({"on_ask": on_ask} if on_ask else {}),
         metadata=metadata,
         on_progress=on_progress,
@@ -1200,6 +1202,18 @@ async def test_only_agent_checks_its_own_answer_if_asked_to(settings: Settings) 
     assert _answer(task) == "repaired"
     assert agents.by_role("verifier") == ["strong"]
     assert "which also wrote it" in _notes(task)
+
+
+async def test_unknown_model_does_not_check_even_if_the_table_says_so(settings: Settings) -> None:
+    settings.assignment.pins = {"verifier": ["theirs"]}
+    theirs = AnswersWith((["NO PROBLEMS"], {}))
+    agents = _Agents(main=[DRAFT], verifier=["NO PROBLEMS"])
+
+    task = await _ask(settings, agents, external=theirs, external_model=UNKNOWN_MODEL)
+
+    assert theirs.questions == []
+    assert agents.by_role("verifier") == ["cheap"]
+    assert "theirs isn't available as verifier, so cheap does it. Nobody knows its" in _notes(task)
 
 
 async def test_only_agent_hands_out_nothing_to_itself(settings: Settings) -> None:

@@ -109,7 +109,7 @@ class QuestionRun:
         if not listed:
             return
         wanted = listed[slot.turn % len(listed)]
-        reason = self._registry.why_not(wanted, slot.requires)
+        reason = self._registry.why_not(wanted, slot.requires, known_model=slot.checks is not None)
         note = (
             f"{wanted} isn't available as {slot.role}, so {assignment.agent_id} does it. {reason}"
         )

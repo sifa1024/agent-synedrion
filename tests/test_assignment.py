@@ -16,7 +16,7 @@
   the table says otherwise (ADR-0006, M4.7)
 - price counts: relative to the dearest agent, 0 for local, highest for unknown
 - an external agent leads like any other once the user named its model. Without that it only
-  works on subtasks, unless the user pins it.
+  works on subtasks, unless the user pins it as the main agent. It never checks an answer.
 - a price on a card that isn't a valid amount is unknown, not free
 """
 
@@ -285,6 +285,10 @@ def test_unknown_model_checks_no_answer(settings: Settings) -> None:
     agents = [_agent("own"), _agent("other", "tier:fast", price=1), _external("theirs", model=None)]
 
     assert _team([slot], agents, settings) == {"v": "other"}
+    settings.assignment.pins = {"verifier": ["theirs"]}
+    assert _team([slot], agents, settings) == {"v": "other"}
+    with pytest.raises(AssignmentError, match="nobody is left who can be verifier"):
+        _team([Slot(id="v", role="verifier", checks="theirs")], agents[2:], settings)
 
 
 def test_nobody_can_lead_says_what_to_do(settings: Settings) -> None:

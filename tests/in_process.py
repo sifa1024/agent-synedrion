@@ -60,6 +60,7 @@ async def ask_leader(
     *,
     questions: Sequence[str] = ("why?",),
     external: AgentExecutor | None = None,
+    external_model: str = "their-model",
     on_ask: Callable[[str], Awaitable[str | None]] = _never_asked,
     metadata: Mapping[str, str | float] | None = None,
     on_progress: Callable[[str], None] = lambda _step: None,
@@ -80,7 +81,7 @@ async def ask_leader(
     }
     host = build_host_app(agents, token=TOKEN)
     transport = _Hosts(host, external) if external else httpx.ASGITransport(app=host)
-    theirs = ExternalAgentEntry(id="theirs", card_url=CARD_URL, model="their-model")
+    theirs = ExternalAgentEntry(id="theirs", card_url=CARD_URL, model=external_model)
     registry = await build_registry(
         models=models,
         external_agents=[theirs] if external else [],
