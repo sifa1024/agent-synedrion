@@ -1,7 +1,6 @@
 """Assignment: which agent fills which slot (ADR-0004 §6, M3.5).
 
 - a required label with no candidate stops with an actionable message
-- scarce slots are filled first
 - the user's table (`pins`) comes before the score: one agent, or several that take turns in
   that order. An agent that failed in a slot isn't chosen for it again: the next in the table is,
   and after the last one the best score
@@ -11,9 +10,9 @@
   itself comes last, also after the table (ADR-0009)
 - an agent tagged with the role of a subtask is preferred for it
 - the same inputs always produce the same team (determinism)
-- with models from two providers, the team uses both (diversity). All workers come from another
-  provider than the main agent, which reviews their work, unless that costs too much quality or
-  the table says otherwise (ADR-0006, M4.7)
+- who takes over as the main agent comes from another provider than the team so far, if it can
+  (diversity). All workers come from another provider than the main agent, which reviews their
+  work, unless that costs too much quality or the table says otherwise (ADR-0006, M4.7)
 - price counts: relative to the dearest agent, 0 for local, highest for unknown
 - an external agent leads like any other once the user named its model. Without that it only
   works on subtasks, unless the user pins it as the main agent. It never checks an answer.
@@ -76,21 +75,6 @@ def test_missing_required_label_is_actionable(settings: Settings) -> None:
 def test_no_available_agent_says_why(settings: Settings) -> None:
     with pytest.raises(AssignmentError, match="a: connection refused"):
         _team([Slot(id="w", role="worker")], [_agent("a", available=False)], settings)
-
-
-def test_scarce_slot_is_filled_first(settings: Settings) -> None:
-    """Both slots score `only-json` best through diversity. The slot that can use nothing
-    else must get it; the other slot then prefers the provider not used yet.
-    """
-    slots = [
-        Slot(id="any", role="worker"),
-        Slot(id="strict", role="main", requires=("cap:json",)),
-    ]
-    agents = [
-        _agent("only-json", "cap:json", "tier:standard", "provider:a", price=1),
-        _agent("other", "tier:standard", "provider:b", price=1.2),
-    ]
-    assert _team(slots, agents, settings) == {"any": "other", "strict": "only-json"}
 
 
 def test_pin_overrides_score(settings: Settings) -> None:
@@ -210,14 +194,19 @@ def test_same_inputs_same_team(settings: Settings) -> None:
     assert _team([slot], agents[::-1], settings) == {"w": "a"}
 
 
-def test_team_spreads_across_providers(settings: Settings) -> None:
-    slots = [Slot(id="w1", role="worker"), Slot(id="w2", role="worker")]
+def test_who_takes_over_comes_from_another_provider(settings: Settings) -> None:
     agents = [
         _agent("a1", "tier:standard", "provider:a", price=1),
         _agent("a2", "tier:standard", "provider:a", price=1),
         _agent("b1", "tier:standard", "provider:b", price=1.2),
     ]
-    assert _team(slots, agents, settings) == {"w1": "a1", "w2": "b1"}
+    main = Slot(id="m", role="main", leads=True)
+    first = assign([main], Registry(agents), settings.assignment)
+    after = replace(main, failed=frozenset({"a1"}))
+
+    [following] = assign([after], Registry(agents), settings.assignment, team=first)
+
+    assert [first[0].agent_id, following.agent_id] == ["a1", "b1"]
 
 
 @pytest.mark.parametrize(

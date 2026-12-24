@@ -26,11 +26,12 @@ from agent_synedrion.leader.registry import Registry, RegistryEntry
 
 @dataclass
 class _Seat:
-    """A filled slot. The agent in it can change; its conversation stays."""
+    """A filled slot, which notes who failed in it. The agent in it can change; its conversation
+    stays.
+    """
 
     slot: Slot
     conversation: Conversation
-    failed: set[str]  # who isn't asked again in it
     assignment: Assignment
 
 
@@ -61,7 +62,6 @@ class QuestionRun:
         self._conversation = conversation  # the one with the user, which may have begun earlier
         self._main_agent = main_agent
         self._seats: dict[str, _Seat] = {}  # by slot id
-        self._failed: set[str] = set()  # in the conversation with the user
         self._must_be_free = False  # the user was asked, and said no
         self._asking = asyncio.Lock()
         self._ask_user = ask_user
@@ -90,12 +90,11 @@ class QuestionRun:
         for slot in slots:
             in_turn.append(replace(slot, turn=turns[slot.role]))
             turns[slot.role] += 1
-        failed = [self._failed if slot.leads else set() for slot in slots]
-        assignments = self._pick(in_turn, failed)
+        assignments = self._pick(in_turn)
         self.team.extend(assignments)
-        for slot, not_again, assignment in zip(in_turn, failed, assignments, strict=True):
+        for slot, assignment in zip(in_turn, assignments, strict=True):
             conversation = self._conversation if slot.leads else Conversation(str(uuid4()))
-            self._seats[slot.id] = _Seat(slot, conversation, not_again, assignment)
+            self._seats[slot.id] = _Seat(slot, conversation, assignment)
             self._note_who_is_missing(slot, assignment)
         return assignments
 
@@ -116,14 +115,13 @@ class QuestionRun:
         if reason and note not in self.notes:
             self.notes.append(note)
 
-    def _pick(self, slots: Sequence[Slot], failed: Sequence[set[str]]) -> list[Assignment]:
+    def _pick(self, slots: Sequence[Slot]) -> list[Assignment]:
         """One agent per slot: none that failed there, or that the user doesn't want to pay."""
-        costly = {e.id for e in self._registry.available() if e.may_cost and self._must_be_free}
+        costly = {e.id for e in self._registry.available()} - {
+            e.id for e in self.available_agents()
+        }
         return assign(
-            [
-                replace(slot, failed=frozenset(not_again | costly))
-                for slot, not_again in zip(slots, failed, strict=True)
-            ],
+            [replace(slot, failed=slot.failed | costly) for slot in slots],
             self._registry,
             self._settings.assignment,
             team=self.team,
@@ -133,14 +131,14 @@ class QuestionRun:
     def _next_for(self, seat: _Seat) -> Assignment | None:
         """Who could take over, or None if there is nobody left."""
         try:
-            return self._pick([seat.slot], [seat.failed])[0]
+            return self._pick([seat.slot])[0]
         except AssignmentError:
             return None
 
     async def _take_over(self, seat: _Seat, reason: str | None) -> bool:
         """Puts another agent in `seat`, and tells the user. False if there is nobody left."""
         before = seat.assignment.agent_id
-        seat.failed.add(before)
+        seat.slot = replace(seat.slot, failed=seat.slot.failed | {before})
         following = self._next_for(seat)
         if (
             following is not None

@@ -1,13 +1,13 @@
 """Role assignment, V1 core of ADR-0004 §6.
 
 1. Filter candidates per slot by `requires` labels.
-2. Order slots by scarcity (fewest candidates first).
-3. score = Q(tier) - cost_weight * cost + diversity_weight * diversity
+2. score = Q(tier) - cost_weight * cost + diversity_weight * diversity
            + prefers_weight * prefers_matched
    Q(tier) is left out for an easy subtask.
-4. The user's table (`pins`) comes before the score; deterministic tie-break by agent id.
-5. Return assignments with their score breakdown.
+3. The user's table (`pins`) comes before the score; deterministic tie-break by agent id.
+4. Return assignments with their score breakdown.
 
+Slots don't compete for agents: one agent can fill any number of them (M4.9).
 Deferred to V2: effort presets (tier_preferred term), conflict / reuse / capacity rules.
 """
 
@@ -140,18 +140,16 @@ def assign(
     question before; `main_agent` fills every slot that leads, whatever the settings say. An
     agent that failed in a slot isn't chosen for it again, not even if the user chose it.
     """
-    listed = {slot.id: listed_agents(slot, settings, main_agent) for slot in slots}
-    candidates = {slot.id: _candidates(slot, registry, listed[slot.id]) for slot in slots}
     costs = _relative_costs(registry.available())
     providers = {entry.id: entry.provider for entry in registry.all()}
-    providers_used = {providers.get(member.agent_id) for member in team}
-    picked: dict[str, Assignment] = {}
-
-    for slot in sorted(slots, key=lambda slot: len(candidates[slot.id])):
-        scored = []
+    assignments = []
+    for slot in slots:
+        listed = listed_agents(slot, settings, main_agent)
         other = slot.checks or slot.reviewed_by
-        others = {providers.get(other)} if other else providers_used
-        for entry in candidates[slot.id]:
+        compared_with = [other] if other else [member.agent_id for member in team]
+        others = {providers.get(agent_id) for agent_id in compared_with}
+        scored = []
+        for entry in _candidates(slot, registry, listed):
             matched = sum(label in entry.tags() for label in slot.prefers)
             terms = {
                 "quality": 0 if slot.easy else settings.tier_quality.get(entry.tier, 0),
@@ -159,15 +157,16 @@ def assign(
                 "diversity": settings.diversity_weight * (entry.provider not in others),
                 "prefers": settings.prefers_weight * matched / max(len(slot.prefers), 1),
             }
-            scored.append((-sum(terms.values()), entry.id, entry.provider, terms))
-        negative_score, agent_id, provider, terms = min(scored, key=lambda item: item[:2])
-        providers_used.add(provider)
-        picked[slot.id] = Assignment(
-            slot_id=slot.id,
-            role=slot.role,
-            agent_id=agent_id,
-            pinned=agent_id in listed[slot.id],
-            score=-negative_score,
-            terms=terms,
+            scored.append((-sum(terms.values()), entry.id, terms))
+        negative_score, agent_id, terms = min(scored, key=lambda item: item[:2])
+        assignments.append(
+            Assignment(
+                slot_id=slot.id,
+                role=slot.role,
+                agent_id=agent_id,
+                pinned=agent_id in listed,
+                score=-negative_score,
+                terms=terms,
+            )
         )
-    return [picked[slot.id] for slot in slots]
+    return assignments
