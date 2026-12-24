@@ -33,6 +33,7 @@ class Slot:
     turn: int = 0  # how many slots of this role were filled before it: who is next in the table
     failed: frozenset[str] = frozenset()  # agents that could not do it
     checks: str | None = None  # the agent whose answer it checks, best done by another (ADR-0009)
+    reviewed_by: str | None = None  # best an agent of another provider than this one (ADR-0006)
 
 
 def build_slot(
@@ -44,6 +45,7 @@ def build_slot(
     leads: bool = False,
     requires: Sequence[str] = (),
     checks: str | None = None,
+    reviewed_by: str | None = None,
 ) -> Slot:
     """The `number`th place for `config`'s role. A subtask names its own `role`; an agent
     labelled with that is preferred (ADR-0004 §3).
@@ -56,6 +58,7 @@ def build_slot(
         easy=easy,
         leads=leads,
         checks=checks,
+        reviewed_by=reviewed_by,
     )
 
 
@@ -141,7 +144,8 @@ def assign(
 
     for slot in sorted(slots, key=lambda slot: len(candidates[slot.id])):
         scored = []
-        others = {providers.get(slot.checks)} if slot.checks else providers_used
+        other = slot.checks or slot.reviewed_by
+        others = {providers.get(other)} if other else providers_used
         for entry in candidates[slot.id]:
             matched = sum(label in entry.tags() for label in slot.prefers)
             terms = {

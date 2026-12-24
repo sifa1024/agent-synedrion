@@ -11,7 +11,9 @@
   itself comes last, also after the table (ADR-0009)
 - an agent tagged with the role of a subtask is preferred for it
 - the same inputs always produce the same team (determinism)
-- with models from two providers, the team uses both (diversity)
+- with models from two providers, the team uses both (diversity). All workers come from another
+  provider than the main agent, which reviews their work, unless that costs too much quality or
+  the table says otherwise (ADR-0006, M4.7)
 - price counts: relative to the dearest agent, 0 for local, highest for unknown
 - an external agent leads like any other once the user named its model. Without that it only
   works on subtasks, unless the user pins it.
@@ -216,6 +218,28 @@ def test_team_spreads_across_providers(settings: Settings) -> None:
         _agent("b1", "tier:standard", "provider:b", price=1.2),
     ]
     assert _team(slots, agents, settings) == {"w1": "a1", "w2": "b1"}
+
+
+@pytest.mark.parametrize(
+    ("tier", "pins", "expected"),
+    [
+        ("tier:standard", [], "other"),
+        ("tier:standard", ["main"], "main"),
+        ("tier:unclassified", [], "main"),  # too weak for a hard subtask
+    ],
+)
+def test_workers_come_from_another_provider_than_the_main_agent(
+    settings: Settings, tier: str, pins: list[str], expected: str
+) -> None:
+    settings.assignment.pins = {"worker": pins} if pins else {}
+    config = SlotConfig(role="worker", requires=[], prefers=[])
+    slots = [build_slot(config, number, reviewed_by="main") for number in (1, 2)]
+    agents = [
+        _agent("main", "tier:standard", "provider:a", price=1),
+        _agent("other", tier, "provider:b", price=1.2),
+    ]
+
+    assert _team(slots, agents, settings) == {"worker-1": expected, "worker-2": expected}
 
 
 @pytest.mark.parametrize(

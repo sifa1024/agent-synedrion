@@ -13,6 +13,8 @@
   the user is told that the answer was not fully reviewed
 - a review that can't be read is sent back once; after a second one, or if the time is up, the
   user gets each result in full
+- workers come from another provider than the main agent if they can. If there is only one, the
+  user is told
 - everyone sees the question itself; text from others is marked as data
 - an invalid plan is sent back once; after a second one the question fails and nothing ran
 - if an agent fails, another one takes over in the same conversation, and the user is told; the
@@ -65,6 +67,7 @@ from agent_synedrion.leader.modes.single import SingleMode
 from agent_synedrion.leader.usage_log import UsageLog
 
 CONFIG = Path(__file__).resolve().parents[1] / "config"
+# From one provider, so that only quality and price decide who does what.
 MODELS = [
     ModelEntry(id="strong", litellm="a/x", pricing=Price(input_per_mtok=9, output_per_mtok=9)),
     ModelEntry(id="cheap", litellm="a/y", pricing=Price(input_per_mtok=1, output_per_mtok=1)),
@@ -127,6 +130,7 @@ def _with_roles(*roles: object) -> str:
 BAD_PLAN = '{"subtasks": [{}]}'
 BAD_REVIEW = '{"revise": [{"subtask": 7, "problem": "wrong"}]}'
 NEVER = "an answer that takes too long"
+ONE_PROVIDER = "All your agents are from one provider"
 
 
 class _Agents:
@@ -245,7 +249,9 @@ def _failure(task: Task) -> str:
 
 
 def _notes(task: Task) -> str:
-    return "\n".join(MessageToDict(task.artifacts[0].metadata)[NOTES])
+    """Without the one that all of MODELS have in common, which has its own test."""
+    notes = MessageToDict(task.artifacts[0].metadata)[NOTES]
+    return "\n".join(note for note in notes if not note.startswith(ONE_PROVIDER))
 
 
 async def test_question_is_split_answered_and_merged(settings: Settings) -> None:
@@ -534,6 +540,27 @@ async def test_results_are_shown_if_the_time_is_up(settings: Settings) -> None:
 
     assert _answer(task) == "## Part 1\n\none"
     assert "Not fully reviewed: stopped after 0.6s" in _notes(task)
+
+
+async def test_work_goes_to_another_provider_than_the_main_agent(settings: Settings) -> None:
+    other = MODELS[0].model_copy(update={"id": "other", "litellm": "b/x"})
+    agents = _Agents(main=[_plan("hard", "hard"), "merged"])
+
+    task = await _ask(settings, agents, models=[MODELS[0], other], **{MAIN_AGENT: "strong"})
+
+    assert agents.by_role("worker") == ["other", "other"]
+    assert MessageToDict(task.artifacts[0].metadata)[NOTES] == []
+
+
+async def test_user_hears_that_there_is_only_one_provider(settings: Settings) -> None:
+    alone, team = _Agents(main=["because"]), _Agents(main=[_plan("easy"), "merged"])
+
+    without_work = await _ask(settings, alone)
+    with_work = await _ask(settings, team)
+
+    assert MessageToDict(without_work.artifacts[0].metadata)[NOTES] == []
+    [note] = MessageToDict(with_work.artifacts[0].metadata)[NOTES]
+    assert note.startswith(ONE_PROVIDER)
 
 
 async def test_blank_answer_counts_as_a_failure(settings: Settings) -> None:

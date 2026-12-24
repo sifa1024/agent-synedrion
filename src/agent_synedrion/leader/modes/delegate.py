@@ -59,7 +59,7 @@ class DelegateMode(Mode):
             max_subtasks=run.limits.max_subtasks if run.has_room_for_work() else 0,
         )
         if isinstance(plan, Plan):
-            results = await self._hand_out(question, plan, run)
+            results = await self._hand_out(question, plan, main, run)
             try:
                 reply = await self._reviewed(question, results, main, run)
             except QuestionError as error:
@@ -215,7 +215,9 @@ class DelegateMode(Mode):
             "`--mode single` answers without a team; `--main` chooses another main agent."
         )
 
-    async def _hand_out(self, question: str, plan: Plan, run: QuestionRun) -> dict[int, _Result]:
+    async def _hand_out(
+        self, question: str, plan: Plan, main: Assignment, run: QuestionRun
+    ) -> dict[int, _Result]:
         """Lets everybody work at the same time. The results, by the number of the subtask."""
         numbered = list(enumerate(plan.subtasks, start=1))
         # Everyone is chosen before anyone works, so a team that can't be filled costs nothing.
@@ -227,10 +229,17 @@ class DelegateMode(Mode):
                     role=self._role_of(subtask, run),
                     easy=subtask.difficulty == "easy",
                     requires=subtask.requires,
+                    reviewed_by=run.who_has(main),
                 )
                 for number, subtask in numbered
             ]
         )
+        providers = {agent.provider for agent in run.available_agents()}
+        if len(providers) == 1 and None not in providers:
+            run.notes.append(
+                "All your agents are from one provider, so the review can miss mistakes that their "
+                "models have in common."
+            )
         # A TaskGroup, not `gather`: if the user stops the question, it waits until every agent
         # has been told to stop.
         async with asyncio.TaskGroup() as group:
