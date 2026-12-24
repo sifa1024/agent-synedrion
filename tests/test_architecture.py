@@ -55,6 +55,18 @@ def test_common_imports_no_package_with_logic() -> None:
     assert not offenders, f"common holds shared contracts only, found: {offenders}"
 
 
+def test_common_holds_no_logic() -> None:
+    """Shapes and constants only. What starts with `_` helps a shape to read its own values."""
+    offenders = [
+        f"{path.name}: {node.name}"
+        for path in (SRC / "common").glob("*.py")
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+        and not node.name.startswith("_")
+    ]
+    assert not offenders, f"logic goes in a package named after its purpose, found: {offenders}"
+
+
 @pytest.mark.parametrize("name", ["a2a", "middleware", "config.py", "pricing.py"])
 def test_code_used_by_both_sides_imports_neither(name: str) -> None:
     offenders = {

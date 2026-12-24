@@ -28,7 +28,6 @@ from rich.console import Console
 from rich.table import Table
 
 from agent_synedrion.chat import Answer, ChatError, ask, fetch_leader_card, stop
-from agent_synedrion.common.labels import validate_label
 from agent_synedrion.common.metadata import BUDGET, CHECK, MAIN_AGENT, MODE
 from agent_synedrion.common.schemas import Price
 from agent_synedrion.config import (
@@ -55,6 +54,7 @@ from agent_synedrion.config import (
     require_known_pins,
     require_own_tokens,
     require_unique_ids,
+    validate_label,
     with_budget,
 )
 from agent_synedrion.http_client import proxy_mounts

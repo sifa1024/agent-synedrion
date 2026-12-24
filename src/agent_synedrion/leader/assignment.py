@@ -18,6 +18,7 @@ from agent_synedrion.common.schemas import Assignment
 from agent_synedrion.config import AssignmentSettings, SlotConfig
 from agent_synedrion.leader.errors import AssignmentError
 from agent_synedrion.leader.registry import Registry, RegistryEntry
+from agent_synedrion.pricing import blended_per_mtok
 
 
 @dataclass(frozen=True)
@@ -64,7 +65,7 @@ def build_slot(
 
 def _relative_costs(entries: Sequence[RegistryEntry]) -> dict[str, float]:
     """Each agent's price from 0 (free) to 1 (the most expensive here, or unknown)."""
-    blended = {entry.id: entry.price.blended_per_mtok for entry in entries if entry.price}
+    blended = {entry.id: blended_per_mtok(entry.price) for entry in entries if entry.price}
     highest = max(blended.values(), default=0)
     costs: dict[str, float] = {}
     for entry in entries:

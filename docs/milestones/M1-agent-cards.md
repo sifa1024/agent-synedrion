@@ -36,7 +36,7 @@ sequenceDiagram
 
 | File | Why it exists |
 |---|---|
-| `common/labels.py` | Validates `namespace:value` labels; rejects unknown namespaces (ADR-0004 §3). |
+| `common/labels.py` | Validates `namespace:value` labels; rejects unknown namespaces (ADR-0004 §3). Since M4.9 in `config.py`. |
 | `common/schemas.py` | `Usage`: the one schema M1 needs on the A2A boundary (ADR-0002 §5). |
 | `common/metadata.py` | The `agent_synedrion.*` metadata key names, as constants instead of bare strings. |
 | `common/settings.py` | `ModelEntry`/`PricingOverride`: parses `config/models.yaml`, never reads a key's value. |

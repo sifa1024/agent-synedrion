@@ -27,7 +27,6 @@ from pydantic import (
     model_validator,
 )
 
-from agent_synedrion.common.labels import validate_label
 from agent_synedrion.common.schemas import Price
 
 # Every command runs from the project folder, so these are relative on purpose.
@@ -56,6 +55,24 @@ def _require_loopback(address: str) -> str:
     if ip is None or not ip.is_loopback:
         raise ValueError("must be a loopback address such as 127.0.0.1")
     return address
+
+
+_LABEL_NAMESPACES = ("billing", "cap", "provider", "role", "tier", "tool")
+
+
+def validate_label(label: str) -> str:
+    """Returns `label` unchanged if it is `namespace:value` with a known namespace, so that a typo
+    fails loudly instead of silently never matching (ADR-0004 §3).
+
+    Raises ValueError otherwise. The message leaves the label out: config errors show it,
+    and must not repeat what is in a config file.
+    """
+    namespace, _, value = label.partition(":")
+    if not namespace or not value:
+        raise ValueError("not a label (expected 'namespace:value')")
+    if namespace not in _LABEL_NAMESPACES:
+        raise ValueError(f"unknown label namespace; known: {', '.join(_LABEL_NAMESPACES)}")
+    return label
 
 
 LoopbackAddress = Annotated[str, AfterValidator(_require_loopback)]  # AGENTS.md §7

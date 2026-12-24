@@ -21,8 +21,7 @@ import httpx
 from a2a.types import AgentCard
 from pydantic import ValidationError
 
-from agent_synedrion.common.labels import PAID_BY_SUBSCRIPTION
-from agent_synedrion.common.metadata import PRICING_EXTENSION_URI
+from agent_synedrion.common.metadata import PAID_BY_SUBSCRIPTION, PRICING_EXTENSION_URI
 from agent_synedrion.common.schemas import Price
 from agent_synedrion.config import (
     UNKNOWN_MODEL,
@@ -31,7 +30,7 @@ from agent_synedrion.config import (
     require_unique_ids,
 )
 from agent_synedrion.leader.card_import import CardImportError, fetch_card
-from agent_synedrion.pricing import tier_by_price
+from agent_synedrion.pricing import blended_per_mtok, tier_by_price
 
 
 @dataclass(frozen=True)
@@ -106,7 +105,7 @@ class RegistryEntry:
         """
         if self.trust == "external":
             return True
-        free = self.price is not None and self.price.blended_per_mtok == 0
+        free = self.price is not None and blended_per_mtok(self.price) == 0
         return not free and PAID_BY_SUBSCRIPTION not in self.tags()
 
     @property
@@ -195,7 +194,7 @@ def _external_labels(entry: ExternalAgentEntry, *, highest: float) -> tuple[str,
     labels = tuple(entry.labels_add)
     if entry.pricing is None or any(label.startswith("tier:") for label in labels):
         return labels
-    price = entry.pricing.blended_per_mtok
+    price = blended_per_mtok(entry.pricing)
     return (*labels, f"tier:{tier_by_price(price, highest=max(highest, price))}")
 
 
@@ -232,7 +231,7 @@ async def build_registry(
             for base_url in [f"{agent_host_base_url}/agents/{model.id}/"]
         )
     )
-    highest = max((entry.price.blended_per_mtok for entry in internal if entry.price), default=0)
+    highest = max((blended_per_mtok(entry.price) for entry in internal if entry.price), default=0)
     external = await asyncio.gather(
         *(
             _with_card(

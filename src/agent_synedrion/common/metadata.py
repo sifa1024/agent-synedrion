@@ -1,4 +1,4 @@
-"""Keys agent_synedrion puts into A2A message and task metadata.
+"""Names agent_synedrion uses in A2A messages, tasks and Agent Cards. First the metadata keys.
 
 Every key is namespaced `agent_synedrion.*` so it never collides with other A2A extensions.
 
@@ -46,3 +46,7 @@ TEAM = "agent_synedrion.team"
 # Identifies the Agent Card extension that carries a model's `Price` (ADR-0004). An A2A
 # extension is a named, optional addition to a card that other A2A clients can ignore.
 PRICING_EXTENSION_URI = "urn:agent-synedrion:extension:pricing:v1"
+
+# The label on the card of an agent whose calls a subscription pays for, so that they don't cost
+# extra (ADR-0003).
+PAID_BY_SUBSCRIPTION = "billing:subscription"

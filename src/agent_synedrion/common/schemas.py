@@ -75,11 +75,6 @@ class Price(BaseModel):
     input_per_mtok: float = Field(ge=0, allow_inf_nan=False)
     output_per_mtok: float = Field(ge=0, allow_inf_nan=False)
 
-    @property
-    def blended_per_mtok(self) -> float:
-        """One number to compare models by, weighted 3 input : 1 output (ADR-0004 §2)."""
-        return (3 * self.input_per_mtok + self.output_per_mtok) / 4
-
 
 class CallCost(BaseModel):
     """What one call to one agent cost, and how it went. `stopped`: nobody waited for the end."""

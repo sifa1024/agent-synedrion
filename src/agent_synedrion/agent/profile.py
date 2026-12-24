@@ -24,10 +24,10 @@ from litellm.litellm_core_utils.get_model_cost_map import get_model_cost_map_sou
 from litellm.types.utils import ModelInfo
 
 from agent_synedrion.agent.backends.claude_print import may_be_billed
-from agent_synedrion.common.labels import PAID_BY_SUBSCRIPTION
+from agent_synedrion.common.metadata import PAID_BY_SUBSCRIPTION
 from agent_synedrion.common.schemas import Price
 from agent_synedrion.config import CLI_NAMES, ModelEntry
-from agent_synedrion.pricing import tier_by_price
+from agent_synedrion.pricing import blended_per_mtok, tier_by_price
 
 # Every path that can reach LiteLLM builds a profile first (a backend needs one to be
 # built at all), so this is the one guaranteed-first place for process-wide LiteLLM
@@ -212,7 +212,7 @@ def build_profiles(entries: list[ModelEntry]) -> list[ModelProfile]:
         elif price is None:
             tiers[entry.id] = TIER_UNCLASSIFIED
         else:
-            blended[entry.id] = price.blended_per_mtok
+            blended[entry.id] = blended_per_mtok(price)
     highest = max(blended.values(), default=0)
     for model_id, blended_price in blended.items():
         tiers[model_id] = f"tier:{tier_by_price(blended_price, highest=highest)}"
