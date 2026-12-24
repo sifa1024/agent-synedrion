@@ -310,3 +310,8 @@ The same interface lists the models the login offers. How both are used is in AD
   `/usage` and `/model add` need it, never a question.
 - Codex does it with its own login. We still read no credential file, and start nothing that asks
   a model.
+
+## Amendment (2026-12-24, M4.6: web search)
+
+With `tools: [web-search]` a CLI runs with exactly one tool, web search at the provider. Everything
+else in this ADR about tools and files stays. The flags, what was tried and why are in ADR-0011.

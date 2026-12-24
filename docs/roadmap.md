@@ -2,7 +2,7 @@
 
 ## V1: delegate mode, cost, Agent Card input
 
-Interface: terminal chat (`agent-synedrion chat`). Agents have no tools: they reason and write only.
+Interface: terminal chat (`agent-synedrion chat`). Agents reason and write. The only tool is web search, and only if you turn it on.
 
 One branch per milestone, kept after merging, so each stage can be reviewed on its own.
 Each branch builds on the one listed before it here, which is the order they were built in.
@@ -20,13 +20,14 @@ Each branch builds on the one listed before it here, which is the order they wer
 | **M4.2** ✅ | `feat/codex-exec-backend` | CLI backend `codex_exec`: GPT models through Codex and the user's ChatGPT login (ADR-0007 amendment). Moved forward from M6, so that a team can mix providers | A second CLI behind the same interface |
 | **M4.3** ✅ | `feat/cross-check` | Cross-check: another model, best from another provider, looks for faults in an answer before you get it, and the main agent repairs them. The main agent decides which answers are worth it, or you with `chat --check` (ADR-0009). Moved forward from V1.1. Longer time limits (ADR-0003 amendment) | Untrusted text between agents, keeping a result when a later step fails |
 | **M4.5** ✅ | `feat/interactive-cli` | `chat` as a full interactive CLI (ADR-0010): earlier questions, multi-line input, slash commands (`/cost`, `/usage`: how much of your subscriptions is used, `/agents`, `/mode`, `/check`, `/new`), and `/model`: choose the main agent, or add models by picking from the list your key, Claude Code or Codex login offers | Terminal UI |
+| **M4.6** ✅ | `feat/web-search` | Web search for Claude Code and Codex models, off by default (ADR-0011). Moved forward from V2 | The first tool: what it can leak, and what it lets in |
 | **M5** | `feat/init-and-first-run` | `agent-synedrion init`: guided first setup, using M4.5's model list; end-to-end with one real key | Onboarding |
 | **M6** | `feat/more-cli-backends` | CLI backend `acp` (ADR-0007). Antigravity works on subtasks only; as the main agent only behind an experimental flag, off by default | Other CLIs behind the same interface |
 
 To see one stage's changes: `git diff <previous branch>..<branch>`, for example
 `git diff feat/leader-a2a-server..feat/claude-print-backend`.
 
-Agents still have no tools: reading files and running commands stay in V2.
+Reading files, running commands and opening web pages stay in V2.
 
 ### V1 is done when
 
@@ -66,13 +67,12 @@ Agents still have no tools: reading files and running commands stay in V2.
 - `reviewer` role: checks what another worker made. It needs steps that run one after the other;
   today all subtasks run at the same time and know nothing of each other (ADR-0006)
 - Mode router (automatic mode choice)
-- Tools, starting with web search, behind an egress allowlist. Off by default; the user turns it
-  on. Its cost is already in what `litellm.completion_cost()` returns, so it must not be added
-  again. Two gaps to close then (tried with the LiteLLM version we use): an OpenAI model called
+- More tools, such as reading files, each with its own ADR. Off by default; the user turns it on
+- Web search for API models (ADR-0011 has it for Claude Code and Codex). Its cost is already in
+  what `litellm.completion_cost()` returns, so it must not be added again. Two gaps to close then (tried with the LiteLLM version we use): an OpenAI model called
   through Chat Completions counts as one search however many it made, so use the Responses API;
   and searches of a model LiteLLM doesn't know count as free, so a manual price needs one for them
-- CLI backends with their own tools enabled, inside a sandbox (NVIDIA OpenShell is a
-  candidate) — basic, no-tools CLI backend support ships earlier at M2.5 (ADR-0007)
+- CLI backends with their other tools enabled, inside a sandbox (NVIDIA OpenShell is a candidate)
 - Traces and replay
 - Similar-task memory for assignment (ADR-0004 amendment, open question)
 

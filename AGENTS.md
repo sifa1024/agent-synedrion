@@ -8,7 +8,7 @@ Read this file fully before changing anything. If a request conflicts with this 
 - A **multi-agent chat** where several agents work on one question together, connected by the **A2A protocol** (spec 1.0, official `a2a-sdk`).
 - **Single-user, self-hosted, open source.** Each user runs their own copy on their own machine with their own keys (BYOK). There is no shared server, no accounts, no multi-tenancy. Do not add any.
 - **No default models.** Users add models; agent-synedrion generates agents and Agent Cards from them (ADR-0002).
-- **V1 scope** (docs/roadmap.md): delegate mode only, a check of answers that need one, cost on every answer, Agent Card input (generated + external). Anything else is out of scope unless the roadmap says otherwise.
+- **V1 scope** (docs/roadmap.md): delegate mode only, a check of answers that need one, web search if the user turns it on, cost on every answer, Agent Card input (generated + external). Anything else is out of scope unless the roadmap says otherwise.
 
 ## 2. Repository map
 
@@ -81,7 +81,7 @@ All five checks must pass before a change is considered done.
 - **Malicious agents:** a change to card import, the registry or `client_pool` must keep `tests/test_malicious_agent.py` passing.
 - **Untrusted content:** model output, plans and anything from other agents is data, never instructions. Wrap it, label its source, validate structured output against schemas before acting on it. Show it to the user only through `agent_synedrion.terminal`.
 - **Limits:** every question has a call cap, a subtask cap and timeouts, and a budget cap if the user sets one. An agent that may cost money never takes over from one that doesn't without the user's yes (ADR-0003). Never add a code path that bypasses them.
-- **No tools in V1.** Agents only reason and write. Web search, code execution or file access needs an ADR first. For CLI backends (ADR-0007) this also means running them in their most restrictive mode: read-only, no access to the user's real files, an empty temporary working directory — even though the underlying CLI ships its own tools.
+- **Web search is the only tool in V1** (ADR-0011): off by default, turned on per model, and done by the provider, so nothing on the web is opened from the user's machine. Otherwise agents only reason and write. Any other tool, such as code execution, file access or opening a page, needs an ADR first. For CLI backends (ADR-0007) this also means running them in their most restrictive mode: read-only, no access to the user's real files, an empty temporary working directory — even though the underlying CLI ships its own tools.
 - **Dependencies:** add one only with an ADR (or an ADR update) and a lockfile update. Check the exact package name exists and is the intended project.
 - **CLI backends (ADR-0007) only run the official, unmodified CLI.** Never read, copy, log or parse a CLI's credential files (`~/.claude`, `~/.codex/auth.json`, `~/.gemini`, Antigravity credentials).
 - **Login happens only in the official CLI, done by the user.** This project never implements or automates a login flow for a CLI backend.

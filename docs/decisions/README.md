@@ -14,5 +14,6 @@ An ADR records a decision that is hard to reverse: the context, the decision, th
 | [0008](0008-leader-registry-and-agent-add.md) | Leader registry, card refresh, and `agent add` | Accepted (amended 2026-12-22) |
 | [0009](0009-cross-check.md) | Cross-check: another model looks for faults first | Accepted |
 | [0010](0010-interactive-chat.md) | `chat` as an interactive CLI | Accepted |
+| [0011](0011-web-search.md) | Web search, the first tool | Accepted |
 
 Template: Status, Date, Related, V1 scope · Context · Decision · Alternatives considered · Consequences · Open questions.
