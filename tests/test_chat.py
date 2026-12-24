@@ -190,6 +190,15 @@ def test_every_call_is_listed() -> None:
     ]
 
 
+def test_searches_are_shown_with_the_call() -> None:
+    call = _call(0.03)
+    assert call.usage is not None
+    call.usage.web_searches = 3
+    report = CostReport(calls=[call], total_usd=0.03, known_usd=0.03)
+
+    assert cost_lines(report)[1] == "  a as r: 10 in, 5 out, 3 web searches, $0.0300"
+
+
 def test_failed_one_shot_question_exits_non_zero(
     monkeypatch: pytest.MonkeyPatch, settings: Settings
 ) -> None:

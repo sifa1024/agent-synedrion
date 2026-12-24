@@ -11,7 +11,7 @@ Every key is namespaced `agent_synedrion.*` so it never collides with other A2A 
 - agent_synedrion.budget_usd      the most the user wants this question to cost (ADR-0003)
 - agent_synedrion.check           whether another agent should look for faults in the answer; left
                                   out, the main agent decides (ADR-0009)
-- agent_synedrion.usage           token usage reported by the agent (ADR-0002 §5)
+- agent_synedrion.usage           tokens and web searches the agent used (ADR-0002 §5)
 - agent_synedrion.cost_usd        cost of the model call(s) behind this event; null = unknown
 - agent_synedrion.cost_billed     false when cost_usd is an equivalent, not a bill (ADR-0007 §3)
 - agent_synedrion.model           the model that answered, as its provider calls it

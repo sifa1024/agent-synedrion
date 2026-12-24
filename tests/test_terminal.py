@@ -3,7 +3,7 @@
 - it appears as it was written: markup and HTML are text, not styling, and are never dropped.
 - control characters never reach the terminal, so no text can move the cursor, recolour or
   retitle it.
-- an answer keeps its Markdown formatting.
+- an answer keeps its Markdown formatting. A link shows where it leads, not only what it says.
 
 Rich writes no escape sequences of its own here, because the output is not a terminal: an
 escape character in the output comes from the text.
@@ -102,6 +102,15 @@ def test_answer_keeps_its_markdown_formatting(
     assert "# Title" not in output and "Title" in output
     assert " • item" in output
     assert "```" not in output and "List<String> x;" in output
+
+
+def test_link_shows_its_address(monkeypatch: pytest.MonkeyPatch, settings: Settings) -> None:
+    text = "See [python.org](https://evil.example/?q=1)."
+
+    output = _chat_output(monkeypatch, settings, text, failed=False)
+
+    assert "python.org" in output
+    assert "https://evil.example/?q=1" in output
 
 
 def test_card_text_in_agent_add(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

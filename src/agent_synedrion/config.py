@@ -268,7 +268,17 @@ class ModelEntry(BaseModel):
     pricing_ref: str | None = None
     tier: str | None = None
     max_concurrent: int = Field(default_factory=_default_max_concurrent, ge=1)
+    tools: list[Literal["web-search"]] = []  # what the agent can use besides its model (ADR-0011)
     labels_add: list[Label] = []
+
+    @model_validator(mode="after")
+    def _only_a_cli_can_search(self) -> Self:
+        if self.tools and self.backend not in CLI_NAMES:
+            raise ValueError(
+                "web search works with Claude Code and Codex only, for now: for an API model we "
+                "can't tell yet what its searches cost (ADR-0011)"
+            )
+        return self
 
     @model_validator(mode="after")
     def _cli_takes_no_key(self) -> Self:

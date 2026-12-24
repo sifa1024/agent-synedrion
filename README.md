@@ -4,14 +4,15 @@ Formerly named agora.
 
 A self-hosted chat where several AI agents work on your question together, connected by the [A2A protocol](https://a2a-protocol.org). Bring your own models.
 
-> **Status: pre-alpha (milestone M4.5).** You can ask questions in an interactive terminal, and one agent or a team answers them, with their cost. See [docs/roadmap.md](docs/roadmap.md).
+> **Status: pre-alpha (milestone M4.6).** You can ask questions in an interactive terminal, and one agent or a team answers them, with their cost. See [docs/roadmap.md](docs/roadmap.md).
 
-## Six ideas
+## Seven ideas
 
 - **Model**: what thinks. You add your own (any provider LiteLLM supports, or a local model). agent-synedrion ships with none.
 - **Mode**: how the team works. **delegate**: the main agent answers simple questions itself. A question with independent parts it hands out, checks the results, and answers. **single**: the best agent answers, and can't hand out anything. The default is delegate as soon as you have two agents.
 - **Role**: what kind of work a part is: `programmer`, `researcher` or `worker`. The main agent names it; your own table says which of your models does it (`assignment.pins` in `config/agent_synedrion.yaml`). For a role you leave open, easy parts go to cheap models and hard ones to strong models.
 - **Check**: an answer where one mistake spoils the rest, such as a design, code or a calculation, goes to another model first, best from another provider. It looks for faults, and the main agent repairs them.
+- **Web search**: off until you add `tools: [web-search]` to a model that runs through Claude Code or Codex. The provider searches; no page is opened from your machine. Words from your conversation can end up in a search ([ADR-0011](docs/decisions/0011-web-search.md)).
 - **Context**: agents remember the conversation, so you can ask follow-up questions. If a model fails or runs out of quota, another one goes on with the same conversation, and you are told. If that could cost you money and the first one didn't, you are asked first.
 - **Cost**: every answer shows what it cost, broken down by agent.
 

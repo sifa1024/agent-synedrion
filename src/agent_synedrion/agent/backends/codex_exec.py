@@ -1,9 +1,9 @@
 """`codex_exec` backend: OpenAI's own `codex exec` as a `Backend` (ADR-0007, M4.2).
 
-The official, unmodified `codex` binary, without tools, so that a model can't reach any file of
-the user's (AGENTS.md §7). Codex itself still puts the user's own `~/.codex/AGENTS.md` in front of
-the question, and has no switch for that. The user signs in to Codex themselves; this project never
-reads, copies or parses its credential files.
+The official, unmodified `codex` binary, without tools but the web search the user can turn on, so
+that a model can't reach any file of the user's (AGENTS.md §7). Codex itself still puts the user's
+own `~/.codex/AGENTS.md` in front of the question, and has no switch for that. The user signs in to
+Codex themselves; this project never reads, copies or parses its credential files.
 
 Cost: Codex reports tokens only, so the cost is what the same tokens would have cost through the
 API: an "equivalent cost, not an actual bill" (ADR-0007 §3).
@@ -32,12 +32,10 @@ from agent_synedrion.common.schemas import Usage
 from agent_synedrion.config import ModelEntry
 from agent_synedrion.pricing import cost_of_tokens
 
-# There is no single switch. Current models reach most tools through `code_mode_host`; the
-# others are for older models, and for what comes with the user's ChatGPT account (`apps`).
-_NO_TOOLS = (
+# There is no single switch. Some are for older models, and for what comes with the user's ChatGPT
+# account (`apps`).
+_NO_OTHER_TOOLS = (
     "--no-subagents",
-    "--web-search=disabled",
-    "--disable=code_mode_host",
     "--disable=shell_tool",
     "--disable=view_image",
     "--disable=apps",
@@ -45,6 +43,12 @@ _NO_TOOLS = (
     "--disable=hooks",
     "--config=skills.include_instructions=false",  # a list of what it could do with tools
 )
+
+# Current models reach all their tools through `code_mode_host`: JavaScript in an isolate without
+# files or network, which can call what is turned on. A search only reads OpenAI's index, `cached`,
+# and opens no page (ADR-0011).
+_NO_WEB_SEARCH = ("--web-search=disabled", "--disable=code_mode_host")
+_WEB_SEARCH = ("--web-search=cached",)
 
 # For any tool that is left, now or in a later Codex: nothing of the user's can be read.
 # `--sandbox read-only` is not enough, it lets a model read every file the user can.
@@ -86,8 +90,14 @@ def _failure_reason(stdout: bytes, stderr: bytes) -> str:
     return stderr.decode(errors="replace").strip() or "it gave no reason"
 
 
+def _searches(item: dict[str, Any]) -> int:
+    """How many searches this event stands for. It can also be a look at a page of the index."""
+    action = item.get("action") or {}
+    return len(action.get("queries") or [action]) if action.get("type") == "search" else 0
+
+
 class CodexExecBackend(Backend):
-    """Runs one `codex exec` process per call, without tools, with a concurrency cap."""
+    """Runs one `codex exec` process per call, with a concurrency cap."""
 
     def __init__(
         self, entry: ModelEntry, profile: ModelProfile, *, timeout: float = DEFAULT_TIMEOUT_S
@@ -98,11 +108,12 @@ class CodexExecBackend(Backend):
         self._listed_as = {"litellm": entry.litellm, "pricing_ref": entry.pricing_ref}.get(
             profile.pricing_source or ""
         )
+        self._web_search = "web-search" in entry.tools
         self._timeout = timeout
         self._semaphore = asyncio.Semaphore(entry.max_concurrent)
 
     async def complete(self, *, role: str, messages: list[BackendMessage]) -> BackendReply:
-        system_prompt, user_prompt = split_messages(messages)
+        system_prompt, user_prompt = split_messages(messages, web_search=self._web_search)
         async with self._semaphore:
             try:
                 async with asyncio.timeout(self._timeout):
@@ -112,10 +123,13 @@ class CodexExecBackend(Backend):
 
         answer: str | None = None
         used: dict[str, int] | None = None  # None: Codex never said that it was done
+        searches = 0
         for event in _events(stdout):
             item = event.get("item") or {}
             if event.get("type") == "item.completed" and item.get("type") == "agent_message":
                 answer = item.get("text")  # the last one: those before it are progress reports
+            elif event.get("type") == "item.completed" and item.get("type") == "web_search":
+                searches += _searches(item)
             elif event.get("type") == "turn.completed":
                 used = event.get("usage") or {}
         if not answer or used is None:
@@ -127,8 +141,9 @@ class CodexExecBackend(Backend):
                 prompt_tokens=used.get("input_tokens", 0),
                 completion_tokens=used.get("output_tokens", 0),
                 reasoning_tokens=used.get("reasoning_output_tokens", 0),
+                web_searches=searches,
             ),
-            cost_usd=self._equivalent_cost(used),
+            cost_usd=self._equivalent_cost(used, searches),
             billed=False,
         )
 
@@ -146,7 +161,8 @@ class CodexExecBackend(Backend):
                 "codex",
                 "exec",
                 "--json",
-                *_NO_TOOLS,
+                *_NO_OTHER_TOOLS,
+                *(_WEB_SEARCH if self._web_search else _NO_WEB_SEARCH),
                 *_NO_FILES,
                 *_NO_TRACES,
                 LOGIN_PLACE,
@@ -173,7 +189,15 @@ class CodexExecBackend(Backend):
                 "instead, use `litellm: openai/<model-id>` without `backend`."
             )
 
-    def _equivalent_cost(self, used: dict[str, int]) -> float | None:
+    def _equivalent_cost(self, used: dict[str, int], searches: int) -> float | None:
+        tokens = self._cost_of_tokens(used)
+        if tokens is None or not searches:
+            return tokens
+        listed = litellm.model_cost.get(self._listed_as or "", {})
+        price = listed.get("search_context_cost_per_query", {}).get("search_context_size_medium")
+        return None if price is None else tokens + searches * price
+
+    def _cost_of_tokens(self, used: dict[str, int]) -> float | None:
         prompt, completion = used.get("input_tokens"), used.get("output_tokens")
         if prompt is None or completion is None:
             return None  # unknown stays unknown, never 0 (AGENTS.md §3)

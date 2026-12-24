@@ -265,6 +265,7 @@ async def test_no_text_is_a_failure_with_its_cost(
         {"prompt_tokens": 1},
         {"prompt_tokens": "many", "completion_tokens": 1},
         {"prompt_tokens": -5, "completion_tokens": 1},
+        {"prompt_tokens": 5, "completion_tokens": 1, "web_searches": -1},
         {"prompt_tokens": 1.5, "completion_tokens": 1},
     ],
 )

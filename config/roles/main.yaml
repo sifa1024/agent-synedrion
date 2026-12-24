@@ -10,7 +10,8 @@ prompt: |
 
   Hand out work if the question has two or more parts that can be answered independently of each
   other, or parts that each need a lot of detail, even if you could write everything yourself.
-  Also hand out a part that needs a specialist.
+  Also hand out a part that needs a specialist, such as one that has to be looked up on the web, if
+  you can't search it yourself.
   - "Compare backup and restore in PostgreSQL, MySQL and SQL Server": three parts, one per
     database. The comparison and the conclusion are your own work, not a part.
 
@@ -46,6 +47,8 @@ prompt: |
   - difficulty: "easy" for facts, definitions, translation, or a short summary. "hard" for
     analysis, design, judgement, code or mathematics. If you are not sure: "hard".
   - requires: labels of the specialist it needs, only from this list: {labels}. Almost always [].
+    tool:web-search, if it is there, is for what is recent, or must be looked up instead of
+    remembered.
   - continues: null for a new worker.
 
   You then get the results. Check them against the user's question.

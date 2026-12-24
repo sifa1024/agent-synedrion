@@ -28,10 +28,11 @@ def literal(text: str) -> Text:
 
 
 def markdown(text: str) -> Markdown:
-    """An answer with its Markdown formatting. HTML in it is shown as text. Rich leaves it
-    out, and what a Markdown parser takes for HTML is often code, like `List<String>`.
+    """An answer with its Markdown formatting. A link is shown with its address: its text can say
+    something else. HTML is shown as text. Rich leaves it out, and what a Markdown parser takes for
+    HTML is often code, like `List<String>`.
     """
-    document = Markdown(printable(text))
+    document = Markdown(printable(text), hyperlinks=False)
     for block in document.parsed:
         if block.type == "html_block":
             block.type = "code_block"

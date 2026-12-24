@@ -68,15 +68,14 @@ def _reported_model(value: object) -> str | None:
 
 
 def _reported_usage(value: Any) -> Usage | None:
-    """The token usage an agent reported, or None if it isn't usable. That is no reason to
+    """The usage an agent reported, or None if it isn't usable. That is no reason to
     lose the answer that came with it.
     """
     try:
         usage = Usage.model_validate(dict(value))
     except (TypeError, ValueError):
         return None
-    counts = (usage.prompt_tokens, usage.completion_tokens, usage.reasoning_tokens)
-    return usage if min(counts) >= 0 else None
+    return usage if min(usage.model_dump().values()) >= 0 else None
 
 
 def _answer_text(artifacts: Sequence[Artifact]) -> str:

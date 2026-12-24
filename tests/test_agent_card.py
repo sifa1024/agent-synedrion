@@ -176,3 +176,10 @@ async def test_agent_executes_task_with_fake_backend() -> None:
     metadata = dict(artifact.metadata)
     assert metadata[COST_USD] == DEFAULT_COST_USD
     assert metadata[USAGE] == DEFAULT_USAGE.model_dump()
+
+
+def test_tool_is_a_label() -> None:
+    entry = ModelEntry(id="gpt", backend="codex_exec", litellm="gpt-x", tools=["web-search"])
+    [profile] = build_profiles([entry])
+
+    assert "tool:web-search" in profile.labels()

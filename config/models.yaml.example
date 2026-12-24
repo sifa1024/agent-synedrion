@@ -19,6 +19,7 @@ models:
   #   litellm: claude-<name>-<version>  # the full name; `sonnet` moves with every release
   #   pricing_ref: anthropic/<model-id> # only if `agent list` finds no price for that name
   #   max_concurrent: 2                 # how many it answers at once; 1 for Claude Code and Codex, else 2
+  #   tools: [web-search]               # it may search the web; Claude Code and Codex only (ADR-0011)
 
   # GPT through Codex, using your ChatGPT login: run `codex login` first (ADR-0007).
   # - id: my-gpt

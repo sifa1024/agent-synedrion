@@ -27,7 +27,10 @@ def build_backend_for_entry(
     """
     if entry.backend == "claude_print":
         return ClaudePrintBackend(
-            model=entry.litellm, timeout=timeout, max_concurrent=entry.max_concurrent
+            model=entry.litellm,
+            timeout=timeout,
+            max_concurrent=entry.max_concurrent,
+            web_search="web-search" in entry.tools,
         )
     if entry.backend == "codex_exec":
         return CodexExecBackend(entry, profile, timeout=timeout)

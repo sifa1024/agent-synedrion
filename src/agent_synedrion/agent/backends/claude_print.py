@@ -1,8 +1,8 @@
 """`claude_print` backend: Claude Code's own `claude -p` as a `Backend` (ADR-0007 §1, §3).
 
-The official, unmodified `claude` binary, run with every tool and MCP server turned off,
-from a fresh, empty temporary directory (AGENTS.md §7). The user signs in to Claude Code
-themselves; this project never reads, copies or parses its credential files.
+The official, unmodified `claude` binary, run without MCP servers and without any tool but the
+web search the user can turn on, from a fresh, empty temporary directory (AGENTS.md §7). The user
+signs in to Claude Code themselves; this project never reads, copies or parses its credential files.
 
 Cost: `claude -p --output-format json` reports its own `total_cost_usd`, computed at
 Anthropic's list price even though the calls use the subscription. That figure is used
@@ -18,6 +18,7 @@ import json
 import os
 import re
 import tempfile
+from collections.abc import Sequence
 from typing import Any
 
 from agent_synedrion.agent.backends.base import Backend, BackendMessage, BackendReply
@@ -32,8 +33,13 @@ from agent_synedrion.agent.backends.cli_process import (
 from agent_synedrion.common.schemas import Usage
 
 # `--restricted` alone is not enough: it leaves WebSearch, Write, Skill and others on offer,
-# and still loads MCP servers. `--tools ""` and `--strict-mcp-config` remove both.
-_SANDBOX_FLAGS = ("--restricted", "--strict-mcp-config", "--tools", "")
+# and still loads MCP servers. `--tools` and `--strict-mcp-config` remove both.
+_SANDBOX_FLAGS = ("--restricted", "--strict-mcp-config")
+_NO_TOOLS = ("--tools", "")
+
+# It asks Anthropic's search engine, and opens no page (ADR-0011). Nobody is there to allow a tool,
+# so one that isn't allowed from the start is refused.
+_WEB_SEARCH = ("--tools", "WebSearch", "--allowedTools", "WebSearch")
 
 # Without this, Claude Code answers with another model when the account can't use the
 # configured one. An error says what is wrong; another model would have another tier and price.
@@ -93,14 +99,27 @@ def _answering_model(data: dict[str, Any]) -> str | None:
         return None
 
 
+def _web_searches(data: dict[str, Any]) -> int:
+    """How often it searched. The equivalent cost that `claude` reports includes them."""
+    try:
+        return sum(used.get("webSearchRequests", 0) for used in data["modelUsage"].values())
+    except (AttributeError, KeyError, TypeError):  # missing or changed
+        return 0
+
+
 def _is_same_model(configured: str, answered: str) -> bool:
     """`claude-haiku-4-5` may be reported with its release date, `claude-haiku-4-5-20251001`."""
     return re.fullmatch(rf"{re.escape(configured)}(-\d{{8}})?", answered) is not None
 
 
-async def _run_claude(prompt: str, *flags: str, timeout: float) -> bytes:  # noqa: ASYNC109
+async def _run_claude(
+    prompt: str,
+    *flags: str,
+    tools: Sequence[str] = _NO_TOOLS,
+    timeout: float,  # noqa: ASYNC109
+) -> bytes:
     """One `claude -p` process, start to finish. Returns its stdout."""
-    command = ["claude", "-p", *flags, *_SANDBOX_FLAGS, "--no-session-persistence"]
+    command = ["claude", "-p", *flags, *_SANDBOX_FLAGS, *tools, "--no-session-persistence"]
     env = {**inherited_env(*_CLAUDE_ENV), **_NO_MODEL_SWITCH}
     with tempfile.TemporaryDirectory() as scratch_dir:
         try:
@@ -154,17 +173,24 @@ class ClaudePrintBackend(Backend):
         model: str,
         timeout: float = DEFAULT_TIMEOUT_S,
         max_concurrent: int = 1,
+        web_search: bool = False,
     ) -> None:
         self._model = model
+        self._web_search = web_search
         self._timeout = timeout
         self._semaphore = asyncio.Semaphore(max_concurrent)
 
     async def complete(self, *, role: str, messages: list[BackendMessage]) -> BackendReply:
-        system_prompt, user_prompt = split_messages(messages)
+        system_prompt, user_prompt = split_messages(messages, web_search=self._web_search)
         flags = ("--output-format", "json", "--model", self._model)
         async with self._semaphore:
             stdout = await _run_claude(
-                user_prompt, *flags, "--system-prompt", system_prompt, timeout=self._timeout
+                user_prompt,
+                *flags,
+                "--system-prompt",
+                system_prompt,
+                tools=_WEB_SEARCH if self._web_search else _NO_TOOLS,
+                timeout=self._timeout,
             )
 
         try:
@@ -194,6 +220,7 @@ class ClaudePrintBackend(Backend):
                 prompt_tokens=prompt_tokens,
                 completion_tokens=usage.get("output_tokens", 0),
                 reasoning_tokens=reasoning_tokens,
+                web_searches=_web_searches(data),
             ),
             cost_usd=data.get("total_cost_usd"),
             billed=may_be_billed(model or self._model),

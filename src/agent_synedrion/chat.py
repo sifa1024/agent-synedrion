@@ -75,7 +75,9 @@ def cost_lines(report: CostReport) -> list[str]:
             else "tokens unknown"
         )
         cost = "cost unknown" if call.cost_usd is None else f"${call.cost_usd:.4f}"
-        lines.append(f"  {call.agent_id}{_model(call)} as {call.role}: {tokens}, {cost}")
+        searches = call.usage.web_searches if call.usage else 0
+        used = f"{tokens}, {searches} web searches" if searches else tokens
+        lines.append(f"  {call.agent_id}{_model(call)} as {call.role}: {used}, {cost}")
     return lines
 
 

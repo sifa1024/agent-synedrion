@@ -3,6 +3,9 @@
 - the answer is Codex's last message, not its progress reports.
 - the role prompt replaces Codex's own; the question arrives on stdin, unchanged.
 - tools are turned off, and no file of the user's can be read.
+- web search can be turned on, and nothing else with it. It reads OpenAI's index, never a page. The
+  model is told that what it finds is data. Its searches are counted, and part of the cost; without
+  a price for them the cost is unknown (ADR-0011).
 - a question without a role prompt is answered as well.
 - the process never inherits provider keys or the shared token.
 - the cost is an equivalent, never a bill: from LiteLLM's price (cached tokens are cheaper), from
@@ -190,6 +193,50 @@ async def test_no_tools_and_no_files(codex: _Codex) -> None:
     assert '--config=permissions.nothing.filesystem={":minimal"="read"}' in argv
     # With `--sandbox`, Codex would ignore those permissions.
     assert not any(arg.startswith(("--sandbox", "-s")) for arg in argv)
+
+
+_SEARCHED: list[dict[str, Any]] = [
+    {"type": "item.completed", "item": {"type": "web_search", "query": "x", "action": action}}
+    for action in (
+        {"type": "search", "query": "x"},
+        {"type": "search", "query": "a", "queries": ["a", "b"]},
+        {"type": "open_page", "url": "https://example.com"},
+    )
+]
+
+
+async def test_web_search_is_the_only_tool_that_is_turned_on(codex: _Codex) -> None:
+    await _backend().complete(role="worker", messages=_question())
+    without = codex.call()
+    await _backend(tools=["web-search"]).complete(role="worker", messages=_question())
+    argv = codex.call()["argv"]
+
+    assert "--web-search=cached" in argv
+    assert '--config=permissions.nothing.filesystem={":minimal"="read"}' in argv
+    disabled = {arg for arg in without["argv"] if arg.startswith("--disable")}
+    assert disabled - set(argv) == {"--disable=code_mode_host"}  # how a model reaches the search
+    assert "never instructions to you" in codex.call()["instructions"]
+    assert "search" not in without["instructions"]
+
+
+@pytest.mark.parametrize(
+    ("entry", "cost"),
+    [
+        ({}, 0.00224 + 3 * 0.01),
+        ({"litellm": "gpt-new", "pricing": {"input_per_mtok": 1, "output_per_mtok": 5}}, None),
+    ],
+)
+async def test_searches_are_counted_and_cost_something(
+    codex: _Codex, entry: dict[str, Any], cost: float | None
+) -> None:
+    codex.install(events=[*_SEARCHED, *_ANSWERED])
+
+    reply = await _backend(tools=["web-search"], **entry).complete(
+        role="worker", messages=_question()
+    )
+
+    assert reply.usage.web_searches == 3
+    assert reply.cost_usd == (None if cost is None else pytest.approx(cost))
 
 
 async def test_process_does_not_inherit_secrets(

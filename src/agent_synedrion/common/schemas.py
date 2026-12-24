@@ -46,11 +46,12 @@ class Plan(BaseModel):
 
 
 class Usage(BaseModel):
-    """Token usage for one backend call (ADR-0002 §5)."""
+    """What one backend call used (ADR-0002 §5)."""
 
     prompt_tokens: int
     completion_tokens: int
     reasoning_tokens: int = 0
+    web_searches: int = 0  # ADR-0011
 
 
 class Price(BaseModel):

@@ -127,9 +127,13 @@ def test_doctor_says_cost_of_a_cli_is_not_a_bill(
             "{id: c, litellm: gpt-x, backend: codex_exec, key_env: secret-value}",
             "uses your Codex login, so it takes no key_env",
         ),
+        (
+            "{id: c, litellm: openai/gpt-x, tools: [web-search]}",
+            "works with Claude Code and Codex only",
+        ),
         ("{id: c, litellm: acme/x, api_key: secret-value}", "api_key: Extra inputs"),
     ],
-    ids=["key-for-claude-print", "key-for-codex-exec", "unknown-field"],
+    ids=["key-for-claude-print", "key-for-codex-exec", "tool", "unknown-field"],
 )
 def test_invalid_models_file_is_explained_without_its_values(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, entry: str, expected: str

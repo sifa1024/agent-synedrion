@@ -58,6 +58,7 @@ class ModelProfile:
     price: Price | None  # None: unknown
     capability_labels: tuple[str, ...]
     tier_label: str
+    tool_labels: tuple[str, ...]
     labels_add: tuple[str, ...]
     paid_by_subscription: bool
     pricing_source: PricingSource | None
@@ -68,7 +69,7 @@ class ModelProfile:
         """Every label on this agent's card: the derived ones, plus the user's own.
         A model has one tier and one provider, so the user's label replaces the derived one.
         """
-        labels = {*self.capability_labels, *self.labels_add}
+        labels = {*self.capability_labels, *self.tool_labels, *self.labels_add}
         if self.paid_by_subscription:
             labels.add(PAID_BY_SUBSCRIPTION)
         for derived in (self.tier_label, f"provider:{self.provider}"):
@@ -230,6 +231,7 @@ def build_profiles(entries: list[ModelEntry]) -> list[ModelProfile]:
                 price=price,
                 capability_labels=_capability_labels(info),
                 tier_label=tiers[entry.id],
+                tool_labels=tuple(f"tool:{tool}" for tool in entry.tools),
                 labels_add=tuple(entry.labels_add),
                 paid_by_subscription=(
                     entry.backend in CLI_NAMES and not may_be_billed(entry.litellm)
