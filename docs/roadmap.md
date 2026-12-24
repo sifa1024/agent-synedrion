@@ -21,6 +21,7 @@ Each branch builds on the one listed before it here, which is the order they wer
 | **M4.3** ✅ | `feat/cross-check` | Cross-check: another model, best from another provider, looks for faults in an answer before you get it, and the main agent repairs them. The main agent decides which answers are worth it, or you with `chat --check` (ADR-0009). Moved forward from V1.1. Longer time limits (ADR-0003 amendment) | Untrusted text between agents, keeping a result when a later step fails |
 | **M4.5** ✅ | `feat/interactive-cli` | `chat` as a full interactive CLI (ADR-0010): earlier questions, multi-line input, slash commands (`/cost`, `/usage`: how much of your subscriptions is used, `/agents`, `/mode`, `/check`, `/new`), and `/model`: choose the main agent, or add models by picking from the list your key, Claude Code or Codex login offers | Terminal UI |
 | **M4.6** ✅ | `feat/web-search` | Web search for Claude Code and Codex models, off by default (ADR-0011). Moved forward from V2 | The first tool: what it can leak, and what it lets in |
+| **M4.7** ✅ | `feat/review-results` | The main agent reviews what the workers made and sends faulty results back to them, once. Workers come from another provider than the main agent if they can (ADR-0006) | How a result goes back into a conversation that is already there |
 | **M5** | `feat/init-and-first-run` | `agent-synedrion init`: guided first setup, using M4.5's model list; end-to-end with one real key | Onboarding |
 | **M6** | `feat/more-cli-backends` | CLI backend `acp` (ADR-0007). Antigravity works on subtasks only; as the main agent only behind an experimental flag, off by default | Other CLIs behind the same interface |
 
@@ -64,8 +65,8 @@ Reading files, running commands and opening web pages stay in V2.
 - Debate mode (Grok-style), with per-mode role planning
 - Effort presets (ADR-0003)
 - Multi-role rules: judge/producer conflict, reuse and capacity penalties
-- `reviewer` role: checks what another worker made. It needs steps that run one after the other;
-  today all subtasks run at the same time and know nothing of each other (ADR-0006)
+- `reviewer` role: a worker of its own that checks what another worker made. Since M4.7 the main agent
+  does that (ADR-0006)
 - Mode router (automatic mode choice)
 - More tools, such as reading files, each with its own ADR. Off by default; the user turns it on
 - Web search for API models (ADR-0011 has it for Claude Code and Codex). Its cost is already in

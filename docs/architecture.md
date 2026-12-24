@@ -47,15 +47,19 @@ sequenceDiagram
     alt it can answer well itself
         M-->>L: answer + cost
     else it wants help
-        loop at most max_rounds times
-            M-->>L: Plan (validated, at most max_subtasks): a role per subtask + cost
-            L->>L: assign: your table first, then the best score (ADR-0004)
-            par independent subtasks
-                L->>W: task: role=programmer, subtask 1, its own contextId
-                L->>W: task: role=researcher, subtask 2, its own contextId
-            end
-            W-->>L: results + cost
-            L->>M: the results, same contextId as before
+        M-->>L: Plan (validated, at most max_subtasks): a role per subtask + cost
+        L->>L: assign: your table first, then the best score (ADR-0004)
+        par independent subtasks
+            L->>W: task: role=programmer, subtask 1, its own contextId
+            L->>W: task: role=researcher, subtask 2, its own contextId
+        end
+        W-->>L: results + cost
+        L->>M: the results, same contextId as before
+        loop only if it finds faults, at most max_revise_rounds times
+            M-->>L: which results are faulty, and why (validated)
+            L->>W: the faults, to who wrote it, same contextId as before
+            W-->>L: new result + cost
+            L->>M: the new result
         end
         M-->>L: answer + cost
     end
@@ -72,8 +76,9 @@ The leader process itself doesn't think: whatever needs a model is done by the m
 A2A. Together they are what you would call the leading agent: the main agent is its brain and
 has its context, the leader process carries out what it decides, within your limits.
 
-A second round is for what is missing or wrong. It can go to a worker of the first round: same
-`contextId`, so that worker knows what it did.
+The main agent reviews the results against your question. A faulty one goes back to the worker that
+wrote it, with the same `contextId`, so that worker knows what it did. Nothing new is handed out
+then. You are told what was sent back and why. See [M4.7](milestones/M4.7-review-results.md).
 
 ## Who does what
 
