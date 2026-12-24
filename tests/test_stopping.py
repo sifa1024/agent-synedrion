@@ -50,7 +50,7 @@ class _WorkersNeverFinish(Backend):
         self.roles.append(role)
         if role == "main":
             subtask = {"title": "t", "instructions": "i"}
-            plan = json.dumps({"subtasks": [subtask] * 3})
+            plan = f"DELEGATE:\n{json.dumps({'subtasks': [subtask] * 3})}"
             return BackendReply(output_text=plan, usage=DEFAULT_USAGE, cost_usd=0.002)
         if self.roles.count("worker") == 2:
             self.two_are_working.set()
@@ -67,16 +67,23 @@ async def test_stopping_a_question_stops_every_agent(settings: Settings) -> None
     settings.limits.subtask_timeout_s = settings.limits.question_timeout_s = 50
     settings.agent_host.port, settings.leader.port = free_port(), free_port()
     price = Price(input_per_mtok=1, output_per_mtok=1)
-    models = [ModelEntry(id="a", litellm="acme/x", pricing=price)]
-    [profile] = build_profiles(models)
-    card = build_agent_card(profile, base_url=f"{settings.agent_host.base_url}/agents/a/")
+    idle = ModelEntry(id="b", litellm="acme/x", pricing=Price(input_per_mtok=2, output_per_mtok=2))
+    models = [ModelEntry(id="a", litellm="acme/x", pricing=price), idle]
+    settings.assignment.pins = {"main": ["a"], "worker": ["a"]}
     backend = _WorkersNeverFinish()
+    agents = {
+        profile.id: (
+            build_agent_card(
+                profile, base_url=f"{settings.agent_host.base_url}/agents/{profile.id}/"
+            ),
+            backend,
+        )
+        for profile in build_profiles(models)
+    }
     config = load_mode(CONFIG / "modes", "delegate")
     roles = load_roles(CONFIG / "roles")
 
-    with serving(
-        build_host_app({"a": (card, backend)}, token=TOKEN), port=settings.agent_host.port
-    ):
+    with serving(build_host_app(agents, token=TOKEN), port=settings.agent_host.port):
         registry = await build_registry(
             models=models,
             external_agents=[],

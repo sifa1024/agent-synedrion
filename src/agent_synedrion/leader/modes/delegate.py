@@ -51,12 +51,13 @@ class DelegateMode(Mode):
     async def run(self, *, question: str, run: QuestionRun) -> str:
         [main] = run.assign([build_slot(self._slots["main"], leads=True)])
         marker = new_marker()
+        has_team = len(run.available_agents()) > 1 and run.has_room_for_work()
         reply, plan = await self._ask_main(
             main,
             [marked("the user's question", question, marker=marker), *_wants_check(run)],
             run,
             step="Thinking",
-            max_subtasks=run.limits.max_subtasks if run.has_room_for_work() else 0,
+            max_subtasks=run.limits.max_subtasks if has_team else 0,
         )
         if isinstance(plan, Plan):
             results = await self._hand_out(question, plan, main, run)
@@ -179,7 +180,9 @@ class DelegateMode(Mode):
         """Its reply to `parts`, and the work in it: subtasks, or results that it sends back. None
         if it answered. Raises `AgentCallFailed` if it fails, or returns unusable work twice.
         """
-        labels = plannable_labels(tag for agent in run.available_agents() for tag in agent.tags())
+        labels = plannable_labels(
+            (agent.tags() for agent in run.available_agents()), work_roles=self._work_roles
+        )
         role = main_role(
             self._roles["main"],
             max_subtasks=run.limits.max_subtasks,
@@ -200,18 +203,19 @@ class DelegateMode(Mode):
                     reply.output_text,
                     max_subtasks=max_subtasks,
                     labels=labels,
+                    agents=[agent.tags() for agent in run.available_agents()],
                     can_revise=can_revise,
                 )
             except PlanError as error:
                 reason = str(error)
                 text = (
-                    f"{asked}\n\nThe JSON you returned was not usable: {reason}. Return only the "
-                    "corrected JSON, or only the answer."
+                    f"{asked}\n\nThe work you returned was not usable: {reason}. Return only the "
+                    "corrected work, with its first line as before, or only the answer."
                 )
             else:
                 return reply.output_text, work
         raise AgentCallFailed(
-            f"the main agent returned unusable JSON twice. The last time: {reason}. "
+            f"the main agent returned unusable work twice. The last time: {reason}. "
             "`--mode single` answers without a team; `--main` chooses another main agent."
         )
 

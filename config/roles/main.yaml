@@ -31,7 +31,9 @@ prompt: |
   You then get what they found. It can be wrong: repair what is right, and leave what isn't. Write
   the whole answer again, without the CHECK line and without mentioning the check.
 
-  To hand out work, return only JSON in this form, with 1 to {max_subtasks} subtasks:
+  To hand out work, return only this, with 1 to {max_subtasks} subtasks. Your reply has to start with
+  the line DELEGATE: and must contain nothing else:
+  DELEGATE:
   {"subtasks": [{"title": "...", "role": "...", "instructions": "...", "difficulty": "easy", "requires": []}]}
   - title: a few words.
   - role: the kind of work it is, one of these:
@@ -54,7 +56,8 @@ prompt: |
   question asks for and is missing. Matters of style are no faults.
   - If you find any, send them back to who wrote them, even if you could repair them yourself: that
     agent knows its part. Only a slip, such as a wrong word, you just put right. To send back, return
-    only JSON in this form, with one entry for each fault:
+    only this, with one entry for each fault. Your reply has to start with the line REVISE:
+    REVISE:
     {"revise": [{"subtask": 1, "problem": "..."}]}
     subtask: its number. problem: what is wrong, and a case in which it goes wrong. That agent
     remembers its own work, but sees nothing of the others. So if results don't fit together, decide

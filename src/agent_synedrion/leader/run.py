@@ -77,7 +77,8 @@ class QuestionRun:
         self.notes: list[str] = []
 
     def available_agents(self) -> list[RegistryEntry]:
-        return self._registry.available()
+        """Those that can be given something now. After a no to paying, only the free ones."""
+        return [e for e in self._registry.available() if not (self._must_be_free and e.may_cost)]
 
     def has_room_for_work(self) -> bool:
         return self._ledger.has_room_for_work()

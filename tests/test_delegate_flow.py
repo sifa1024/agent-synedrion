@@ -16,7 +16,9 @@
 - workers come from another provider than the main agent if they can. If there is only one, the
   user is told
 - everyone sees the question itself; text from others is marked as data
-- an invalid plan is sent back once; after a second one the question fails and nothing ran
+- an invalid plan is sent back once; after a second one the question fails and nothing ran. A plan
+  that no agent can fill is invalid too
+- an answer may contain a plan as an example: it is not carried out
 - if an agent fails, another one takes over in the same conversation, and the user is told; the
   one that failed isn't asked again there, not even if the user chose it
 - the user's table says who plays a role, whatever the difficulty: its agents take turns, and
@@ -40,8 +42,8 @@
 - the user sees each step when it starts and when it ends
 - every call is logged with what it cost and how it went, and without a word of the question,
   the plan or an answer; if that fails, the user still gets the answer
-- `auto` has a team only if there is more than one agent; the user can choose the mode and
-  the main agent for one question
+- `auto` has a team only if there is more than one agent; an only agent is never handed work by
+  itself. The user can choose the mode and the main agent for one question
 """
 
 import asyncio
@@ -103,7 +105,7 @@ class _User:
 
 
 def _plan(*difficulties: str, role: str = "worker") -> str:
-    subtasks = [
+    subtasks: list[dict[str, object]] = [
         {
             "title": f"Part {number}",
             "role": role,
@@ -112,25 +114,31 @@ def _plan(*difficulties: str, role: str = "worker") -> str:
         }
         for number, difficulty in enumerate(difficulties, start=1)
     ]
-    return json.dumps({"subtasks": subtasks})
+    return _hand_out(subtasks)
+
+
+def _hand_out(subtasks: list[dict[str, object]]) -> str:
+    return f"DELEGATE:\n{json.dumps({'subtasks': subtasks})}"
 
 
 def _send_back(*faults: tuple[int, str]) -> str:
     """What the main agent returns if it finds these faults: the subtask, and what is wrong."""
-    return json.dumps({"revise": [{"subtask": n, "problem": problem} for n, problem in faults]})
+    faulty = [{"subtask": number, "problem": problem} for number, problem in faults]
+    return f"REVISE:\n{json.dumps({'revise': faulty})}"
 
 
 def _with_roles(*roles: object) -> str:
     """A plan with one hard subtask per role."""
-    subtasks = [
-        {"title": f"Part {number}", "instructions": f"Do {number}.", "role": role}
-        for number, role in enumerate(roles, start=1)
-    ]
-    return json.dumps({"subtasks": subtasks})
+    return _hand_out(
+        [
+            {"title": f"Part {number}", "instructions": f"Do {number}.", "role": role}
+            for number, role in enumerate(roles, start=1)
+        ]
+    )
 
 
-BAD_PLAN = '{"subtasks": [{}]}'
-BAD_REVIEW = '{"revise": [{"subtask": 7, "problem": "wrong"}]}'
+BAD_PLAN = _hand_out([{}])
+BAD_REVIEW = _send_back((7, "wrong"))
 NEVER = "an answer that takes too long"
 ONE_PROVIDER = "All your agents are from one provider"
 
@@ -656,6 +664,57 @@ async def test_unusable_plan_is_sent_back_once(settings: Settings) -> None:
     assert "not usable" in agents.texts("main")[1]
 
 
+@pytest.mark.parametrize("subtask", [{"title": "t", "instructions": "i"}, {"name": "t"}])
+async def test_example_in_an_answer_is_not_carried_out(
+    settings: Settings, subtask: dict[str, object]
+) -> None:
+    """The user asked how such a plan looks. It may fit our own schema or not."""
+    example = f"For example:\n\n```json\n{json.dumps({'subtasks': [subtask]})}\n```"
+    agents = _Agents(main=[example])
+
+    task = await _ask(settings, agents)
+
+    assert _answer(task) == example
+    assert len(agents.calls) == 1
+
+
+async def test_plan_nobody_can_fill_is_sent_back(settings: Settings) -> None:
+    """Each label exists, but on another agent."""
+    both = {"title": "t", "instructions": "i", "requires": ["role:critic", "tool:web-search"]}
+    one = {**both, "requires": ["tool:web-search"]}
+    models = [
+        MODELS[0].model_copy(update={"labels_add": ["role:critic"]}),
+        MODELS[1].model_copy(update={"labels_add": ["tool:web-search"]}),
+    ]
+    agents = _Agents(main=[_hand_out([both]), _hand_out([one]), "because"])
+
+    task = await _ask(settings, agents, models=models)
+
+    assert _answer(task) == "because"
+    assert "no agent has all the labels that subtask 1 requires" in agents.sent[1]
+    assert agents.by_role("worker") == ["cheap"]
+
+
+async def test_plan_for_somebody_the_user_does_not_pay_is_sent_back(settings: Settings) -> None:
+    searches = {"pricing": SUBSCRIPTION.pricing, "labels_add": ["tool:web-search"]}
+    plan = _hand_out([{"title": "t", "instructions": "i", "requires": ["tool:web-search"]}])
+    agents = _Agents(main=[RuntimeError("limit reached"), plan, "my own"])
+    user = _User("no")
+
+    task = await _ask(
+        settings,
+        agents,
+        models=[SUBSCRIPTION, PAID.model_copy(update=searches), LOCAL],
+        on_ask=user,
+        **{MAIN_AGENT: "strong"},
+    )
+
+    assert _answer(task) == "my own"
+    assert len(user.asked) == 1
+    assert "no agent has all the labels that subtask 1 requires" in agents.sent[-1]
+    assert agents.by_role("worker") == []
+
+
 async def test_second_unusable_plan_fails_the_question(settings: Settings) -> None:
     agents = _Agents(main=[BAD_PLAN, _plan(*["easy"] * 6)])
 
@@ -1024,7 +1083,7 @@ async def test_user_chooses_the_mode_for_one_question(settings: Settings) -> Non
     assert {role for _agent, role, _text in single.calls} == {"answerer"}
 
     delegate = _Agents(main=[_plan("easy")])
-    await _ask(settings, delegate, models=MODELS[:1], default_mode="single", **{MODE: "delegate"})
+    await _ask(settings, delegate, default_mode="single", **{MODE: "delegate"})
     assert {role for _agent, role, _text in delegate.calls} == {"main", "worker"}
 
     assert "'debate'" in _failure(await _ask(settings, _Agents(), **{MODE: "debate"}))
@@ -1141,6 +1200,16 @@ async def test_only_agent_checks_its_own_answer_if_asked_to(settings: Settings) 
     assert _answer(task) == "repaired"
     assert agents.by_role("verifier") == ["strong"]
     assert "which also wrote it" in _notes(task)
+
+
+async def test_only_agent_hands_out_nothing_to_itself(settings: Settings) -> None:
+    agents = _Agents(main=[_plan("easy"), "CHECK:\nmy own"], verifier=["NO PROBLEMS"])
+
+    task = await _ask(settings, agents, models=MODELS[:1], **{CHECK: True})
+
+    assert _answer(task) == "my own"
+    assert "Nothing more can be handed out" in agents.sent[0]
+    assert [role for _agent_id, role, _text in agents.calls] == ["main", "main", "verifier"]
 
 
 async def test_next_verifier_takes_over(settings: Settings) -> None:
