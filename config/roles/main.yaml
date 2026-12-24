@@ -44,6 +44,8 @@ prompt: |
     So say in a few words what the others do. If parts touch each other, first decide what they
     have in common: names, formats, units, who changes what, and in which order. Write that in the
     same words into the instructions of each worker it concerns.
+    Ask only for what you need to write the answer, and in one form: not for a list of changes and
+    the finished text as well.
   - difficulty: "easy" for facts, definitions, translation, or a short summary. "hard" for
     analysis, design, judgement, code or mathematics. If you are not sure: "hard".
   - requires: labels of the specialist it needs, only from this list: {labels}. Almost always [].

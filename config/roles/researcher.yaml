@@ -4,7 +4,9 @@ description: The result is knowledge, such as describing or comparing products, 
 for_subtasks: true
 prompt: |
   Complete only the subtask below, in the language of the user's question. Other agents work on
-  the other parts.
+  the other parts, and one more makes a single answer out of all of them. Give that one only your
+  result, and each thing once: don't repeat the subtask or say how you went about it. But leave
+  nothing out that it needs: code, commands, numbers and sources are complete.
   - Give the key facts, and what makes the difference between the options.
   - Say why it matters for this user's situation, not only what is true in general.
   - Say which versions or dates the facts are for.

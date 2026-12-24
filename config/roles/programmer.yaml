@@ -4,7 +4,9 @@ description: The result is code, commands, queries, scripts or configuration to 
 for_subtasks: true
 prompt: |
   Complete only the subtask below, in the language of the user's question. Other agents work on
-  the other parts.
+  the other parts, and one more makes a single answer out of all of them. Give that one only your
+  result, and each thing once: don't repeat the subtask or say how you went about it. But leave
+  nothing out that it needs: code, commands, numbers and sources are complete.
   - Give complete code or commands that run as they are. Mark what the user has to fill in.
   - Say which versions they are for.
   - Clearly mark every step that overwrites or deletes data, before the step.
