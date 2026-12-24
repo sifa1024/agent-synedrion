@@ -4,7 +4,7 @@ Formerly named agora.
 
 A self-hosted chat where several AI agents work on your question together, connected by the [A2A protocol](https://a2a-protocol.org). Bring your own models.
 
-> **It works up to milestone M4.9, and we are not taking it further.** You can ask questions in an interactive terminal, and one agent or a team answers them, with their cost. We built it to find out whether a team of agents gives better answers than one. In our tests it didn't, and the part that did help already exists in other tools.
+> **It works up to milestone M4.9, and we are not taking it further.** You can ask questions in an interactive terminal, and one agent or a team answers them, with their cost. Other tools already have what we were heading for: switching between models, a check by another provider's model, and agents that hand out work. And in our tests a team of agents, the idea we started from, was never the best choice: on questions that fit into one model, today's models are strong enough alone.
 
 ## What we found
 

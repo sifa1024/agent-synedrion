@@ -6,14 +6,34 @@ agent-synedrion works: you can ask questions in a terminal, one agent or a team 
 model can check the answer, and you see what it cost. We are not building the rest of the
 [roadmap](roadmap.md), for two reasons:
 
-1. **Our tests don't support the main idea.** A team of agents cost 2 to 14 times as much as one agent, and
-   was never the best choice.
-2. **The part that did help already exists elsewhere**, in tools that people use anyway.
+1. **Other tools already have what we were heading for**: switching between models, a check by another
+   provider's model, and agents that hand out work. People use these tools anyway, and most can do more.
+2. **The idea we started from, a team of agents, didn't pay off in our tests.** On questions that fit into one
+   model, today's models are strong enough alone. A team cost 2 to 14 times as much, and was never the best
+   choice.
 
-## What we wanted to find out
+## What exists already
 
-Whether several AI agents that work on one question together give a better answer than one agent does.
-We compared three ways to work:
+Checked on 2026-12-24, in the documentation of each tool:
+
+| What we built | Where you find it |
+|---|---|
+| Another provider's model checks the answer, and the first one repairs it | [Codex plugin for Claude Code](https://github.com/openai/codex-plugin-cc), by OpenAI: `/codex:review`, `/codex:adversarial-review`, and a gate that sends what it finds back to Claude. It uses your ChatGPT login or an API key |
+| Models of several providers in one conversation, with your own keys or on your own machine | [PAL MCP server](https://github.com/BeehiveInnovations/pal-mcp-server): review and consensus by several models from within Claude Code, Codex or Gemini CLI. One of them can also start another |
+| Choosing and switching the model, another model for each agent | [OpenCode](https://opencode.ai/docs/models/): many providers and local models, `/models`, and subagents with [a model of their own](https://opencode.ai/docs/agents/) |
+| A main agent that hands out work to others with their own context | [Claude Code subagents](https://code.claude.com/docs/en/sub-agents) and [agent teams](https://code.claude.com/docs/en/agent-teams). Its documentation recommends a single session [for routine tasks](https://code.claude.com/docs/en/costs) too |
+| Agents called over A2A, with a cost for each | [LiteLLM's agent gateway](https://docs.litellm.ai/docs/a2a) |
+
+The coding tools among them also read files and run commands, which our agents can't. To catch up we would have to
+build what they already have, and to use ours you would have to leave the tool you work in.
+
+We don't know of one tool that has all of this together, and we didn't look for every small part of it,
+such as asking you before a free model is replaced by a paid one. We don't think that is reason enough.
+
+## What we compared
+
+[ADR-0005](decisions/0005-single-mode-and-auto-escalate.md) never took for granted that a team gives better
+answers than one strong model. We compared three ways to work:
 
 - **One agent** answers alone.
 - **One agent, checked**: a model from another provider looks for faults, and the first one repairs them.
@@ -70,24 +90,6 @@ the numbers are averages.
 
 This agrees with the studies in [ADR-0005](decisions/0005-single-mode-and-auto-escalate.md): with the same
 number of tokens, one strong model does as well as a team or better, unless its context gets too long.
-
-## What exists already
-
-Checked on 2026-12-24, in the documentation of each tool:
-
-| What we built | Where you find it |
-|---|---|
-| Another provider's model checks the answer, and the first one repairs it | [Codex plugin for Claude Code](https://github.com/openai/codex-plugin-cc), by OpenAI: `/codex:review`, `/codex:adversarial-review`, and a gate that sends what it finds back to Claude. It uses your ChatGPT login or an API key |
-| Models of several providers in one conversation, with your own keys or on your own machine | [PAL MCP server](https://github.com/BeehiveInnovations/pal-mcp-server): review and consensus by several models from within Claude Code, Codex or Gemini CLI. One of them can also start another |
-| Choosing and switching the model, another model for each agent | [OpenCode](https://opencode.ai/docs/models/): many providers and local models, `/models`, and subagents with [a model of their own](https://opencode.ai/docs/agents/) |
-| A main agent that hands out work to others with their own context | [Claude Code subagents](https://code.claude.com/docs/en/sub-agents) and [agent teams](https://code.claude.com/docs/en/agent-teams). Its documentation recommends a single session [for routine tasks](https://code.claude.com/docs/en/costs) too |
-| Agents called over A2A, with a cost for each | [LiteLLM's agent gateway](https://docs.litellm.ai/docs/a2a) |
-
-The coding tools among them also read files and run commands, which our agents can't. To catch up we would have to
-build what they already have, and to use ours you would have to leave the tool you work in.
-
-We don't know of one tool that has all of this together, and we didn't look for every small part of it,
-such as asking you before a free model is replaced by a paid one. We don't think that is reason enough.
 
 ## What you can still use
 
