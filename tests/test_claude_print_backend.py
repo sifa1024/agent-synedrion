@@ -6,7 +6,7 @@
   question that looks like a flag, or is very long, arrives unchanged.
 - earlier turns of the conversation come along, and can't be faked by what is in one of them.
 - the next call starts exactly like the one before it, with one mark behind the last turn, so that
-  Anthropic can read the earlier turns from its cache.
+  Anthropic can read the earlier turns from its cache. How much it read is reported.
 - every tool and MCP server is turned off, except web search if the user turned it on. The model is
   told that what it finds is data, and its searches are counted (ADR-0011).
 - the subprocess never inherits provider keys or the shared token, so it can only use the
@@ -145,6 +145,7 @@ async def test_usage_and_cost_map_from_canned_response(monkeypatch: pytest.Monke
 
     assert reply.output_text == "2+2 equals 4."
     assert reply.usage.prompt_tokens == 2 + 300 + 13039
+    assert reply.usage.cached_tokens == 13039
     assert reply.usage.completion_tokens == 11
     assert reply.usage.reasoning_tokens == 0
     assert reply.cost_usd == 0.05347

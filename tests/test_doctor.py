@@ -33,7 +33,12 @@ runner = CliRunner()
 
 
 def _fake_response(content: str = "ok") -> SimpleNamespace:
-    usage = SimpleNamespace(prompt_tokens=3, completion_tokens=1, completion_tokens_details=None)
+    usage = SimpleNamespace(
+        prompt_tokens=3,
+        prompt_tokens_details=None,
+        completion_tokens=1,
+        completion_tokens_details=None,
+    )
     message = SimpleNamespace(content=content)
     return SimpleNamespace(
         choices=[SimpleNamespace(message=message)], usage=usage, model="acme/model-20260101"

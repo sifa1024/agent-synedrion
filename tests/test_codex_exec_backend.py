@@ -159,6 +159,7 @@ async def test_reply_has_the_last_message_and_what_it_used(codex: _Codex) -> Non
 
     assert reply.output_text == "4."
     assert reply.usage.prompt_tokens == 1000
+    assert reply.usage.cached_tokens == 400
     assert reply.usage.completion_tokens == 100
     assert reply.usage.reasoning_tokens == 30
     assert not reply.billed

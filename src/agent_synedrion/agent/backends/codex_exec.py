@@ -145,6 +145,7 @@ class CodexExecBackend(Backend):
             output_text=answer,
             usage=Usage(
                 prompt_tokens=used.get("input_tokens", 0),
+                cached_tokens=used.get("cached_input_tokens", 0),
                 completion_tokens=used.get("output_tokens", 0),
                 reasoning_tokens=used.get("reasoning_output_tokens", 0),
                 web_searches=searches,

@@ -190,6 +190,15 @@ def test_every_call_is_listed() -> None:
     ]
 
 
+def test_what_came_from_the_cache_is_shown_with_the_call() -> None:
+    call = _call(0.03)
+    assert call.usage is not None
+    call.usage.cached_tokens = 8
+    report = CostReport(calls=[call], total_usd=0.03, known_usd=0.03)
+
+    assert cost_lines(report)[1] == "  a as r: 10 in (8 cached), 5 out, $0.0300"
+
+
 def test_searches_are_shown_with_the_call() -> None:
     call = _call(0.03)
     assert call.usage is not None

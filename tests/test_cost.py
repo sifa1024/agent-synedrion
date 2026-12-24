@@ -47,7 +47,12 @@ def _fake_model_info(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _fake_response(content: str) -> SimpleNamespace:
-    usage = SimpleNamespace(prompt_tokens=10, completion_tokens=4, completion_tokens_details=None)
+    usage = SimpleNamespace(
+        prompt_tokens=10,
+        prompt_tokens_details=None,
+        completion_tokens=4,
+        completion_tokens_details=None,
+    )
     message = SimpleNamespace(content=content)
     return SimpleNamespace(
         choices=[SimpleNamespace(message=message)], usage=usage, model="frontier-20260101"

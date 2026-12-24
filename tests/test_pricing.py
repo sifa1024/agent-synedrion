@@ -279,7 +279,10 @@ async def test_manual_pricing_feeds_backend_cost_not_just_tier(
 
     async def fake_acompletion(**_: Any) -> SimpleNamespace:
         usage = SimpleNamespace(
-            prompt_tokens=10, completion_tokens=4, completion_tokens_details=None
+            prompt_tokens=10,
+            prompt_tokens_details=None,
+            completion_tokens=4,
+            completion_tokens_details=None,
         )
         message = SimpleNamespace(content="ok")
         return SimpleNamespace(choices=[SimpleNamespace(message=message)], usage=usage, model="any")

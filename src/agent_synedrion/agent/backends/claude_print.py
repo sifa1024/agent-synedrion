@@ -227,10 +227,11 @@ class ClaudePrintBackend(Backend):
             raise ClaudePrintError(f"claude -p reported an error: {data.get('result')}")
 
         usage = data.get("usage") or {}
+        cached_tokens = usage.get("cache_read_input_tokens", 0)
         prompt_tokens = (
             usage.get("input_tokens", 0)
             + usage.get("cache_creation_input_tokens", 0)
-            + usage.get("cache_read_input_tokens", 0)
+            + cached_tokens
         )
         reasoning_tokens = (usage.get("output_tokens_details") or {}).get("thinking_tokens", 0)
 
@@ -241,6 +242,7 @@ class ClaudePrintBackend(Backend):
             output_text=data.get("result", ""),
             usage=Usage(
                 prompt_tokens=prompt_tokens,
+                cached_tokens=cached_tokens,
                 completion_tokens=usage.get("output_tokens", 0),
                 reasoning_tokens=reasoning_tokens,
                 web_searches=_web_searches(data),

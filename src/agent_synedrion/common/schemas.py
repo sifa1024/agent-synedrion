@@ -61,6 +61,7 @@ class Usage(BaseModel):
     """What one backend call used (ADR-0002 §5)."""
 
     prompt_tokens: int
+    cached_tokens: int = 0  # the part of `prompt_tokens` read from the provider's cache (ADR-0007)
     completion_tokens: int
     reasoning_tokens: int = 0
     web_searches: int = 0  # ADR-0011

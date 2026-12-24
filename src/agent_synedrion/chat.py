@@ -69,8 +69,13 @@ def cost_lines(report: CostReport) -> list[str]:
     """
     lines = [f"Cost: {_total(report.calls)}"]
     for call in report.calls:
+        cached = (
+            f" ({call.usage.cached_tokens} cached)"
+            if call.usage and call.usage.cached_tokens
+            else ""
+        )
         tokens = (
-            f"{call.usage.prompt_tokens} in, {call.usage.completion_tokens} out"
+            f"{call.usage.prompt_tokens} in{cached}, {call.usage.completion_tokens} out"
             if call.usage
             else "tokens unknown"
         )

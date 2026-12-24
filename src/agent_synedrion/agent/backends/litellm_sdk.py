@@ -94,6 +94,7 @@ class LiteLLMBackend(Backend):
         usage = response.usage
         details = usage.completion_tokens_details
         reasoning_tokens = getattr(details, "reasoning_tokens", None) or 0
+        cached_tokens = getattr(usage.prompt_tokens_details, "cached_tokens", None) or 0
 
         try:
             cost_usd: float | None = litellm.completion_cost(
@@ -111,6 +112,7 @@ class LiteLLMBackend(Backend):
             output_text=output_text,
             usage=Usage(
                 prompt_tokens=usage.prompt_tokens,
+                cached_tokens=cached_tokens,
                 completion_tokens=usage.completion_tokens,
                 reasoning_tokens=reasoning_tokens,
             ),

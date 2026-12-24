@@ -23,10 +23,15 @@ from agent_synedrion.agent.backends.base import BackendMessage
 from agent_synedrion.agent.backends.litellm_sdk import LiteLLMBackend
 
 
-def _fake_response(content: str = "hi", reasoning_tokens: int | None = None) -> SimpleNamespace:
+def _fake_response(
+    content: str = "hi", reasoning_tokens: int | None = None, cached_tokens: int | None = None
+) -> SimpleNamespace:
     details = SimpleNamespace(reasoning_tokens=reasoning_tokens) if reasoning_tokens else None
     usage = SimpleNamespace(
-        prompt_tokens=10, completion_tokens=4, completion_tokens_details=details
+        prompt_tokens=10,
+        prompt_tokens_details=SimpleNamespace(cached_tokens=cached_tokens),
+        completion_tokens=4,
+        completion_tokens_details=details,
     )
     message = SimpleNamespace(content=content)
     return SimpleNamespace(
@@ -54,6 +59,7 @@ async def test_complete_maps_usage_cost_and_key(monkeypatch: pytest.MonkeyPatch)
     assert reply.usage.prompt_tokens == 10
     assert reply.usage.completion_tokens == 4
     assert reply.usage.reasoning_tokens == 0
+    assert reply.usage.cached_tokens == 0
     assert reply.cost_usd == 0.0042
     assert captured["model"] == "acme/frontier"
     assert captured["api_key"] == "sk-test"  # noqa: S105 -- asserting the test fixture value
@@ -78,9 +84,11 @@ async def test_reasoning_effort_only_when_supported(monkeypatch: pytest.MonkeyPa
     assert captured["api_key"] is None
 
 
-async def test_reasoning_tokens_reported_when_present(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_reasoning_and_cached_tokens_reported_when_present(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     async def fake_acompletion(**kwargs: Any) -> SimpleNamespace:
-        return _fake_response("ok", reasoning_tokens=7)
+        return _fake_response("ok", reasoning_tokens=7, cached_tokens=6)
 
     monkeypatch.setattr(litellm, "acompletion", fake_acompletion)
     monkeypatch.setattr(litellm, "completion_cost", lambda **_: 0.01)
@@ -90,6 +98,7 @@ async def test_reasoning_tokens_reported_when_present(monkeypatch: pytest.Monkey
     reply = await backend.complete(role="worker", messages=messages)
 
     assert reply.usage.reasoning_tokens == 7
+    assert reply.usage.cached_tokens == 6
 
 
 async def test_unmapped_model_cost_stays_unknown(monkeypatch: pytest.MonkeyPatch) -> None:
