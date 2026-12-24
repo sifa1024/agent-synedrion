@@ -5,9 +5,9 @@ ADR-0006), and of a verifier (ADR-0009).
    hard each one is.
 2. Each subtask gets an agent: a cheap one if it is easy, the best one if it is hard. They work
    at the same time.
-3. The main agent reviews the results. It answers, or sends faulty ones back to who wrote them, as
-   often as `limits.max_revise_rounds` allows. If it can't answer, the user gets every result in
-   full.
+3. The main agent reviews the results, puts right what is wrong, and answers. If
+   `limits.max_revise_rounds` allows it, it sends faulty ones back to who wrote them first. If it
+   can't answer, the user gets every result in full.
 4. If the main agent or the user wants the answer checked, a verifier looks for faults in it, once,
    and the main agent repairs them.
 """
@@ -87,7 +87,9 @@ class DelegateMode(Mode):
             parts = [marked("the user's question", question, marker=marker)]
             for result in new:
                 parts += _told(result, marker=marker, again=again)
-            if not can_revise:
+            if can_revise:
+                parts.append("Results can be sent back.")
+            else:
                 parts.append(
                     "End your answer with a short list of what is still wrong or open in the "
                     "results, if anything is."

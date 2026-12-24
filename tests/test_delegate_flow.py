@@ -6,9 +6,9 @@
 - each worker gets the prompt of its subtask's role. One the main agent made up, or none, becomes
   `worker`: the user is told, and the main agent isn't asked again
 - the main agent is told which roles there are, and never which agents or models
-- it reviews the results. One without faults is used as it is; a faulty one goes back to who wrote
-  it, which remembers its work, with what is wrong. Only that one is done again, as often as the
-  limits allow, and nothing new is handed out. The user is told what was sent back and why
+- it reviews the results, and puts right what is wrong. Only if the limits allow it, a faulty one
+  goes back to who wrote it, which remembers its work, with what is wrong. Only that one is done
+  again, and nothing new is handed out. The user is told what was sent back and why
 - after that it has to answer, and is asked to list what is still open. If a limit is in the way,
   the user is told that the answer was not fully reviewed
 - a review that can't be read is sent back once; after a second one, or if the time is up, the
@@ -210,6 +210,12 @@ def settings(settings: Settings) -> Settings:
     return settings
 
 
+@pytest.fixture
+def sending_back(settings: Settings) -> None:
+    """Lets the main agent send results back once, which is off by default."""
+    settings.limits.max_revise_rounds = 1
+
+
 async def _ask(
     settings: Settings,
     agents: _Agents,
@@ -328,6 +334,7 @@ async def test_role_that_does_not_exist_becomes_worker(settings: Settings, role:
     assert "so worker did it" in _notes(task)
 
 
+@pytest.mark.usefixtures("sending_back")
 async def test_result_that_goes_back_keeps_its_role(settings: Settings) -> None:
     agents = _Agents(main=[_with_roles("programmer"), _send_back((1, "a typo")), "merged"])
 
@@ -407,6 +414,7 @@ async def test_table_is_no_yes_to_paying(settings: Settings) -> None:
     assert agents.by_role("programmer") == ["strong", "local"]
 
 
+@pytest.mark.usefixtures("sending_back")
 async def test_faulty_result_goes_back_to_who_wrote_it(settings: Settings) -> None:
     agents = _Agents(
         main=[_plan("easy", "hard"), _send_back((1, "Step 3 deletes too much.")), "the answer"],
@@ -430,6 +438,7 @@ async def test_faulty_result_goes_back_to_who_wrote_it(settings: Settings) -> No
     assert "result two" in agents.texts("main")[-1]
 
 
+@pytest.mark.usefixtures("sending_back")
 async def test_faults_of_one_result_go_back_together(settings: Settings) -> None:
     review = _send_back((1, "no units"), (1, "wrong sum"))
     agents = _Agents(main=[_plan("hard"), review, "merged"])
@@ -441,6 +450,7 @@ async def test_faults_of_one_result_go_back_together(settings: Settings) -> None
     assert "no units\nwrong sum" in again
 
 
+@pytest.mark.usefixtures("sending_back")
 async def test_result_is_not_sent_back_forever(settings: Settings) -> None:
     """It is still wrong after the one time the limits allow."""
     review = _send_back((1, "wrong sum"))
@@ -467,16 +477,20 @@ async def test_nothing_new_is_handed_out_after_the_results(settings: Settings) -
     assert len(agents.by_role("worker")) == 1
 
 
-async def test_user_can_switch_sending_back_off(settings: Settings) -> None:
-    settings.limits.max_revise_rounds = 0
-    agents = _Agents(main=[_plan("easy"), "the answer"])
+async def test_nothing_is_sent_back_by_default(settings: Settings) -> None:
+    agents = _Agents(main=[_plan("easy"), _send_back((1, "wrong sum")), "the answer"])
 
     task = await _ask(settings, agents)
 
+    assert _answer(task) == "the answer"
+    assert len(agents.by_role("worker")) == 1
     assert _notes(task) == ""
-    assert "Nothing more can be handed out or sent back" in agents.sent[-1]
+    [reviewing] = [text for text in agents.sent if "no result of subtask 1 can be sent" in text]
+    assert "Nothing more can be handed out or sent back" in reviewing
+    assert "Results can be sent back" not in reviewing
 
 
+@pytest.mark.usefixtures("sending_back")
 async def test_missing_result_is_not_sent_back(settings: Settings) -> None:
     outage = [RuntimeError("outage")] * 2
     agents = _Agents(
@@ -489,6 +503,7 @@ async def test_missing_result_is_not_sent_back(settings: Settings) -> None:
     assert agents.by_role("worker") == ["strong", "cheap"]
 
 
+@pytest.mark.usefixtures("sending_back")
 async def test_first_result_stands_if_it_cannot_be_done_again(settings: Settings) -> None:
     outage = [RuntimeError("outage")] * 2
     agents = _Agents(
@@ -502,6 +517,7 @@ async def test_first_result_stands_if_it_cannot_be_done_again(settings: Settings
     assert "Its first result stands" in agents.sent[-1]
 
 
+@pytest.mark.usefixtures("sending_back")
 async def test_limit_leaves_no_room_to_send_anything_back(settings: Settings) -> None:
     settings.limits.max_calls_per_question = 5  # after four, one is left: for the answer
     agents = _Agents(main=[_plan("easy", "easy", "easy"), "the answer"])
@@ -513,6 +529,7 @@ async def test_limit_leaves_no_room_to_send_anything_back(settings: Settings) ->
     assert "Nothing more can be handed out or sent back" in agents.sent[-1]
 
 
+@pytest.mark.usefixtures("sending_back")
 async def test_limit_is_reached_while_results_are_done_again(settings: Settings) -> None:
     settings.limits.max_calls_per_question = 6  # one of the two, and the answer
     review = _send_back((1, "wrong"), (2, "wrong"))
@@ -525,6 +542,7 @@ async def test_limit_is_reached_while_results_are_done_again(settings: Settings)
     assert "is still its first version. stopped after 5 calls" in _notes(task)
 
 
+@pytest.mark.usefixtures("sending_back")
 async def test_unusable_review_is_sent_back_once(settings: Settings) -> None:
     agents = _Agents(main=[_plan("easy"), BAD_REVIEW, _send_back((1, "wrong")), "the answer"])
 
@@ -535,6 +553,7 @@ async def test_unusable_review_is_sent_back_once(settings: Settings) -> None:
     assert len(agents.by_role("worker")) == 2
 
 
+@pytest.mark.usefixtures("sending_back")
 async def test_second_unusable_review_shows_the_results(settings: Settings) -> None:
     agents = _Agents(main=[_plan("easy", "hard"), BAD_REVIEW, BAD_REVIEW], worker=["one", "two"])
 
@@ -773,6 +792,7 @@ async def test_follow_up_question_knows_the_answer_before_it(
     assert "first?" not in agents.sent[-1]  # the agents remember it, the leader didn't say it again
 
 
+@pytest.mark.usefixtures("sending_back")
 async def test_each_call_of_the_main_agent_starts_with_the_one_before(settings: Settings) -> None:
     replies = [_plan("easy", "hard"), _send_back((1, "wrong sum")), DRAFT, "repaired", "more"]
     agents = _Agents(main=[*replies], verifier=["a step is missing"])
