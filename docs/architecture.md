@@ -99,6 +99,13 @@ same `contextId`, to the next agent in your table for that role, or else the one
 score. That one has the whole conversation, because the agent host keeps it for all its agents
 (ADR-0001, M4 amendments).
 
+## What a long conversation costs
+
+A model reads the whole conversation again on every call. The provider keeps what it read for a while
+and charges far less for reading it back, as long as nothing before it changed. So a conversation
+only grows at its end. Another model has a cache of its own: after a takeover, its first call reads
+everything anew. See [M4.8](milestones/M4.8-prompt-cache.md).
+
 ```mermaid
 sequenceDiagram
     actor U as You (chat)

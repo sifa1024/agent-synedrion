@@ -4,7 +4,7 @@ Formerly named agora.
 
 A self-hosted chat where several AI agents work on your question together, connected by the [A2A protocol](https://a2a-protocol.org). Bring your own models.
 
-> **Status: pre-alpha (milestone M4.7).** You can ask questions in an interactive terminal, and one agent or a team answers them, with their cost. See [docs/roadmap.md](docs/roadmap.md).
+> **Status: pre-alpha (milestone M4.8).** You can ask questions in an interactive terminal, and one agent or a team answers them, with their cost. See [docs/roadmap.md](docs/roadmap.md).
 
 ## Seven ideas
 
