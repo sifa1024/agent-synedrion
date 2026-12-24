@@ -36,13 +36,25 @@ class Subtask(BaseModel):
     instructions: str = Field(min_length=1)
     difficulty: Annotated[Literal["easy", "hard"], BeforeValidator(_easy_or_hard)] = "hard"
     requires: list[str] = []
-    continues: int | None = None  # the number of an earlier subtask: its worker goes on
 
 
 class Plan(BaseModel):
-    """The work the main agent hands out at one time (ADR-0005, M4 amendments)."""
+    """The work the main agent hands out (ADR-0005, M4 amendments)."""
 
     subtasks: list[Subtask] = Field(min_length=1)
+
+
+class Fault(BaseModel):
+    """What is wrong with the result of one subtask, named by its number."""
+
+    subtask: int
+    problem: str = Field(min_length=1)
+
+
+class Revision(BaseModel):
+    """What the main agent sends back after its review of the results (ADR-0006, M4.7)."""
+
+    revise: list[Fault] = Field(min_length=1)
 
 
 class Usage(BaseModel):

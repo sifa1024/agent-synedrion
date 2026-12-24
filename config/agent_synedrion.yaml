@@ -18,8 +18,8 @@ limits:
                                 # `chat --budget` sets it for one. A subscription's calls don't count
   worker_budget_share: 0.7      # with a budget, subtasks stop here; the rest is kept for the answer
   max_calls_per_question: 20    # always holds, also without a budget or when costs are unknown
-  max_subtasks: 5               # at one time
-  max_rounds: 2                 # the main agent can hand out work, and once more after checking it
+  max_subtasks: 5
+  max_revise_rounds: 1          # how often the main agent can send faulty results back; 0: never
   subtask_timeout_s: 600        # one call, also of the main agent
   question_timeout_s: 1800
 

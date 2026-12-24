@@ -6,15 +6,20 @@
 - each worker gets the prompt of its subtask's role. One the main agent made up, or none, becomes
   `worker`: the user is told, and the main agent isn't asked again
 - the main agent is told which roles there are, and never which agents or models
-- it can hand out work again after it has seen the results: to a new worker, or to one that
-  goes on with its own work; only as often as the limits allow
+- it reviews the results. One without faults is used as it is; a faulty one goes back to who wrote
+  it, which remembers its work, with what is wrong. Only that one is done again, as often as the
+  limits allow, and nothing new is handed out. The user is told what was sent back and why
+- after that it has to answer, and is asked to list what is still open. If a limit is in the way,
+  the user is told that the answer was not fully reviewed
+- a review that can't be read is sent back once; after a second one, or if the time is up, the
+  user gets each result in full
 - everyone sees the question itself; text from others is marked as data
 - an invalid plan is sent back once; after a second one the question fails and nothing ran
 - if an agent fails, another one takes over in the same conversation, and the user is told; the
   one that failed isn't asked again there, not even if the user chose it
-- the user's table says who plays a role, whatever the difficulty: its agents take turns, also
-  over two rounds, and replace each other when one fails or isn't available. After the last of
-  them comes the best score. The user is told each time who does it instead, and why
+- the user's table says who plays a role, whatever the difficulty: its agents take turns, and
+  replace each other when one fails or isn't available. After the last of them comes the best
+  score. The user is told each time who does it instead, and why
 - before an agent that may cost money takes over from one that doesn't, the user is asked: once
   per conversation if they agree. Without that, only agents that cost nothing take over
 - a subtask nobody can do leaves a gap the main agent and the user are told about; if that
@@ -105,18 +110,9 @@ def _plan(*difficulties: str, role: str = "worker") -> str:
     return json.dumps({"subtasks": subtasks})
 
 
-def _more(*continues: int | None) -> str:
-    """A plan for a second round, with one hard subtask per number of the one it continues."""
-    subtasks = [
-        {
-            "title": "More",
-            "role": "worker",
-            "instructions": f"More on {number}.",
-            "continues": number,
-        }
-        for number in continues
-    ]
-    return json.dumps({"subtasks": subtasks})
+def _send_back(*faults: tuple[int, str]) -> str:
+    """What the main agent returns if it finds these faults: the subtask, and what is wrong."""
+    return json.dumps({"revise": [{"subtask": n, "problem": problem} for n, problem in faults]})
 
 
 def _with_roles(*roles: object) -> str:
@@ -129,6 +125,8 @@ def _with_roles(*roles: object) -> str:
 
 
 BAD_PLAN = '{"subtasks": [{}]}'
+BAD_REVIEW = '{"revise": [{"subtask": 7, "problem": "wrong"}]}'
+NEVER = "an answer that takes too long"
 
 
 class _Agents:
@@ -146,7 +144,6 @@ class _Agents:
         self.sent: list[str] = []  # the message of each call, without what was said before
         self.prompts: dict[str, str] = {}  # what each role was told to be
         self.running = self.most_at_once = 0
-        self.slow = ""  # a role that never gets done
 
     def backend(self, agent_id: str) -> Backend:
         agents = self
@@ -159,10 +156,10 @@ class _Agents:
                 agents.calls.append((agent_id, role, text))
                 agents.running += 1
                 agents.most_at_once = max(agents.most_at_once, agents.running)
-                await asyncio.sleep(60 if role == agents.slow else 0.05)
-                agents.running -= 1
                 script = agents.replies.get(role)
                 reply = script.pop(0) if script else f"{role} was here"
+                await asyncio.sleep(60 if reply == NEVER else 0.05)
+                agents.running -= 1
                 if isinstance(reply, Exception):
                     raise reply
                 return BackendReply(
@@ -296,7 +293,7 @@ async def test_worker_gets_the_prompt_of_its_role(settings: Settings) -> None:
     assert [role for _agent_id, role, _text in agents.calls].count("worker") == 0
     assert "Clearly mark every step that overwrites or deletes data" in agents.prompts["programmer"]
     assert "Keep apart what is certain and what must be verified" in agents.prompts["researcher"]
-    assert not MessageToDict(task.artifacts[0].metadata).get(NOTES)
+    assert _notes(task) == ""
 
 
 @pytest.mark.parametrize("role", ["lawyer", "main", "answerer", "", None, 3])
@@ -311,8 +308,8 @@ async def test_role_that_does_not_exist_becomes_worker(settings: Settings, role:
     assert "so worker did it" in _notes(task)
 
 
-async def test_subtask_that_goes_on_keeps_its_role(settings: Settings) -> None:
-    agents = _Agents(main=[_with_roles("programmer"), _more(1), "merged"])
+async def test_result_that_goes_back_keeps_its_role(settings: Settings) -> None:
+    agents = _Agents(main=[_with_roles("programmer"), _send_back((1, "a typo")), "merged"])
 
     await _ask(settings, agents)
 
@@ -341,16 +338,15 @@ THREE = [
 
 async def test_agents_in_the_table_take_turns(settings: Settings) -> None:
     settings.assignment.pins = {"programmer": ["cheap", "middle"]}
-    first, second = ["programmer", "researcher", "programmer", "programmer"], ["programmer"]
-    agents = _Agents(main=[_with_roles(*first), _with_roles(*second), "merged"])
+    roles = ["programmer", "researcher", "programmer", "programmer"]
+    agents = _Agents(main=[_with_roles(*roles), "merged"])
 
     task = await _ask(settings, agents, models=THREE)
 
     # All of these subtasks are hard, so without the table each would go to `strong`.
-    assert sorted(agents.by_role("programmer")[:3]) == ["cheap", "cheap", "middle"]
-    assert agents.by_role("programmer")[3:] == ["middle"]
+    assert sorted(agents.by_role("programmer")) == ["cheap", "cheap", "middle"]
     assert agents.by_role("researcher") == ["strong"]
-    assert not MessageToDict(task.artifacts[0].metadata).get(NOTES)
+    assert _notes(task) == ""
 
 
 async def test_next_in_the_table_takes_over_and_then_the_best_score(settings: Settings) -> None:
@@ -391,50 +387,153 @@ async def test_table_is_no_yes_to_paying(settings: Settings) -> None:
     assert agents.by_role("programmer") == ["strong", "local"]
 
 
-async def test_main_agent_asks_for_more_after_seeing_the_results(settings: Settings) -> None:
+async def test_faulty_result_goes_back_to_who_wrote_it(settings: Settings) -> None:
     agents = _Agents(
-        main=[_plan("easy", "hard"), _more(1, None), "the answer"],
-        worker=["result one", "result two", "result three", "result four"],
+        main=[_plan("easy", "hard"), _send_back((1, "Step 3 deletes too much.")), "the answer"],
+        worker=["result one", "result two", "result one, repaired"],
     )
+    steps: list[str] = []
 
-    task = await _ask(settings, agents)
+    task = await _ask(settings, agents, on_progress=steps.append)
 
     assert _answer(task) == "the answer"
-    second_round = agents.calls_as("worker")[2:]
-    [going_on] = [call for call in second_round if "More on 1." in call[1]]
-    [newcomer] = [call for call in second_round if "More on None." in call[1]]
-    assert going_on[0] == "cheap"  # who did subtask 1, although this one is hard
-    assert "Do 1." in going_on[1]  # and it remembers that
-    assert newcomer[0] == "strong"
-    assert "Do " not in newcomer[1]
-    checking = agents.sent[-1]
-    assert "result of subtask 3" in checking
-    assert "result of subtask 4" in checking
-    assert "result one" not in checking  # it was told before, and remembers
-    assert "result one" in agents.texts("main")[-1]
+    assert _notes(task) == "Sent back to cheap, Part 1: Step 3 deletes too much."
+    assert "Doing again: Part 1 (cheap) ..." in steps
+    _one, _two, again = agents.calls_as("worker")
+    assert again[0] == "cheap"
+    assert "Do 1." in again[1] and "result one" in again[1]  # it remembers its work
+    assert "Step 3 deletes too much." in again[1]
+    assert "Do 2." not in again[1]
+    reviewing = agents.sent[-1]
+    assert "new result of subtask 1>>>\nresult one, repaired" in reviewing
+    assert "result two" not in reviewing  # it was told before, and remembers
+    assert "result two" in agents.texts("main")[-1]
 
 
-async def test_worker_gets_one_thing_at_a_time(settings: Settings) -> None:
-    settings.limits.max_rounds = 3
-    # Subtasks 1 and 2 are the same worker's, so continuing both would mix up its conversation.
-    agents = _Agents(main=[_plan("hard"), _more(1), _more(1, 2), _more(2), "merged"])
+async def test_faults_of_one_result_go_back_together(settings: Settings) -> None:
+    review = _send_back((1, "no units"), (1, "wrong sum"))
+    agents = _Agents(main=[_plan("hard"), review, "merged"])
 
     task = await _ask(settings, agents)
 
     assert _answer(task) == "merged"
-    assert "same worker" in agents.sent[-3]
-    assert len(agents.texts("worker")) == 3
-    assert agents.most_at_once == 1
+    [_first, again] = agents.texts("worker")
+    assert "no units\nwrong sum" in again
 
 
-async def test_failed_subtask_is_not_continued(settings: Settings) -> None:
+async def test_result_is_not_sent_back_forever(settings: Settings) -> None:
+    """It is still wrong after the one time the limits allow."""
+    review = _send_back((1, "wrong sum"))
+    agents = _Agents(main=[_plan("easy"), review, review, "the sum is still open"])
+
+    task = await _ask(settings, agents)
+
+    assert _answer(task) == "the sum is still open"
+    assert len(agents.by_role("worker")) == 2
+    _question, first, last, corrected = [
+        text for text in agents.sent if "the user's question" in text
+    ]
+    assert "what is still wrong or open" not in first
+    assert "what is still wrong or open" in last
+    assert "Nothing more can be handed out or sent back" in last
+    assert "not usable" in corrected
+
+
+async def test_nothing_new_is_handed_out_after_the_results(settings: Settings) -> None:
+    agents = _Agents(main=[_plan("easy"), _plan("easy"), "the answer"])
+
+    assert _answer(await _ask(settings, agents)) == "the answer"
+    assert "no subtasks can be handed out now" in agents.sent[-1]
+    assert len(agents.by_role("worker")) == 1
+
+
+async def test_user_can_switch_sending_back_off(settings: Settings) -> None:
+    settings.limits.max_revise_rounds = 0
+    agents = _Agents(main=[_plan("easy"), "the answer"])
+
+    task = await _ask(settings, agents)
+
+    assert _notes(task) == ""
+    assert "Nothing more can be handed out or sent back" in agents.sent[-1]
+
+
+async def test_missing_result_is_not_sent_back(settings: Settings) -> None:
     outage = [RuntimeError("outage")] * 2
-    agents = _Agents(main=[_plan("hard"), _more(1), "my own"], worker=[*outage, "too late"])
+    agents = _Agents(
+        main=[_plan("hard"), _send_back((1, "empty")), "my own"], worker=[*outage, "too late"]
+    )
 
     task = await _ask(settings, agents)
 
     assert _answer(task) == "my own"
     assert agents.by_role("worker") == ["strong", "cheap"]
+
+
+async def test_first_result_stands_if_it_cannot_be_done_again(settings: Settings) -> None:
+    outage = [RuntimeError("outage")] * 2
+    agents = _Agents(
+        main=[_plan("hard"), _send_back((1, "wrong sum")), "the answer"], worker=["one", *outage]
+    )
+
+    task = await _ask(settings, agents)
+
+    assert _answer(task) == "the answer"
+    assert "Not fully reviewed: Part 1 is still its first version. " in _notes(task)
+    assert "Its first result stands" in agents.sent[-1]
+
+
+async def test_limit_leaves_no_room_to_send_anything_back(settings: Settings) -> None:
+    settings.limits.max_calls_per_question = 5  # after four, one is left: for the answer
+    agents = _Agents(main=[_plan("easy", "easy", "easy"), "the answer"])
+
+    task = await _ask(settings, agents)
+
+    assert _answer(task) == "the answer"
+    assert _notes(task) == "Not fully reviewed: the limits left no room to send a result back."
+    assert "Nothing more can be handed out or sent back" in agents.sent[-1]
+
+
+async def test_limit_is_reached_while_results_are_done_again(settings: Settings) -> None:
+    settings.limits.max_calls_per_question = 6  # one of the two, and the answer
+    review = _send_back((1, "wrong"), (2, "wrong"))
+    agents = _Agents(main=[_plan("easy", "easy"), review, "the answer"])
+
+    task = await _ask(settings, agents)
+
+    assert _answer(task) == "the answer"
+    assert len(agents.by_role("worker")) == 3
+    assert "is still its first version. stopped after 5 calls" in _notes(task)
+
+
+async def test_unusable_review_is_sent_back_once(settings: Settings) -> None:
+    agents = _Agents(main=[_plan("easy"), BAD_REVIEW, _send_back((1, "wrong")), "the answer"])
+
+    task = await _ask(settings, agents)
+
+    assert _answer(task) == "the answer"
+    assert "no result of subtask 7 can be sent back" in agents.texts("main")[2]
+    assert len(agents.by_role("worker")) == 2
+
+
+async def test_second_unusable_review_shows_the_results(settings: Settings) -> None:
+    agents = _Agents(main=[_plan("easy", "hard"), BAD_REVIEW, BAD_REVIEW], worker=["one", "two"])
+
+    task = await _ask(settings, agents)
+
+    assert _answer(task) == "## Part 1\n\none\n\n## Part 2\n\ntwo"
+    assert "Not fully reviewed, so here is each result in full: " in _notes(task)
+    assert "no result of subtask 7" in _notes(task)
+    assert len(agents.by_role("worker")) == 2
+
+
+async def test_results_are_shown_if_the_time_is_up(settings: Settings) -> None:
+    settings.limits.question_timeout_s = 0.6
+    agents = _Agents(main=[_plan("easy"), NEVER], worker=["one"])
+
+    task = await _ask(settings, agents)
+
+    assert _answer(task) == "## Part 1\n\none"
+    assert "Not fully reviewed: stopped after 0.6s" in _notes(task)
 
 
 async def test_blank_answer_counts_as_a_failure(settings: Settings) -> None:
@@ -446,25 +545,6 @@ async def test_blank_answer_counts_as_a_failure(settings: Settings) -> None:
     assert agents.by_role("main") == ["strong", "cheap"]
     assert agents.texts("main")[1] == agents.texts("main")[0]  # it never saw the blank one
     assert "finished without an answer" in _notes(task)
-
-
-async def test_work_is_not_handed_out_forever(settings: Settings) -> None:
-    agents = _Agents(main=[_plan("easy"), _more(None), _more(None), "the answer"])
-
-    assert _answer(await _ask(settings, agents)) == "the answer"
-    assert len(agents.by_role("worker")) == 2
-    first, second, last, corrected = agents.texts("main")
-    assert "No more work can be handed out" not in second
-    assert "No more work can be handed out" in last
-    assert "not usable" in corrected
-
-
-async def test_more_work_is_only_offered_if_an_answer_can_follow(settings: Settings) -> None:
-    settings.limits.max_calls_per_question = 5  # after four, one is left: for the answer
-    agents = _Agents(main=[_plan("easy", "easy", "easy"), "the answer"])
-
-    assert _answer(await _ask(settings, agents)) == "the answer"
-    assert "No more work can be handed out" in agents.sent[-1]
 
 
 async def test_everyone_sees_the_question_and_others_text_is_marked(settings: Settings) -> None:
@@ -1059,8 +1139,7 @@ async def test_check_that_wants_more_work_is_no_answer(settings: Settings) -> No
 
 async def test_answer_survives_when_time_runs_out(settings: Settings) -> None:
     settings.limits.question_timeout_s = 0.5
-    agents = _Agents(main=[DRAFT])
-    agents.slow = "verifier"
+    agents = _Agents(main=[DRAFT], verifier=[NEVER])
 
     task = await _ask(settings, agents)
 

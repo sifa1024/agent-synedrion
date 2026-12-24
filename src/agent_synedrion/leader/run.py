@@ -71,7 +71,7 @@ class QuestionRun:
         self.check = (
             check  # whether the user wants the answer checked; None: the main agent decides
         )
-        self.draft: str | None = None  # an answer that is being checked: better than none at all
+        self.draft: str | None = None  # what the user gets if time runs out; None: nothing yet
         self.limits = settings.limits
         self.team: list[Assignment] = []
         self.notes: list[str] = []
@@ -84,7 +84,7 @@ class QuestionRun:
 
     def assign(self, slots: Sequence[Slot]) -> list[Assignment]:
         """Picks an agent for each slot and adds them to the team."""
-        turns = Counter(seat.slot.role for seat in self._seats.values())
+        turns: Counter[str] = Counter()
         in_turn = []
         for slot in slots:
             in_turn.append(replace(slot, turn=turns[slot.role]))

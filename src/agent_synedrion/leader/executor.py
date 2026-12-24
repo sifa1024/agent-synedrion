@@ -182,8 +182,7 @@ class LeaderAgentExecutor(AgentExecutor):
                 raise
             answer = run.draft
             run.notes.append(
-                f"The check of this answer was stopped after {timeout_s:g}s "
-                "(limits.question_timeout_s)."
+                f"Not fully reviewed: stopped after {timeout_s:g}s (limits.question_timeout_s)."
             )
         finally:
             if self._usage_log is not None:

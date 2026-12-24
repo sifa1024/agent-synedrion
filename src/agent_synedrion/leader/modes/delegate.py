@@ -5,24 +5,25 @@ ADR-0006), and of a verifier (ADR-0009).
    hard each one is.
 2. Each subtask gets an agent: a cheap one if it is easy, the best one if it is hard. They work
    at the same time.
-3. The main agent gets the results. It answers, or hands out work again, as often as
-   `limits.max_rounds` allows. If it can't answer, the user gets every result in full.
+3. The main agent reviews the results. It answers, or sends faulty ones back to who wrote them, as
+   often as `limits.max_revise_rounds` allows. If it can't answer, the user gets every result in
+   full.
 4. If the main agent or the user wants the answer checked, a verifier looks for faults in it, once,
    and the main agent repairs them.
 """
 
 import asyncio
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass, replace
 
-from agent_synedrion.common.schemas import Assignment, Plan, Subtask
+from agent_synedrion.common.schemas import Assignment, Plan, Revision, Subtask
 from agent_synedrion.config import ModeConfig, RoleConfig
 from agent_synedrion.leader.assignment import build_slot
 from agent_synedrion.leader.check import found_nothing, split_check_line
 from agent_synedrion.leader.errors import AgentCallFailed, LimitReached, QuestionError
 from agent_synedrion.leader.handoff import marked, new_marker
 from agent_synedrion.leader.modes.base import Mode
-from agent_synedrion.leader.plan import PlanError, main_role, parse_plan, plannable_labels
+from agent_synedrion.leader.plan import PlanError, main_role, parse_work, plannable_labels
 from agent_synedrion.leader.run import QuestionRun
 
 _FALLBACK = "worker"  # the role of a subtask that has none, or one that doesn't exist
@@ -49,26 +50,63 @@ class DelegateMode(Mode):
 
     async def run(self, *, question: str, run: QuestionRun) -> str:
         [main] = run.assign([build_slot(self._slots["main"], leads=True)])
-        results: list[_Result] = []
-        new: list[_Result] = []
-        rounds_left = run.limits.max_rounds
-        try:
-            while True:
-                may_hand_out = rounds_left > 0 and run.has_room_for_work()
-                reply, plan = await self._ask_main(
-                    main, question, new, run, earlier=results, may_hand_out=may_hand_out
+        marker = new_marker()
+        reply, plan = await self._ask_main(
+            main,
+            [marked("the user's question", question, marker=marker), *_wants_check(run)],
+            run,
+            step="Thinking",
+            max_subtasks=run.limits.max_subtasks if run.has_room_for_work() else 0,
+        )
+        if isinstance(plan, Plan):
+            results = await self._hand_out(question, plan, run)
+            try:
+                reply = await self._reviewed(question, results, main, run)
+            except QuestionError as error:
+                if run.draft is None:
+                    raise
+                run.notes.append(f"Not fully reviewed, so here is each result in full: {error}")
+                return run.draft
+        return await self._checked(question, reply, main, run)
+
+    async def _reviewed(
+        self, question: str, results: dict[int, _Result], main: Assignment, run: QuestionRun
+    ) -> str:
+        """The main agent's answer from `results`. What it finds wrong with one goes back to who
+        wrote it, and what comes of that takes its place in `results`.
+        """
+        new, again = list(results.values()), False
+        rounds_left = run.limits.max_revise_rounds
+        while True:
+            run.draft = _in_full(results.values())
+            done = [result.number for result in results.values() if result.output is not None]
+            cut_short = bool(done and rounds_left) and not run.has_room_for_work()
+            can_revise = done if rounds_left and not cut_short else []
+            marker = new_marker()
+            parts = [marked("the user's question", question, marker=marker)]
+            for result in new:
+                parts += _told(result, marker=marker, again=again)
+            if not can_revise:
+                parts.append(
+                    "End your answer with a short list of what is still wrong or open in the "
+                    "results, if anything is."
                 )
-                if plan is None:
-                    return await self._checked(question, reply, main, run)
-                new = await self._hand_out(question, plan, results, run)
-                results += new
-                rounds_left -= 1
-        except QuestionError as error:
-            finished = [result for result in results if result.output is not None]
-            if not finished:
-                raise
-            run.notes.append(f"Not merged, so here is each result in full: {error}")
-            return "\n\n".join(f"## {done.subtask.title}\n\n{done.output}" for done in finished)
+            reply, revision = await self._ask_main(
+                main,
+                [*parts, *_wants_check(run)],
+                run,
+                step="Checking the results",
+                can_revise=can_revise,
+            )
+            if not isinstance(revision, Revision):
+                if cut_short:
+                    run.notes.append(
+                        "Not fully reviewed: the limits left no room to send a result back."
+                    )
+                return reply
+            new, again = await self._send_back(revision, results, run), True
+            results |= {result.number: result for result in new if result.output is not None}
+            rounds_left -= 1
 
     async def _checked(self, question: str, reply: str, main: Assignment, run: QuestionRun) -> str:
         """The answer in the main agent's `reply`, repaired if it was worth a check and somebody
@@ -91,9 +129,12 @@ class DelegateMode(Mode):
                 return answer
             undone = f"Checked by {checked_by}, but not repaired"
             run.draft = f"{answer}\n\n## What the check found\n\n{faults}"
-            reply, _plan = await self._ask_main(
-                main, question, [], run, earlier=[], may_hand_out=False, faults=faults
-            )
+            marker = new_marker()
+            parts = [
+                marked("the user's question", question, marker=marker),
+                marked("what somebody found wrong with your answer", faults, marker=marker),
+            ]
+            reply, _none = await self._ask_main(main, parts, run, step="Repairing the answer")
         except QuestionError as error:
             run.notes.append(f"{undone}: {error}")
             return run.draft
@@ -128,17 +169,15 @@ class DelegateMode(Mode):
     async def _ask_main(
         self,
         main: Assignment,
-        question: str,
-        new: Sequence[_Result],
+        parts: Sequence[str],
         run: QuestionRun,
         *,
-        earlier: Sequence[_Result],
-        may_hand_out: bool,
-        faults: str | None = None,
-    ) -> tuple[str, Plan | None]:
-        """Its reply, and the plan if it hands out work. It is told the `new` results; it remembers
-        the others of the `earlier` ones, and its answer if that has `faults`. Raises
-        `AgentCallFailed` if it fails, or returns two unusable plans.
+        step: str,
+        max_subtasks: int = 0,
+        can_revise: Collection[int] = (),
+    ) -> tuple[str, Plan | Revision | None]:
+        """Its reply to `parts`, and the work in it: subtasks, or results that it sends back. None
+        if it answered. Raises `AgentCallFailed` if it fails, or returns unusable work twice.
         """
         labels = plannable_labels(tag for agent in run.available_agents() for tag in agent.tags())
         role = main_role(
@@ -147,45 +186,21 @@ class DelegateMode(Mode):
             labels=labels,
             work_roles=self._work_roles.values(),
         )
-        marker = new_marker()
-        parts = [marked("the user's question", question, marker=marker)]
-        for result in new:
-            parts.append(
-                marked(f"title of subtask {result.number}", result.subtask.title, marker=marker)
-            )
-            parts.append(
-                f"Subtask {result.number} has no result: its agent failed."
-                if result.output is None
-                else marked(f"result of subtask {result.number}", result.output, marker=marker)
-            )
-        if faults is not None:
-            parts.append(
-                marked("what somebody found wrong with your answer", faults, marker=marker)
-            )
-        elif run.check:
-            parts.append("The user wants the answer checked: start it with the CHECK line.")
-        if not may_hand_out:
-            parts.append("Write the answer now. No more work can be handed out.")
-        asked = text = "\n\n".join(parts)
+        asked = "\n\n".join(parts)
+        if not max_subtasks and not can_revise:
+            asked += "\n\nWrite the answer now. Nothing more can be handed out or sent back."
 
-        reason = ""
+        text, reason = asked, ""
         for _attempt in range(2):
-            step = (
-                "Repairing the answer" if faults else "Checking the results" if new else "Thinking"
-            )
             reply = await run.call(main, role, text=text, step=step)
             if not reply.succeeded:
                 raise AgentCallFailed(f"the main agent could not answer. {reply.error}")
             try:
-                plan = parse_plan(
+                work = parse_work(
                     reply.output_text,
-                    max_subtasks=run.limits.max_subtasks if may_hand_out else 0,
+                    max_subtasks=max_subtasks,
                     labels=labels,
-                    can_continue={
-                        result.number: result.worker.slot_id
-                        for result in earlier
-                        if result.output is not None
-                    },
+                    can_revise=can_revise,
                 )
             except PlanError as error:
                 reason = str(error)
@@ -194,51 +209,34 @@ class DelegateMode(Mode):
                     "corrected JSON, or only the answer."
                 )
             else:
-                return reply.output_text, plan
+                return reply.output_text, work
         raise AgentCallFailed(
-            f"the main agent returned two unusable plans. The last one: {reason}. "
+            f"the main agent returned unusable JSON twice. The last time: {reason}. "
             "`--mode single` answers without a team; `--main` chooses another main agent."
         )
 
-    async def _hand_out(
-        self, question: str, plan: Plan, earlier: Sequence[_Result], run: QuestionRun
-    ) -> list[_Result]:
-        """Lets everybody work at the same time. A subtask that continues an earlier one goes to
-        the same worker, whose conversation goes on.
-        """
-        numbered = list(enumerate(plan.subtasks, start=len(earlier) + 1))
+    async def _hand_out(self, question: str, plan: Plan, run: QuestionRun) -> dict[int, _Result]:
+        """Lets everybody work at the same time. The results, by the number of the subtask."""
+        numbered = list(enumerate(plan.subtasks, start=1))
         # Everyone is chosen before anyone works, so a team that can't be filled costs nothing.
-        chosen = iter(
-            run.assign(
-                [
-                    build_slot(
-                        self._slots[_FALLBACK],
-                        number,
-                        role=self._role_of(subtask, run),
-                        easy=subtask.difficulty == "easy",
-                        requires=subtask.requires,
-                    )
-                    for number, subtask in numbered
-                    if subtask.continues is None
-                ]
-            )
+        workers = run.assign(
+            [
+                build_slot(
+                    self._slots[_FALLBACK],
+                    number,
+                    role=self._role_of(subtask, run),
+                    easy=subtask.difficulty == "easy",
+                    requires=subtask.requires,
+                )
+                for number, subtask in numbered
+            ]
         )
         # A TaskGroup, not `gather`: if the user stops the question, it waits until every agent
         # has been told to stop.
         async with asyncio.TaskGroup() as group:
             working = [
-                group.create_task(
-                    self._work(
-                        question,
-                        number,
-                        subtask,
-                        next(chosen)
-                        if subtask.continues is None
-                        else earlier[subtask.continues - 1].worker,
-                        run,
-                    )
-                )
-                for number, subtask in numbered
+                group.create_task(self._first_result(question, number, subtask, worker, run))
+                for (number, subtask), worker in zip(numbered, workers, strict=True)
             ]
         results = [task.result() for task in working]
         run.notes += [
@@ -246,7 +244,23 @@ class DelegateMode(Mode):
             for result in results
             if result.output is None
         ]
-        return results
+        return {result.number: result for result in results}
+
+    async def _send_back(
+        self, revision: Revision, results: Mapping[int, _Result], run: QuestionRun
+    ) -> list[_Result]:
+        """Has faulty results done again by who wrote them, whose conversations go on. Tells the
+        user what was sent back, and why.
+        """
+        problems: dict[int, list[str]] = {}
+        for fault in revision.revise:
+            problems.setdefault(fault.subtask, []).append(fault.problem)
+        async with asyncio.TaskGroup() as group:
+            working = [
+                group.create_task(self._second_result(results[number], "\n".join(found), run))
+                for number, found in problems.items()
+            ]
+        return [task.result() for task in working]
 
     def _role_of(self, subtask: Subtask, run: QuestionRun) -> str:
         """The role its worker plays. The main agent isn't asked again if it made one up: the
@@ -260,26 +274,67 @@ class DelegateMode(Mode):
         run.notes.append(f"{subtask.title} was given {wrong}, so {_FALLBACK} did it.")
         return _FALLBACK
 
-    async def _work(
+    async def _first_result(
         self, question: str, number: int, subtask: Subtask, worker: Assignment, run: QuestionRun
     ) -> _Result:
         marker = new_marker()
-        text = "\n\n".join(
-            [
-                marked("the user's whole question, for context", question, marker=marker),
-                marked("your subtask", f"{subtask.title}\n{subtask.instructions}", marker=marker),
-            ]
-        )
+        parts = [
+            marked("the user's whole question, for context", question, marker=marker),
+            marked("your subtask", f"{subtask.title}\n{subtask.instructions}", marker=marker),
+        ]
+        step = f"Working on: {subtask.title}"
+        return await self._work(_Result(number, subtask, worker, output=None), parts, step, run)
+
+    async def _second_result(self, first: _Result, problem: str, run: QuestionRun) -> _Result:
+        title = first.subtask.title
+        run.notes.append(f"Sent back to {run.who_has(first.worker)}, {title}: {problem}")
+        parts = [
+            marked("what is wrong with your result", problem, marker=new_marker()),
+            "Write your whole result again, with this put right. If something in it isn't wrong, "
+            "keep that and say why.",
+        ]
+        second = await self._work(first, parts, f"Doing again: {title}", run)
+        if second.output is None:
+            run.notes.append(
+                f"Not fully reviewed: {title} is still its first version. {second.error}"
+            )
+        return second
+
+    async def _work(
+        self, of: _Result, parts: Sequence[str], step: str, run: QuestionRun
+    ) -> _Result:
+        """`of` with what its worker makes of `parts`, or with why there is nothing."""
+        role = self._roles[of.worker.role]
         try:
             reply = await run.call(
-                worker,
-                self._roles[worker.role],
-                text=text,
-                step=f"Working on: {subtask.title}",
-                keep_reserve=True,
+                of.worker, role, text="\n\n".join(parts), step=step, keep_reserve=True
             )
         except LimitReached as error:
-            return _Result(number, subtask, worker, output=None, error=str(error))
+            return replace(of, output=None, error=str(error))
         if not reply.succeeded:
-            return _Result(number, subtask, worker, output=None, error=reply.error)
-        return _Result(number, subtask, worker, output=reply.output_text)
+            return replace(of, output=None, error=reply.error)
+        return replace(of, output=reply.output_text)
+
+
+def _told(result: _Result, *, marker: str, again: bool) -> list[str]:
+    """What the main agent is told of a subtask that has just been worked on. It remembers the
+    first result of one that was done `again`.
+    """
+    number = result.number
+    title = marked(f"title of subtask {number}", result.subtask.title, marker=marker)
+    if result.output is not None:
+        source = f"{'new ' if again else ''}result of subtask {number}"
+        return [title, marked(source, result.output, marker=marker)]
+    if again:
+        return [title, f"Subtask {number} could not be done again. Its first result stands."]
+    return [title, f"Subtask {number} has no result: its agent failed."]
+
+
+def _in_full(results: Iterable[_Result]) -> str | None:
+    """Every result, for when nobody can turn them into one answer. None if there is none."""
+    finished = [result for result in results if result.output is not None]
+    return "\n\n".join(f"## {done.subtask.title}\n\n{done.output}" for done in finished) or None
+
+
+def _wants_check(run: QuestionRun) -> list[str]:
+    return ["The user wants the answer checked: start it with the CHECK line."] if run.check else []

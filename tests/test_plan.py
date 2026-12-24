@@ -1,11 +1,12 @@
-"""The main agent's plan (ADR-0005 and ADR-0006, M4): untrusted model output, checked before use.
+"""What the main agent wants others to do (ADR-0005, ADR-0006): untrusted model output, checked
+before use.
 
 - a valid plan is accepted, also with text or a code fence around the JSON.
-- a reply without subtasks is an answer, also if it contains other JSON.
+- the same goes for what it sends back: subtasks that have a result, and what is wrong with each.
+- a reply without either is an answer, also if it contains other JSON.
 - any other plan is refused with a reason that can be sent back to the main agent.
 - a subtask without a valid difficulty is hard. A role that isn't text is no role; neither
   makes the plan unusable.
-- it may only continue subtasks that have a result, and give each worker one thing at a time.
 - the main agent may only ask for labels that an available agent has. Labels are offered to it
   only if they are plain names: an external agent wrote some of them.
 """
@@ -16,26 +17,35 @@ from pathlib import Path
 
 import pytest
 
+from agent_synedrion.common.schemas import Plan, Revision
 from agent_synedrion.config import RoleConfig, load_roles
-from agent_synedrion.leader.plan import PlanError, main_role, parse_plan, plannable_labels
+from agent_synedrion.leader.plan import PlanError, main_role, parse_work, plannable_labels
 
 ROLES = Path(__file__).resolve().parents[1] / "config" / "roles"
 ONE = {"title": "t", "instructions": "do it"}
-_WORKERS = {1: "worker-1", 2: "worker-2", 4: "worker-1"}  # who did each subtask so far
+FAULT = {"subtask": 1, "problem": "wrong sum"}
 
 
 def _parse(text: str) -> list[tuple[str, str]]:
-    plan = parse_plan(text, max_subtasks=2, labels=["role:critic"], can_continue=_WORKERS)
-    assert plan is not None
+    plan = parse_work(text, max_subtasks=2, labels=["role:critic"], can_revise=[])
+    assert isinstance(plan, Plan)
     return [(subtask.title, subtask.difficulty) for subtask in plan.subtasks]
 
 
-@pytest.mark.parametrize("around", ["{}", "Here it is:\n```json\n{}\n```\nGood luck!"])
-def test_valid_plan(around: str) -> None:
-    subtasks = [{**ONE, "difficulty": "easy"}, {**ONE, "requires": ["role:critic"]}]
-    text = json.dumps({"subtasks": subtasks})
+def _review(text: str) -> list[tuple[int, str]]:
+    review = parse_work(text, max_subtasks=0, labels=[], can_revise=[1, 3])
+    assert isinstance(review, Revision)
+    return [(fault.subtask, fault.problem) for fault in review.revise]
 
-    assert _parse(around.replace("{}", text)) == [("t", "easy"), ("t", "hard")]
+
+@pytest.mark.parametrize("around", ["{}", "Here it is:\n```json\n{}\n```\nGood luck!"])
+def test_valid_work(around: str) -> None:
+    subtasks = [{**ONE, "difficulty": "easy"}, {**ONE, "requires": ["role:critic"]}]
+    plan = json.dumps({"subtasks": subtasks})
+    review = json.dumps({"revise": [FAULT, {**FAULT, "subtask": 3}]})
+
+    assert _parse(around.replace("{}", plan)) == [("t", "easy"), ("t", "hard")]
+    assert _review(around.replace("{}", review)) == [(1, "wrong sum"), (3, "wrong sum")]
 
 
 @pytest.mark.parametrize("difficulty", ["EASY!", "medium", 3, None, ["easy"]])
@@ -49,9 +59,9 @@ def test_unclear_difficulty_is_hard(difficulty: object) -> None:
 )
 def test_role_never_makes_a_plan_unusable(role: object, expected: str | None) -> None:
     text = json.dumps({"subtasks": [{**ONE, "role": role}]})
-    plan = parse_plan(text, max_subtasks=2, labels=[], can_continue={})
+    plan = parse_work(text, max_subtasks=2, labels=[], can_revise=[])
 
-    assert plan is not None
+    assert isinstance(plan, Plan)
     assert plan.subtasks[0].role == expected
 
 
@@ -67,9 +77,7 @@ def test_role_never_makes_a_plan_unusable(role: object, expected: str | None) ->
             json.dumps({"subtasks": [{**ONE, "requires": ["sk-1"]}]}),
             "only these labels: role:critic",
         ),
-        (json.dumps({"subtasks": [{**ONE, "continues": 3}]}), "no result of subtask 3"),
-        (json.dumps({"subtasks": [{**ONE, "continues": 1}] * 2}), "same worker"),
-        (json.dumps({"subtasks": [{**ONE, "continues": n} for n in (1, 4)]}), "same worker"),
+        (json.dumps({"revise": [FAULT]}), "no result of subtask 1"),
     ],
 )
 def test_unusable_plan_is_refused_with_a_reason(text: str, reason: str) -> None:
@@ -79,11 +87,32 @@ def test_unusable_plan_is_refused_with_a_reason(text: str, reason: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "text",
-    ["Use SQLite.", '```json\n{"name": "shop", "sizes": [1, 2]}\n```', "Its subtasks: none."],
+    ("text", "reason"),
+    [
+        ('{"revise": [', "JSON"),
+        ('{"revise": []}', "revise"),
+        ('{"revise": [{"subtask": 1}]}', "problem"),
+        ('{"revise": [{"subtask": 1, "problem": ""}]}', "problem"),
+        ('{"revise": [{"subtask": "the first", "problem": "x"}]}', "subtask"),
+        (json.dumps({"revise": [FAULT, {**FAULT, "subtask": 2}]}), "no result of subtask 2"),
+        (json.dumps({"subtasks": [ONE]}), "no subtasks can be handed out"),
+    ],
 )
-def test_reply_without_subtasks_is_an_answer(text: str) -> None:
-    assert parse_plan(text, max_subtasks=2, labels=[], can_continue={}) is None
+def test_unusable_review_is_refused_with_a_reason(text: str, reason: str) -> None:
+    with pytest.raises(PlanError, match=reason):
+        _review(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Use SQLite.",
+        '```json\n{"name": "shop", "sizes": [1, 2]}\n```',
+        "Its subtasks: none, revise: no.",
+    ],
+)
+def test_reply_without_work_is_an_answer(text: str) -> None:
+    assert parse_work(text, max_subtasks=2, labels=[], can_revise=[1]) is None
 
 
 def test_plan_may_say_something_before_its_subtasks() -> None:

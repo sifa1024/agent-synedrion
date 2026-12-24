@@ -21,7 +21,7 @@ def settings() -> Settings:
                 "worker_budget_share": 0.7,
                 "max_calls_per_question": 3,
                 "max_subtasks": 5,
-                "max_rounds": 2,
+                "max_revise_rounds": 1,
                 "subtask_timeout_s": 5,
                 "question_timeout_s": 10,
             },
