@@ -356,9 +356,15 @@ def _answered_by(*models: tuple[str, int]) -> bytes:
         ),
         (
             "claude-opus-5-6",
-            _answered_by(("claude-opus-5-6", 0), ("claude-opus-4-8", 11)),
+            _answered_by(("claude-opus-5-6", 3), ("claude-opus-4-8", 8)),
             "claude-opus-4-8",
             "claude-opus-5-6",
+        ),
+        (
+            "claude-sonnet-5-6",
+            _answered_by(("claude-sonnet-5-6", 11), ("claude-haiku-5-5", 817)),
+            "claude-sonnet-5-6",
+            None,
         ),
         ("claude-opus-5", _answered_by(("claude-opus-5-6", 1)), "claude-opus-5-6", "claude-opus-5"),
         ("claude-sonnet-5-5", json.dumps(_CANNED_RESPONSE).encode(), None, None),
@@ -369,7 +375,16 @@ def _answered_by(*models: tuple[str, int]) -> bytes:
             None,
         ),
     ],
-    ids=["same", "alias", "dated", "switched", "other-version", "not-reported", "broken"],
+    ids=[
+        "same",
+        "alias",
+        "dated",
+        "switched",
+        "helper-that-searches",
+        "other-version",
+        "not-reported",
+        "broken",
+    ],
 )
 async def test_reply_says_which_model_answered(
     monkeypatch: pytest.MonkeyPatch,

@@ -87,14 +87,16 @@ def may_be_billed(model: str) -> bool:
 
 
 def _answering_model(data: dict[str, Any]) -> str | None:
-    """The model that wrote the answer: of those that `claude` used, the one with the most
-    output. There is more than one if it switched models along the way.
+    """The model that wrote the answer. `claude` can use more than one: searches are run by a small
+    one of its own. Its `usage` is that of the one that answers. If none fits, it switched models
+    along the way, and the one with the most output counts.
     """
     try:
         output: dict[str, int] = {
             name: used["outputTokens"] for name, used in data["modelUsage"].items()
         }
-        return max(output, key=lambda name: output[name])
+        written = (data.get("usage") or {}).get("output_tokens")
+        return max(output, key=lambda name: (output[name] == written, output[name]))
     except (AttributeError, KeyError, TypeError, ValueError):  # missing, empty or changed
         return None
 
