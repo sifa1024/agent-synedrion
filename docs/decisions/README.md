@@ -15,5 +15,6 @@ An ADR records a decision that is hard to reverse: the context, the decision, th
 | [0009](0009-cross-check.md) | Cross-check: another model looks for faults first | Accepted |
 | [0010](0010-interactive-chat.md) | `chat` as an interactive CLI | Accepted |
 | [0011](0011-web-search.md) | Web search, the first tool | Accepted |
+| [0012](0012-results-as-they-are.md) | A worker's result can go into the answer as it is | Deferred |
 
 Template: Status, Date, Related, V1 scope · Context · Decision · Alternatives considered · Consequences · Open questions.
