@@ -158,3 +158,16 @@ agents from the first M4 amendment stays: what counts is whether the user has na
 - **Only a subtask with a result can be continued.** If its agent failed, the main agent does that
   part itself or hands it out again. Before, the agent that had failed was asked once more.
 - **A blank answer is a failure**, so another agent takes over. What the call cost still counts.
+
+## Amendment (2026-12-24, M4.9)
+
+**The agent host forgets what workers and verifiers said.** Each of them gets a new conversation for
+every question, and nobody can go on with it afterwards. Until now they stayed in memory for as long as
+`serve` ran. The leader now says until when such a conversation can still be needed: until the question's
+own time limit. The conversation with the user has no such end and stays, as before.
+
+The same goes for finished A2A tasks: the SDK's store kept every message and result of each of them. Our
+servers now drop them ten minutes after they ended.
+
+**A verifier is the exception to "unless the user pins it to another role"** (amendment of 2026-12-22,
+M4): see ADR-0009, amendment of the same date.

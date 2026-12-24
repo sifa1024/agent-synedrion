@@ -133,3 +133,13 @@ out of time: today that throws away everything done so far.
 - Does it also help on other kinds of questions? The eval harness (V1.1) should compare three
   answers: not checked, checked by itself, checked by another provider.
 - Should you see the first answer while the check is running? That belongs to M4.5.
+
+## Amendment (2026-12-24, M4.9)
+
+**An agent whose model nobody knows is never the verifier, not even if the user's table names it.** §3 said
+so, but the table was read first, as ADR-0001 allows for other roles. For the main agent the user's choice
+still counts: they see its answer. What a verifier says is hidden from them, and "checked" would claim
+something that we can't know. The table's next agent does it, or the one with the best score, and the user
+is told why. Naming the model (`model:` in `config/registry.yaml`) is enough to change that.
+
+If the answer itself is by such an agent and nobody else is there, it isn't checked, and the user is told.

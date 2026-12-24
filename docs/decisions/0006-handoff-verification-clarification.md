@@ -153,3 +153,18 @@ quote that isn't escaped would lose all of it. A reply without `revise` or `subt
 The verifier (ADR-0009) stays as it is: it looks at the finished answer, and only if that is worth it.
 
 **Open:** whether main agents use it. Tests with stand-ins can only show that it works.
+
+## Amendment (2026-12-24, M4.9)
+
+**Sending results back is off by default** (`limits.max_revise_rounds: 0`, was 1). The main agent puts
+right what it finds while it writes the answer, and a verifier can still look at that answer (ADR-0009).
+
+Our tests don't show that sending back pays. With the backup manual, the workers' first results already
+had all 11 mistakes; two went back all the same, which took 169 of 686 seconds. With the
+matching engine, 3 of 4 went back, and the answer still covered less than one agent's checked answer, for
+twice the price (M4.7).
+
+Whoever wants it sets the number to 1 or more. **Open:** if the eval harness doesn't show that it helps,
+it is removed with everything that belongs to it.
+
+What is sent back starts with the line `REVISE:` (ADR-0005, amendment of the same date).

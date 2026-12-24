@@ -257,3 +257,25 @@ can't read or write files. It needs file tools first (V2).
 
 Case 2 is new in the prompt. Until now nothing in it said that the user's wish for a team counts; the
 teams in our tests with the last two questions had that line added.
+
+## Amendment (2026-12-24, M4.9, less machinery for teams)
+
+A review of the whole design by another model came to the same conclusion as our tests: one agent that
+answers, another one that checks, and a team only as an exception. Three things follow for this ADR.
+
+**The third reason for a team is gone** ("the answer can't be written in one go", amendment above). It
+promised something that we can't do: the main agent reads every result and writes the whole answer, so it
+meets the same limit as before, and has more to read. Two reasons are left: a part needs something that
+the main agent doesn't have, or the user asks for a team. The third one can come back when workers can
+write files (V2).
+
+**With only one agent there is no team.** If `--check` or `--mode delegate` started delegate mode, the
+only agent could hand out work to itself. Nothing we measured speaks for that. It can still check its own
+answer in a new conversation if the user asks for it, which did help (ADR-0009).
+
+**Work for others starts with a line that says so**: `DELEGATE:` for subtasks, `REVISE:` for results that
+go back (ADR-0006). It has to be the first thing in the reply. Until now the leader looked for JSON with
+`subtasks` in the whole reply. An answer that explained such JSON with an example was therefore carried
+out, or failed the question if the example didn't fit our schema. All 16 replies of this kind that we have
+from real models had their JSON right at the start, and all `CHECK:` lines were in the first line, so
+asking for that is not too strict. Any other reply is the answer, and is shown to the user as it is.

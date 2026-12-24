@@ -371,3 +371,20 @@ first mode with a team size of its own brings it back. For the same reason a rol
 **`diversity` of a worker is 1 if its provider isn't the main agent's** (for workers, replaces "not yet in
 the team"). The main agent reviews what they make, and a model overlooks more in work of its own kind
 (ADR-0006, amendment of the same date). Everybody else is scored as before.
+
+## Amendment (2026-12-24, M4.9)
+
+**Slots are filled in the order they are given** (replaces step 2 of §6, "order by scarcity"). The order
+made no difference: one agent can fill any number of slots, so nobody takes an agent away from another
+slot. Workers are scored against the main agent's provider (amendment above), the main agent and the
+verifier are chosen one at a time. If a mode ever limits how often one agent can be used, scarcity comes
+back with it.
+
+**`requires` is only for what `role` can't say.** The main agent is no longer offered a `role:` label if
+there is a role file of that name: it names the role in `role`, and agents with that label are already
+preferred for it (§3). As a hard requirement it only made plans impossible.
+
+**A combination of labels that no single agent has is a mistake in the plan**, and goes back to the main
+agent once, like any other. Before, each label was checked alone: `role:researcher` from one agent and
+`tool:web-search` from another passed, and then the whole question failed. After a no to paying
+(ADR-0003), agents that may cost money don't count here.

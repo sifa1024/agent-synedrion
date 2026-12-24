@@ -76,3 +76,13 @@ Both use their own login. We read no credential file.
 - Choosing another main agent goes on with the same conversation: the agents share it (ADR-0001).
 - `/agents` and `/model` show what is in your config files. If you changed them after `serve` was
   started, the leader doesn't know yet, and says so if you ask for such an agent.
+
+## Amendment (2026-12-24, M4.9, what is kept)
+
+§1 says that nothing you type is written to disk, §2 that a command changes this chat only. `/model add`
+writes to `config/models.yaml` (§3). Precisely:
+
+**In V1, questions, answers and the history of what you typed are kept in memory only. Commands affect the
+current chat only, except `/model add`, which adds the model you chose to `config/models.yaml`.** What each
+call cost is logged, without any text (ADR-0004). Keeping conversations across restarts is a decision of
+its own, for later.
