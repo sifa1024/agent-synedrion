@@ -11,7 +11,7 @@ flowchart LR
     H --> CLI2["Official CLIs: claude, codex<br/>your own login, no tools<br/>but web search, if you turn it on"] --> S["Your subscription"]
 ```
 
-- **Agent host**: one process serving one agent per model (model + tools), each with its own Agent Card. Keeps the conversations of all its agents, by `contextId`, in memory. The only place keys are read.
+- **Agent host**: one process serving one agent per model (model + tools), each with its own Agent Card. Keeps the conversations of all its agents, by `contextId`, in memory: the one with you as long as it runs, those of workers and verifiers as long as their question can take. The only place keys are read.
 - **Leader**: pure orchestration. Keeps the registry (allowlist), assigns roles, enforces limits, aggregates cost. Itself an A2A server.
 - **CLI**: a client of the leader, like any other A2A client.
 
@@ -55,7 +55,7 @@ sequenceDiagram
         end
         W-->>L: results + cost
         L->>M: the results, same contextId as before
-        loop only if it finds faults, at most max_revise_rounds times
+        loop only if you turned it on (max_revise_rounds), and it finds faults
             M-->>L: which results are faulty, and why (validated)
             L->>W: the faults, to who wrote it, same contextId as before
             W-->>L: new result + cost
@@ -76,9 +76,14 @@ The leader process itself doesn't think: whatever needs a model is done by the m
 A2A. Together they are what you would call the leading agent: the main agent is its brain and
 has its context, the leader process carries out what it decides, within your limits.
 
-The main agent reviews the results against your question. A faulty one goes back to the worker that
-wrote it, with the same `contextId`, so that worker knows what it did. Nothing new is handed out
-then. You are told what was sent back and why. See [M4.7](milestones/M4.7-review-results.md).
+Work for others is only what the main agent marks as such: its reply starts with `DELEGATE:`. Any
+other reply is the answer, whatever JSON is in it. With a single agent there is nobody to hand
+anything to, so then it always answers itself.
+
+The main agent reviews the results against your question, and puts right what is wrong. With
+`limits.max_revise_rounds` above 0, a faulty one goes back to the worker that wrote it, with the same
+`contextId`, so that worker knows what it did. Nothing new is handed out then. You are told what was
+sent back and why. See [M4.7](milestones/M4.7-review-results.md).
 
 ## Who does what
 

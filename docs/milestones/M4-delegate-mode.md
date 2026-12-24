@@ -68,7 +68,8 @@ sequenceDiagram
 - **The main agent decides whether it needs help.** It gets your question first, and a simple one
   is answered with one call. If it hands out work, it reads the results before you do, and can
   send for more: once, so that it doesn't go on forever (`limits.max_rounds`; since
-  [M4.7](M4.7-review-results.md) it sends faulty results back instead). Reading them and
+  [M4.7](M4.7-review-results.md) it can send faulty results back instead, which is off by default
+  since [M4.9](M4.9-simpler-delegation.md)). Reading them and
   writing the answer is one call, so checking costs nothing extra (ADR-0005 amendment).
 - **It is one agent all the way**, with one conversation: what it planned, what came back and
   what it told you. A worker that is asked to go on has its own, and remembers its part.
@@ -144,7 +145,7 @@ Without a question, `chat` keeps asking for the next one, which can refer to ear
 - The prompts in `config/roles/` are drafts, so a model may split too often or too rarely. With
   Claude Sonnet 5.6 as the main agent, eight sample questions (three broad, five not) were all
   handled as intended. Nobody has measured yet whether delegate mode
-  gives *better* answers than single mode; that needs the eval harness (V1.1).
+  gives *better* answers than single mode; that needs the eval harness (M4.10).
 - An external agent that doesn't stream can't be cancelled: the id of a task only comes with
   its result. It is sent our deadline, but may ignore it.
 - Workers that start together can overshoot the budget together: none of their costs is known

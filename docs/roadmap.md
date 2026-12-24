@@ -23,6 +23,8 @@ Each branch builds on the one listed before it here, which is the order they wer
 | **M4.6** ✅ | `feat/web-search` | Web search for Claude Code and Codex models, off by default (ADR-0011). Moved forward from V2 | The first tool: what it can leak, and what it lets in |
 | **M4.7** ✅ | `feat/review-results` | The main agent reviews what the workers made and sends faulty results back to them, once. Workers come from another provider than the main agent if they can (ADR-0006) | How a result goes back into a conversation that is already there |
 | **M4.8** ✅ | `feat/prompt-cache` | With Claude Code, earlier turns of a conversation come from Anthropic's cache instead of being paid in full again, and every answer shows how much came from a cache (ADR-0007 amendment) | What a prompt cache compares, and why a conversation may only grow at its end |
+| **M4.9** ✅ | `feat/simpler-delegation` | Less machinery for teams, after a review of the whole design: two reasons for a team instead of three, sending results back off by default, work for others marked as such, no team of one, finished conversations of workers forgotten (ADR-0001, 0004, 0005, 0006, 0009, 0010 amendments) | What to take out again once you have measured |
+| **M4.10** | `feat/eval-harness` | The smallest eval harness: the same questions answered by one agent, by one agent with a check by another provider, and by a team. For each: how much is right, time, cost and number of calls. You start it, after an estimate of what it costs. Moved forward from V1.1 | Measuring instead of guessing |
 | **M5** | `feat/init-and-first-run` | `agent-synedrion init`: guided first setup, using M4.5's model list; end-to-end with one real key | Onboarding |
 | **M6** | `feat/more-cli-backends` | CLI backend `acp` (ADR-0007). Antigravity works on subtasks only; as the main agent only behind an experimental flag, off by default | Other CLIs behind the same interface |
 
@@ -30,6 +32,11 @@ To see one stage's changes: `git diff <previous branch>..<branch>`, for example
 `git diff feat/leader-a2a-server..feat/claude-print-backend`.
 
 Reading files, running commands and opening web pages stay in V2.
+
+**Paused until M4.10 shows a need for them:** more work roles, choosing the mode automatically, effort
+presets, scoring that learns from results, and the per-task cost table. One agent that answers and
+another one that checks did better than all teams we tried (ADR-0005), so work goes there first:
+using different models easily, switching between them, going on with a conversation, and knowing the cost.
 
 ### V1 is done when
 
@@ -47,13 +54,14 @@ Reading files, running commands and opening web pages stay in V2.
 - `agent-synedrion demo` (no keys needed)
 - Optional `litellm-proxy` backend
 - Pre-run cost estimate
-- **Eval harness** (ADR-0005): single-agent baseline measured against delegate mode
+- **Eval harness, the rest** (ADR-0005; the start is M4.10): single-agent baseline measured against delegate mode
   under an equal total token budget (summed across subtasks from task metadata);
   rule-based scoring where a gold answer exists, otherwise an LLM judge from a
   different provider than the agent being judged; reports quality, cost and latency. Also:
   the same answer not checked, checked by its own model, and by another provider (ADR-0009).
 - **Measuring when to hand out work** (ADR-0005): the main agent works alone unless it can't, after a
-  few runs by hand. The eval harness shows whether that holds, also for newer models.
+  few runs by hand. The eval harness shows whether that holds, also for newer models. It also decides
+  whether sending results back stays (ADR-0006, M4.9).
 - **Clarification** (ADR-0006): ambiguous questions get an A2A `input-required` round-trip before
   planning.
 - **Per-task cost table** (ADR-0004 amendment): the eval harness aggregates the V1
@@ -68,6 +76,7 @@ Reading files, running commands and opening web pages stay in V2.
 - Multi-role rules: judge/producer conflict, reuse and capacity penalties
 - `reviewer` role: a worker of its own that checks what another worker made. Since M4.7 the main agent
   does that (ADR-0006)
+- Keeping conversations across restarts: the questions and the answers, if you want it (ADR-0010)
 - Mode router (automatic mode choice)
 - More tools, such as reading files, each with its own ADR. Off by default; the user turns it on.
   Work too large for one model needs them, and with them a result can go into the answer as it is
