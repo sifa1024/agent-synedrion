@@ -34,7 +34,7 @@ Reading files, running commands and opening web pages stay in V2.
 ### V1 is done when
 
 1. With one key, `agent-synedrion init` then `agent-synedrion chat` works.
-2. A simple question is answered with one call. A broad one is split into at most N subtasks, assigned, run, checked, and turned into one answer. An answer where a mistake would matter is checked by another model.
+2. A simple question is answered with one call. One that needs a team (ADR-0005) is split into at most N subtasks, assigned, run, checked, and turned into one answer. An answer where a mistake would matter is checked by another model.
 3. Every answer shows its cost with a per-agent breakdown; unknown prices show as "unknown".
 4. An external agent added by card URL works on subtasks, and can be the main agent if you name its model.
 5. Exceeding the budget cap, if you set one, stops the run and marks the answer budget-limited.
@@ -52,8 +52,8 @@ Reading files, running commands and opening web pages stay in V2.
   rule-based scoring where a gold answer exists, otherwise an LLM judge from a
   different provider than the agent being judged; reports quality, cost and latency. Also:
   the same answer not checked, checked by its own model, and by another provider (ADR-0009).
-- **Tuning when to hand out work** (ADR-0005): since M4 the main agent decides that itself. The
-  eval harness measures how well, and its prompt is tuned with that.
+- **Measuring when to hand out work** (ADR-0005): the main agent works alone unless it can't, after a
+  few runs by hand. The eval harness shows whether that holds, also for newer models.
 - **Clarification** (ADR-0006): ambiguous questions get an A2A `input-required` round-trip before
   planning.
 - **Per-task cost table** (ADR-0004 amendment): the eval harness aggregates the V1
@@ -69,7 +69,9 @@ Reading files, running commands and opening web pages stay in V2.
 - `reviewer` role: a worker of its own that checks what another worker made. Since M4.7 the main agent
   does that (ADR-0006)
 - Mode router (automatic mode choice)
-- More tools, such as reading files, each with its own ADR. Off by default; the user turns it on
+- More tools, such as reading files, each with its own ADR. Off by default; the user turns it on.
+  Work too large for one model needs them, and with them a result can go into the answer as it is
+  (ADR-0012, deferred)
 - Web search for API models (ADR-0011 has it for Claude Code and Codex). Its cost is already in
   what `litellm.completion_cost()` returns, so it must not be added again. Two gaps to close then (tried with the LiteLLM version we use): an OpenAI model called
   through Chat Completions counts as one search however many it made, so use the Responses API;

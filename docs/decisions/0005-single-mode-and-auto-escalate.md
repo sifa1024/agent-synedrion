@@ -218,3 +218,42 @@ is not a mode yet: it needs a place on the roadmap and a decision of its own.
 **After the results are in, the main agent can only send them back, not hand out new work** (replaces
 "It sees the results before the user does, and can ask for more" of M4, with `continues` and
 `limits.max_rounds`). See ADR-0006, amendment of the same date.
+
+## Amendment (2026-12-24, the main agent works alone unless it can't)
+
+**The main agent answers itself by default, also if a question is hard, long or has several parts.**
+This replaces the rules for that above (the table of M4.1 and the first rule of M4.2). It hands out
+work only if
+
+1. a part needs something that it doesn't have and another agent does, such as web search;
+2. the user asks for the work to be split; or
+3. the answer can't be written in one go, like a program of many thousand lines.
+
+What the parts have in common is still decided first and told to every worker it concerns.
+
+**Why.** Each question that we gave to one agent and to a team (one or two runs each; points given by
+a model, and the program also compiled and tested):
+
+| Question | One agent | One agent, checked by another provider | A team |
+|---|---|---|---|
+| Compare three databases (Sonnet) | 90 of 100, $0.07 | – | 93, $0.37 |
+| Look up 8 products on the web (Sonnet) | 24 of 24, $0.48, 58 s | – | 24, $1.02, 132 s |
+| Design a matching engine (Sonnet) | 6 of 15, $0.14, 93 s | **12, $0.34, 228 s** | 11, $0.75, 725 s |
+| Program a transaction engine (Opus) | 19.5 of 20, $0.85, 316 s | 20, $1.94, 663 s | 19.5, $2.15, 757 s |
+
+- **The main agent is the bottleneck, not the workers.** For the program, its own part of the team,
+  planning and turning the results into an answer, took 458 seconds and $1.76. That is more than Opus
+  needed for everything. Workers that are free and instant would not have changed the result.
+- **What did help is a second look by another provider** (ADR-0009): most with a cheaper model as the
+  main agent. With Opus it found less, but one of those faults lost data without a word.
+- It is what the studies in the context above say, too.
+
+**What this gives up.** The team's comparison of the three databases had a little more detail. Whoever
+wants that asks for a team, or asks the one agent to go into depth.
+
+**Not tested: work that really doesn't fit into one model.** That is where a team should win, but
+ours couldn't: the main agent reads every result in full, so it meets the same limit, and workers
+can't read or write files. It needs file tools first (V2).
+
+Case 2 is new in the prompt. Until now nothing in it said that the user's wish for a team counts; the
+teams in our tests with the last two questions had that line added.

@@ -103,7 +103,7 @@ With two or more models in `config/models.yaml`:
 
 ```bash
 uv run agent-synedrion serve
-uv run agent-synedrion chat "Should a small shop use PostgreSQL or SQLite?"    # another terminal
+uv run agent-synedrion chat "Let several agents find out: should a small shop use PostgreSQL or SQLite?"    # another terminal
 ```
 
 You see each step, then the answer and its cost. This is from a run with a stand-in for

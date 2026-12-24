@@ -44,12 +44,12 @@ sequenceDiagram
 
     U->>L: question (streaming)
     L->>M: task: role=main, contextId of the conversation with you
-    alt it can answer well itself
+    alt it answers itself, as it normally does (ADR-0005)
         M-->>L: answer + cost
-    else it wants help
+    else it needs a specialist, or you asked for a team
         M-->>L: Plan (validated, at most max_subtasks): a role per subtask + cost
         L->>L: assign: your table first, then the best score (ADR-0004)
-        par independent subtasks
+        par subtasks
             L->>W: task: role=programmer, subtask 1, its own contextId
             L->>W: task: role=researcher, subtask 2, its own contextId
         end
