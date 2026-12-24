@@ -117,3 +117,39 @@ from the open question above:
 - What it finds goes back to the main agent, once, which repairs the answer.
 
 Clarification (§3) stays in V1.1.
+
+## Amendment (2026-12-24, M4.7, the main agent reviews and sends back)
+
+The main agent could already hand out work again after it had read the results (amendments of
+2026-12-22). In five runs with real models it never did, not even with eight conflicts between the
+results. Its prompt said to send back only what it couldn't put right itself. And if it had sent
+something back, the user would not have seen why.
+
+**Reading the results is now a review**, by the main agent, in the conversation it already has. It
+compares them with the user's question, not with its own plan, and looks for concrete faults only: what
+is wrong, what contradicts another result, what is missing. No matters of style. Then it returns either
+
+- its answer, as plain text; or
+- `{"revise": [{"subtask": 1, "problem": "..."}]}`, checked against a schema before anything runs.
+
+**A faulty result goes back to who wrote it**, with the problem, in the same conversation. Only those
+subtasks run again. New subtasks can't be handed out any more after the first time (replaces "hands out
+work again" in ADR-0005): what is missing is a problem of a subtask, or the main agent adds it.
+
+**Once** (`limits.max_revise_rounds: 1`, replaces `max_rounds: 2`). After that the main agent has to
+answer, and lists what is still wrong or open. Every call counts towards the limits as before.
+
+**The user sees it**: what was sent back, to whom and why. If a limit leaves no room to send anything
+back, or stops the review, the answer says that it was not fully reviewed. If there is no merged answer,
+it is every result in full, also when the time is up.
+
+**A worker is best from another provider than the main agent**, which reviews its work: the reason is the
+one of §2. So all workers get the `diversity` points of ADR-0004 for that, not only the first one. The
+user's table still comes first. With one provider it works too, and the user is told.
+
+**Why the answer isn't JSON too**, `{"answer": "..."}`: answers can contain hundreds of lines of code. One
+quote that isn't escaped would lose all of it. A reply without `revise` or `subtasks` is the answer.
+
+The verifier (ADR-0009) stays as it is: it looks at the finished answer, and only if that is worth it.
+
+**Open:** whether main agents use it. Tests with stand-ins can only show that it works.

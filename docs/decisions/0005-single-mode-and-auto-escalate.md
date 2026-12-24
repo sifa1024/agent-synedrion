@@ -212,3 +212,9 @@ What the rules changed, as far as so few runs can show:
 
 So for one coupled piece of work, a second model that looks for faults did more than workers. That
 is not a mode yet: it needs a place on the roadmap and a decision of its own.
+
+## Amendment (2026-12-24, M4.7)
+
+**After the results are in, the main agent can only send them back, not hand out new work** (replaces
+"It sees the results before the user does, and can ask for more" of M4, with `continues` and
+`limits.max_rounds`). See ADR-0006, amendment of the same date.

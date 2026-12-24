@@ -365,3 +365,9 @@ Two rules stay as they are:
 **A slot has no `count`** (§5). Nothing read it: `single` fills one slot, and in `delegate` the main
 agent decides how many workers there are. A setting that does nothing misleads whoever edits it. The
 first mode with a team size of its own brings it back. For the same reason a role has no `function`.
+
+## Amendment (2026-12-24, M4.7)
+
+**`diversity` of a worker is 1 if its provider isn't the main agent's** (for workers, replaces "not yet in
+the team"). The main agent reviews what they make, and a model overlooks more in work of its own kind
+(ADR-0006, amendment of the same date). Everybody else is scored as before.

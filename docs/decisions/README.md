@@ -7,8 +7,8 @@ An ADR records a decision that is hard to reverse: the context, the decision, th
 | [0001](0001-one-model-many-roles.md) | One model can play many roles | Accepted (amended 2026-12-22) |
 | [0002](0002-bring-your-own-models.md) | Bring your own models: no defaults, simple onboarding, cost on every answer | Accepted (amended 2026-12-22) |
 | [0003](0003-effort-presets.md) | Effort presets | Deferred to V2, except the budget cap (amended 2026-12-22, 2026-12-23, 2026-12-24) |
-| [0004](0004-model-tiers-labels-and-role-assignment.md) | Model tiers, labels and role assignment | Accepted (amended 2026-12-21, 2026-12-22) |
-| [0005](0005-single-mode-and-auto-escalate.md) | Single mode and auto-escalate | Accepted (amended 2026-12-22) |
+| [0004](0004-model-tiers-labels-and-role-assignment.md) | Model tiers, labels and role assignment | Accepted (amended 2026-12-21 to 2026-12-24) |
+| [0005](0005-single-mode-and-auto-escalate.md) | Single mode and auto-escalate | Accepted (amended 2026-12-22 to 2026-12-24) |
 | [0006](0006-handoff-verification-clarification.md) | Handoff, verification, clarification | Accepted (amended 2026-12-22, 2026-12-24) |
 | [0007](0007-cli-backends-and-provider-terms.md) | CLI backends and provider terms | Accepted (amended 2026-12-21, 2026-12-22, 2026-12-23, 2026-12-24) |
 | [0008](0008-leader-registry-and-agent-add.md) | Leader registry, card refresh, and `agent add` | Accepted (amended 2026-12-22) |
